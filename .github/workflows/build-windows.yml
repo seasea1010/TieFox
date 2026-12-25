@@ -29,18 +29,18 @@ jobs:
       - name: Bootstrap
         shell: bash
         run: |
-          export PATH="/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
+          export PATH="/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
           git remote set-url origin https://github.com/mozilla-firefox/firefox.git; time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop' || true
       - name: Build
         shell: bash
         run: |
-          export PATH="/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
+          export PATH="/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
           printf 'ac_add_options --disable-bootstrap\n' >> tiefox/mozconfig.windows; time ./mach build
           sccache --show-stats || true
       - name: Package
         shell: bash
         run: |
-          export PATH="/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
+          export PATH="/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
           time ./mach package
           ls -lh obj-tiefox-win64/dist/*.zip obj-tiefox-win64/dist/install/sea/*.exe 2>/dev/null || ls -lh obj-tiefox-win64/dist/
           sccache --show-stats || true
