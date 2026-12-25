@@ -31,6 +31,17 @@ jobs:
         run: |
           export PATH="/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
           git remote set-url origin https://github.com/mozilla-firefox/firefox.git; time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop' || true
+      - name: Fetch dxc and WindowsAppSDK toolchains
+        shell: pwsh
+        run: |
+          choco install -y zstd
+          $base = "https://firefox-ci-tc.services.mozilla.com/api/index/v1/task/index.gecko.cache.level-3.toolchains.v3"
+          curl.exe -L --retry 3 -o dxc.tar.zst "$base.win64-dxc.latest/artifacts/public/build/dxc-x86_64-pc-windows-msvc.tar.zst"
+          curl.exe -L --retry 3 -o sdk.tar.zst "$base.win64-WindowsAppSDK.latest/artifacts/public/build/winappsdk-x86_64-pc-windows-msvc.tar.zst"
+          New-Item -ItemType Directory -Force mozbuild | Out-Null
+          tar --zstd -xf dxc.tar.zst -C mozbuild
+          tar --zstd -xf sdk.tar.zst -C mozbuild
+          Get-ChildItem mozbuild | Select-Object Name
       - name: Build
         shell: bash
         run: |
