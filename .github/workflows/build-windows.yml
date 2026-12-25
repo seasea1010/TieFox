@@ -36,7 +36,7 @@ jobs:
         shell: bash
         run: |
           export PATH="/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
-          time ./mach bootstrap --no-interactive --application-choice=browser
+          time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop'
       - name: Build
         shell: bash
         run: |

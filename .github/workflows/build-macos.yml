@@ -24,7 +24,7 @@ jobs:
       - name: sccache
         uses: mozilla-actions/sccache-action@v0.0.9
       - name: Bootstrap
-        run: time ./mach bootstrap --no-interactive --application-choice=browser
+        run: time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop'
       - name: Build
         run: |
           time ./mach build
