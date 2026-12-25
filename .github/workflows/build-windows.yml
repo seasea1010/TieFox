@@ -1,1 +1,60 @@
-# placeholder - replaced by upload
+name: Build Windows
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 18 * * 0"  # weekly cache warming (Mon 03:00 JST)
+concurrency:
+  group: build-windows-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 350
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      SCCACHE_IDLE_TIMEOUT: "0"
+      MOZCONFIG: ${{ github.workspace }}/tiefox/mozconfig.windows
+      MOZBUILD_STATE_PATH: ${{ github.workspace }}/mozbuild
+    steps:
+      - name: Free disk space
+        shell: pwsh
+        run: |
+          Get-PSDrive C | Select-Object Used,Free
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "C:\Android","C:\Program Files\dotnet","C:\hostedtoolcache\windows\CodeQL","C:\hostedtoolcache\windows\Ruby","C:\hostedtoolcache\windows\PyPy","C:\hostedtoolcache\windows\go"
+          Get-PSDrive C | Select-Object Used,Free
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Install MozillaBuild
+        shell: pwsh
+        run: choco install -y mozillabuild --version 4.0.2
+      - name: sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+      - name: Bootstrap
+        shell: bash
+        run: |
+          export PATH="/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
+          time ./mach bootstrap --no-interactive --application-choice=browser
+      - name: Build
+        shell: bash
+        run: |
+          export PATH="/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
+          time ./mach build
+          sccache --show-stats || true
+      - name: Package
+        shell: bash
+        run: |
+          export PATH="/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
+          time ./mach package
+          ls -lh obj-tiefox-win64/dist/*.zip obj-tiefox-win64/dist/install/sea/*.exe 2>/dev/null || ls -lh obj-tiefox-win64/dist/
+          sccache --show-stats || true
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TieFox-windows-x64
+          path: |
+            obj-tiefox-win64/dist/*.zip
+            obj-tiefox-win64/dist/install/sea/*.exe
+          if-no-files-found: error
