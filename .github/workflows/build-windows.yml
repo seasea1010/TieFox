@@ -23,7 +23,7 @@ jobs:
           fetch-depth: 1
       - name: Install MozillaBuild
         shell: pwsh
-        run: choco install -y mozillabuild --version 4.0.2; choco install -y nasm llvm
+        run: choco install -y mozillabuild --version 4.0.2; choco install -y nasm llvm wixtoolset
       - name: sccache
         uses: mozilla-actions/sccache-action@v0.0.9
       - name: Bootstrap
