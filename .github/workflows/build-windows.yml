@@ -20,9 +20,13 @@ jobs:
     steps:
       - name: Free disk space
         shell: pwsh
+        timeout-minutes: 10
         run: |
           Get-PSDrive C | Select-Object Used,Free
-          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "C:\Android","C:\Program Files\dotnet","C:\hostedtoolcache\windows\CodeQL","C:\hostedtoolcache\windows\Ruby","C:\hostedtoolcache\windows\PyPy","C:\hostedtoolcache\windows\go"
+          New-Item -ItemType Directory -Force C:\empty | Out-Null
+          foreach ($d in @("C:\Android","C:\Program Files\dotnet","C:\hostedtoolcache\windows\CodeQL")) {
+            if (Test-Path $d) { robocopy C:\empty $d /MIR /NFL /NDL /NJH /NJS | Out-Null; Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $d }
+          }
           Get-PSDrive C | Select-Object Used,Free
       - uses: actions/checkout@v4
         with:
@@ -36,12 +40,12 @@ jobs:
         shell: bash
         run: |
           export PATH="/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
-          time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop'
+          unset TASKCLUSTER_ROOT_URL; time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop'
       - name: Build
         shell: bash
         run: |
           export PATH="/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
-          time ./mach build
+          unset TASKCLUSTER_ROOT_URL; time ./mach build
           sccache --show-stats || true
       - name: Package
         shell: bash

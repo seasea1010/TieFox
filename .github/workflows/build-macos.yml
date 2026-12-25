@@ -24,10 +24,10 @@ jobs:
       - name: sccache
         uses: mozilla-actions/sccache-action@v0.0.9
       - name: Bootstrap
-        run: time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop'
+        run: unset TASKCLUSTER_ROOT_URL; time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop'
       - name: Build
         run: |
-          time ./mach build
+          unset TASKCLUSTER_ROOT_URL; time ./mach build
           sccache --show-stats || true
       - name: Package
         run: |
