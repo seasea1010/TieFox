@@ -34,8 +34,8 @@ jobs:
       - name: Fetch dxc and WindowsAppSDK toolchains
         shell: pwsh
         run: |
-          choco install -y zstd
-          $base = "https://firefox-ci-tc.services.mozilla.com/api/index/v1/task/index.gecko.cache.level-3.toolchains.v3"
+          choco install -y zstandard
+          $base = "https://firefox-ci-tc.services.mozilla.com/api/index/v1/task/gecko.cache.level-3.toolchains.v3"
           curl.exe -L --retry 3 -o dxc.tar.zst "$base.win64-dxc.latest/artifacts/public/build/dxc-x86_64-pc-windows-msvc.tar.zst"
           curl.exe -L --retry 3 -o sdk.tar.zst "$base.win64-WindowsAppSDK.latest/artifacts/public/build/winappsdk-x86_64-pc-windows-msvc.tar.zst"
           New-Item -ItemType Directory -Force mozbuild | Out-Null
