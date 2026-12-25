@@ -30,12 +30,12 @@ jobs:
         shell: bash
         run: |
           export PATH="/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
-          git remote set-url origin https://github.com/mozilla-firefox/firefox.git; time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop'
+          git remote set-url origin https://github.com/mozilla-firefox/firefox.git; time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop' || true
       - name: Build
         shell: bash
         run: |
           export PATH="/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
-          time ./mach build
+          printf 'ac_add_options --disable-bootstrap\nac_add_options --disable-dxcompiler\n' >> tiefox/mozconfig.windows; time ./mach build
           sccache --show-stats || true
       - name: Package
         shell: bash
