@@ -35,7 +35,7 @@ jobs:
         shell: bash
         run: |
           export PATH="/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
-          printf 'ac_add_options --disable-bootstrap\nac_add_options --disable-dxcompiler\n' >> tiefox/mozconfig.windows; time ./mach build
+          printf 'ac_add_options --disable-bootstrap\n' >> tiefox/mozconfig.windows; time ./mach build
           sccache --show-stats || true
       - name: Package
         shell: bash
