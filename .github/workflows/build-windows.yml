@@ -18,16 +18,6 @@ jobs:
       MOZCONFIG: ${{ github.workspace }}/tiefox/mozconfig.windows
       MOZBUILD_STATE_PATH: ${{ github.workspace }}/mozbuild
     steps:
-      - name: Free disk space
-        shell: pwsh
-        timeout-minutes: 10
-        run: |
-          Get-PSDrive C | Select-Object Used,Free
-          New-Item -ItemType Directory -Force C:\empty | Out-Null
-          foreach ($d in @("C:\Android","C:\Program Files\dotnet","C:\hostedtoolcache\windows\CodeQL")) {
-            if (Test-Path $d) { robocopy C:\empty $d /MIR /NFL /NDL /NJH /NJS | Out-Null; Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $d }
-          }
-          Get-PSDrive C | Select-Object Used,Free
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
