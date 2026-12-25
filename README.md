@@ -1,18 +1,36 @@
-![Firefox Browser](./docs/readme/readme-banner.svg)
+# TieFox
 
-[Firefox](https://firefox.com/) is a fast, reliable and private web browser from the non-profit [Mozilla organization](https://mozilla.org/).
+TieFox is a privacy-first, highly customizable web browser based on
+Mozilla Firefox ESR, with TieShields protection and the Tieblock Origin
+content blocker built in.
 
-### Contributing
+- Homepage: https://tiefox.pages.dev
+- License: MPL-2.0 (see LICENSE). The TieFox name and icon are
+  protected; see TRADEMARKS.md. Attribution: see NOTICE.md.
+- TieFox is not affiliated with Mozilla, Brave, or imput.
+  It is based on Mozilla's open source code.
 
-To learn how to contribute to Firefox read the [Firefox Contributors' Quick Reference document](https://firefox-source-docs.mozilla.org/contributing/contribution_quickref.html).
+## Credits
 
-We use [bugzilla.mozilla.org](https://bugzilla.mozilla.org/) as our issue tracker, please file bugs there.
+TieFox is planned and directed by seasea1010. Most of the
+implementation and build work is done with the extensive support of
+AI (Muse). We say this up front, including on the welcome page.
 
-### Resources
+## Branches
 
-* [Firefox Source Docs](https://firefox-source-docs.mozilla.org/) is our primary documentation repository
-* Nightly development builds can be downloaded from [Firefox Nightly page](https://www.mozilla.org/firefox/channel/desktop/#nightly)
+- `upstream-esr153`: pristine snapshot of Firefox ESR 153.x
+  (one commit per point release).
+- `main`: TieFox changes on top of the snapshot.
 
-If you have a question about developing Firefox, and can't find the solution
-on [Firefox Source Docs](https://firefox-source-docs.mozilla.org/), you can try asking your question on Matrix at
-chat.mozilla.org in the [Introduction channel](https://chat.mozilla.org/#/room/#introduction:mozilla.org).
+## Building
+
+Windows (Phase 0 gate): run the "Build Windows" GitHub Actions
+workflow, or locally with MozillaBuild + Visual Studio 2022:
+
+    cp tiefox/mozconfig.windows .mozconfig
+    ./mach bootstrap --application-choice=browser
+    ./mach build
+    ./mach package
+
+macOS workflow is prepared (`.github/workflows/build-macos.yml`,
+manual dispatch only) and will be enabled after the Windows gate.

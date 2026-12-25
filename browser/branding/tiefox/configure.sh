@@ -1,0 +1,2 @@
+MOZ_APP_DISPLAYNAME=TieFox
+MOZ_MACBUNDLE_ID=org.seasea.tiefox
