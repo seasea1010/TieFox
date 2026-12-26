@@ -26,7 +26,7 @@ jobs:
           fetch-depth: 1
       - name: Install MozillaBuild
         shell: pwsh
-        run: choco install -y mozillabuild --version 4.0.2; choco install -y nasm llvm wixtoolset 7zip
+        run: choco install -y mozillabuild --version 4.0.2; choco install -y nasm llvm wixtoolset 7zip; Copy-Item 'C:/Program Files/7-Zip/7z.exe' 'C:/Program Files/7-Zip/7zz.exe'
       - name: sccache
         uses: mozilla-actions/sccache-action@v0.0.9
       - name: Bootstrap
