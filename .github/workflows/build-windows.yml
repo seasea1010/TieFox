@@ -26,7 +26,7 @@ jobs:
           fetch-depth: 1
       - name: Install MozillaBuild
         shell: pwsh
-        run: choco install -y mozillabuild --version 4.0.2; choco install -y nasm llvm wixtoolset
+        run: choco install -y mozillabuild --version 4.0.2; choco install -y nasm llvm wixtoolset 7zip
       - name: sccache
         uses: mozilla-actions/sccache-action@v0.0.9
       - name: Bootstrap
@@ -53,14 +53,14 @@ jobs:
       - name: Build
         shell: bash
         run: |
-          export PATH="/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
+          export PATH="/c/Program Files/7-Zip:/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
           grep -rn "Windows App SDK dir not present" build/ toolkit/ 2>/dev/null | head -5; grep -rn "winappsdk" build/moz.configure/ toolkit/moz.configure 2>/dev/null | head -20
           export MOZCONFIG=$PWD/tiefox/mozconfig.windows MOZBUILD_STATE_PATH=$PWD/mozbuild MOZ_WINDOWS_APP_SDK_DIR=$PWD/mozbuild/winappsdk-x86_64-pc-windows-msvc MOZ_WINDOWS_RS_DIR=$PWD/mozbuild/windows-0.62.2; printf 'ac_add_options --disable-bootstrap\nac_add_options --without-wasm-sandboxed-libraries\n' >> tiefox/mozconfig.windows; time ./mach build
           sccache --show-stats || true
       - name: Package
         shell: bash
         run: |
-          export PATH="/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
+          export PATH="/c/Program Files/7-Zip:/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
           time ./mach package
           ls -lh obj-tiefox-win64/dist/*.zip obj-tiefox-win64/dist/install/sea/*.exe 2>/dev/null || ls -lh obj-tiefox-win64/dist/
           sccache --show-stats || true
