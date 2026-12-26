@@ -41,7 +41,7 @@ jobs:
           New-Item -ItemType Directory -Force mozbuild | Out-Null
           tar --zstd -xf dxc.tar.zst -C mozbuild
           tar --zstd -xf sdk.tar.zst -C mozbuild
-          Get-ChildItem mozbuild | Select-Object Name
+          Get-ChildItem mozbuild -Recurse -Depth 2 | Select-Object FullName; Get-ChildItem mozbuild -Recurse -Filter dxcompiler.dll | Select-Object FullName; Get-ChildItem mozbuild -Recurse -Filter Microsoft.WindowsAppRuntime.dll | Select-Object FullName
       - name: Build
         shell: bash
         run: |
