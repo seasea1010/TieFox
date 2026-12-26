@@ -50,7 +50,7 @@ jobs:
         run: |
           export PATH="/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
           grep -rn "Windows App SDK dir not present" build/ toolkit/ 2>/dev/null | head -5; grep -rn "winappsdk" build/moz.configure/ toolkit/moz.configure 2>/dev/null | head -20
-          export MOZCONFIG=$PWD/tiefox/mozconfig.windows MOZBUILD_STATE_PATH=$PWD/mozbuild; printf 'ac_add_options --disable-bootstrap\n' >> tiefox/mozconfig.windows; time ./mach build
+          export MOZCONFIG=$PWD/tiefox/mozconfig.windows MOZBUILD_STATE_PATH=$PWD/mozbuild MOZ_WINDOWS_APP_SDK_DIR=$PWD/mozbuild/winappsdk-x86_64-pc-windows-msvc; printf 'ac_add_options --disable-bootstrap\n' >> tiefox/mozconfig.windows; time ./mach build
           sccache --show-stats || true
       - name: Package
         shell: bash
