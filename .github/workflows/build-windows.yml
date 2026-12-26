@@ -38,6 +38,8 @@ jobs:
           $base = "https://firefox-ci-tc.services.mozilla.com/api/index/v1/task/gecko.cache.level-3.toolchains.v3"
           curl.exe -L --retry 3 -o dxc.tar.zst "$base.win64-dxc.latest/artifacts/public/build/dxc-x86_64-pc-windows-msvc.tar.zst"
           curl.exe -L --retry 3 -o sdk.tar.zst "$base.win64-WindowsAppSDK.latest/artifacts/public/build/winappsdk-x86_64-pc-windows-msvc.tar.zst"
+          curl.exe -L --retry 3 -o windows-crate.tar.gz https://crates.io/api/v1/crates/windows/0.62.2/download
+          tar -xzf windows-crate.tar.gz -C mozbuild
           New-Item -ItemType Directory -Force mozbuild | Out-Null
           tar --zstd -xf dxc.tar.zst -C mozbuild
           tar --zstd -xf sdk.tar.zst -C mozbuild
@@ -50,7 +52,7 @@ jobs:
         run: |
           export PATH="/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
           grep -rn "Windows App SDK dir not present" build/ toolkit/ 2>/dev/null | head -5; grep -rn "winappsdk" build/moz.configure/ toolkit/moz.configure 2>/dev/null | head -20
-          export MOZCONFIG=$PWD/tiefox/mozconfig.windows MOZBUILD_STATE_PATH=$PWD/mozbuild MOZ_WINDOWS_APP_SDK_DIR=$PWD/mozbuild/winappsdk-x86_64-pc-windows-msvc; printf 'ac_add_options --disable-bootstrap\nac_add_options --without-wasm-sandboxed-libraries\n' >> tiefox/mozconfig.windows; time ./mach build
+          export MOZCONFIG=$PWD/tiefox/mozconfig.windows MOZBUILD_STATE_PATH=$PWD/mozbuild MOZ_WINDOWS_APP_SDK_DIR=$PWD/mozbuild/winappsdk-x86_64-pc-windows-msvc MOZ_WINDOWS_RS_DIR=$PWD/mozbuild/windows-0.62.2; printf 'ac_add_options --disable-bootstrap\nac_add_options --without-wasm-sandboxed-libraries\n' >> tiefox/mozconfig.windows; time ./mach build
           sccache --show-stats || true
       - name: Package
         shell: bash
