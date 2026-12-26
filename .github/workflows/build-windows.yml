@@ -46,7 +46,7 @@ jobs:
         shell: bash
         run: |
           export PATH="/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
-          printf 'ac_add_options --disable-bootstrap\n' >> tiefox/mozconfig.windows; time ./mach build
+          export MOZCONFIG=$PWD/tiefox/mozconfig.windows MOZBUILD_STATE_PATH=$PWD/mozbuild; printf 'ac_add_options --disable-bootstrap\n' >> tiefox/mozconfig.windows; time ./mach build
           sccache --show-stats || true
       - name: Package
         shell: bash
