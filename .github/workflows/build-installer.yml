@@ -7,7 +7,11 @@ on:
         required: true
         default: "0.1.0"
       payload_url:
-        description: "URL of TieFox payload zip (contains tiefox.exe/firefox.exe). Empty = build-verification dummy payload."
+        description: "URL of TieFox payload zip (contains tiefox.exe/firefox.exe). Empty = DUMMY build-verification artifact."
+        required: false
+        default: ""
+      payload_sha256:
+        description: "SHA-256 of the payload zip (required when payload_url is set)"
         required: false
         default: ""
   push:
@@ -34,8 +38,13 @@ jobs:
         run: |
           $url = "${{ inputs.payload_url }}"
           if ($url) {
+            if (-not "${{ inputs.payload_sha256 }}") { throw "payload_sha256 is required with payload_url" }
             Invoke-WebRequest -Uri $url -OutFile tiefox/installer/TieFoxSetup/payload.zip
+            $hash = (Get-FileHash tiefox/installer/TieFoxSetup/payload.zip -Algorithm SHA256).Hash.ToLower()
+            if ($hash -ne "${{ inputs.payload_sha256 }}".ToLower()) { throw "payload SHA-256 mismatch: $hash" }
+            "DUMMY=0" | Out-File -Append $env:GITHUB_ENV
           } else {
+            "DUMMY=1" | Out-File -Append $env:GITHUB_ENV
             Write-Host "No payload_url: embedding a clearly-marked dummy payload for build verification only."
             New-Item -ItemType Directory -Force dummy | Out-Null
             "This is a dummy payload for installer build verification. It is not TieFox." | Out-File dummy/README-DUMMY.txt
@@ -47,22 +56,26 @@ jobs:
       - name: Publish WinUI 3 setup (single file, self-contained)
         shell: pwsh
         run: |
-          dotnet publish tiefox/installer/TieFoxSetup/TieFoxSetup.csproj -c Release -r win-x64 --self-contained true -p:Version=$env:VERSION -p:PublishSingleFile=true -o publish 2>&1 | Tee-Object publish.log
-          if ($LASTEXITCODE -ne 0) {
-            Get-Content publish.log -Tail 60 | ForEach-Object { Write-Host "::error::$($_.Replace('%','%25'))" }
-            throw "dotnet publish failed: $LASTEXITCODE"
-          }
+          dotnet publish tiefox/installer/TieFoxSetup/TieFoxSetup.csproj -c Release -r win-x64 --self-contained true -p:Version=$env:VERSION -p:PublishSingleFile=true -o publish
           Get-ChildItem publish | Select-Object Name, Length
       - name: Rename and self-test
         shell: pwsh
         run: |
-          $out = "TieFox-Setup-$env:VERSION.exe"
+          if ($env:DUMMY -eq "1") { $out = "TieFox-Setup-DUMMY-$env:VERSION.exe" } else { $out = "TieFox-Setup-$env:VERSION.exe" }
           Copy-Item publish/TieFoxSetup.exe $out
           Get-Item $out | Select-Object Name, Length
-          & .\$out --selftest
-          if ($LASTEXITCODE -ne 0) { throw "selftest failed: $LASTEXITCODE" }
+          $selftestOut = & .\$out --selftest 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host "selftest exit=$code output=$selftestOut"
+          if (($env:DUMMY -eq "1" -and $code -ne 2) -or ($env:DUMMY -ne "1" -and $code -ne 0)) {
+            Write-Host "::error::selftest exit=$code output=$($selftestOut.Replace('%','%25').Replace("`n",' '))"
+          }
+          if ($env:DUMMY -eq "1") {
+            if ($code -ne 2) { throw "dummy selftest must exit 2, got $code" }
+            Write-Host "DUMMY artifact (not distributable): $out"
+          } elseif ($code -ne 0) { throw "selftest failed: $code" }
       - uses: actions/upload-artifact@v7
         with:
-          name: TieFox-Setup-${{ env.VERSION }}
+          name: TieFox-Setup-${{ env.DUMMY == '1' && 'DUMMY-' || '' }}${{ env.VERSION }}
           path: TieFox-Setup-*.exe
           if-no-files-found: error

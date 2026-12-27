@@ -16,7 +16,12 @@ public static class Program
                 var v = typeof(Program).Assembly.GetName().Version;
                 Console.WriteLine($"TieFox Setup {v}");
                 using var s = typeof(Program).Assembly.GetManifestResourceStream("payload.zip");
-                Console.WriteLine(s == null ? "payload: none" : $"payload: {s.Length} bytes");
+                if (s == null) { Console.WriteLine("payload: none"); return 3; }
+                using var zip = new System.IO.Compression.ZipArchive(s, System.IO.Compression.ZipArchiveMode.Read);
+                foreach (var en in zip.Entries)
+                    if (System.IO.Path.GetFileName(en.FullName) == "README-DUMMY.txt")
+                    { Console.WriteLine("payload: DUMMY (build verification only, not distributable)"); return 2; }
+                Console.WriteLine($"payload: {s.Length} bytes");
                 return 0;
             }
         }

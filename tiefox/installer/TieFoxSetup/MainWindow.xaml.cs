@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
@@ -37,14 +38,26 @@ public sealed partial class MainWindow : Window
             DefaultBrowserButton.Visibility = Visibility.Visible;
             Show(InfoBarSeverity.Informational, "インストール済みです", "修復、アンインストール、既定のブラウザ設定ができます。");
         }
-        if (!HasPayload())
+        if (IsDummyPayload())
+            Show(InfoBarSeverity.Error, "これはビルド検証用のダミーです",
+                "ダミーペイロード入りのため、インストールはできません。公式のTieFox-Setupを使ってください。");
+        else if (!HasPayload())
             Show(InfoBarSeverity.Warning, "ペイロードが含まれていません",
                 "このセットアップにはTieFox本体（payload.zip）が入っていないため、インストールはできません。公式のTieFox-Setupを使ってください。");
     }
 
+    // Embedded payload only: a sibling payload.zip must never be picked up
+    // (dropping a file next to the setup must not swap the browser).
     private bool HasPayload() =>
-        typeof(MainWindow).Assembly.GetManifestResourceStream("payload.zip") != null
-        || File.Exists(Path.Combine(AppContext.BaseDirectory, "payload.zip"));
+        typeof(MainWindow).Assembly.GetManifestResourceStream("payload.zip") != null;
+
+    private bool IsDummyPayload()
+    {
+        using var src = typeof(MainWindow).Assembly.GetManifestResourceStream("payload.zip");
+        if (src == null) return false;
+        using var zip = new ZipArchive(src, ZipArchiveMode.Read);
+        return zip.Entries.Any(en => Path.GetFileName(en.FullName) == "README-DUMMY.txt");
+    }
 
     private string? InstalledDir()
     {
@@ -77,7 +90,9 @@ public sealed partial class MainWindow : Window
         if (_busy) return;
         var target = PathBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(target)) { Show(InfoBarSeverity.Error, "インストール先が空です", "フォルダを指定してください。"); return; }
-        if (!HasPayload()) { Show(InfoBarSeverity.Error, "インストールできません", "ペイロード（payload.zip）が含まれていません。"); return; }
+        if (!HasPayload() || IsDummyPayload()) { Show(InfoBarSeverity.Error, "インストールできません", "有効なペイロードが含まれていません（ダミーまたは欠落）。"); return; }
+        var targetError = ValidateTarget(target);
+        if (targetError != null) { Show(InfoBarSeverity.Error, "インストール先が不正です", targetError); return; }
         _busy = true; InstallButton.IsEnabled = false;
         Progress.Visibility = Visibility.Visible; Progress.IsIndeterminate = false;
         try
@@ -108,32 +123,97 @@ public sealed partial class MainWindow : Window
         finally { _busy = false; InstallButton.IsEnabled = true; }
     }
 
+    private static string? ValidateTarget(string target)
+    {
+        string full;
+        try { full = Path.GetFullPath(target); } catch { return "パスとして解釈できません。"; }
+        if (full.IndexOfAny(new[] { '"', '<', '>', '|', '*', '?' }) >= 0) return "使えない文字が含まれています。";
+        var root = Path.GetPathRoot(full);
+        if (string.Equals(full.TrimEnd(Path.DirectorySeparatorChar), root?.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
+            return "ドライブのルートにはインストールできません。";
+        foreach (var special in new[] {
+            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+            Environment.GetFolderPath(Environment.SpecialFolder.System),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) })
+            if (!string.IsNullOrEmpty(special) &&
+                string.Equals(full.TrimEnd(Path.DirectorySeparatorChar), special.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
+                return "システム／プロファイルフォルダそのものにはインストールできません。サブフォルダを指定してください。";
+        // Refuse a non-empty folder that is not an existing TieFox install,
+        // so we never take over (or later delete) someone else's files.
+        if (Directory.Exists(full) && Directory.EnumerateFileSystemEntries(full).Any()
+            && !File.Exists(Path.Combine(full, ManifestName))
+            && !File.Exists(Path.Combine(full, "tiefox.exe"))
+            && !File.Exists(Path.Combine(full, "firefox.exe")))
+            return "既存のファイルがあるフォルダです。空のフォルダか、TieFoxのインストール先を指定してください。";
+        return null;
+    }
+
+    private const string ManifestName = ".tiefox-install-manifest.txt";
+
     private string Install(string target, Action<int> progress)
     {
-        Directory.CreateDirectory(target);
-        Stream src = typeof(MainWindow).Assembly.GetManifestResourceStream("payload.zip")
-            ?? File.OpenRead(Path.Combine(AppContext.BaseDirectory, "payload.zip"));
-        using (src)
-        using (var zip = new ZipArchive(src, ZipArchiveMode.Read))
-        {
-            // Find the folder inside the zip that contains the browser exe, flatten it.
-            var exeEntry = zip.Entries.FirstOrDefault(en =>
-                Path.GetFileName(en.FullName).Equals("tiefox.exe", StringComparison.OrdinalIgnoreCase)
-                || Path.GetFileName(en.FullName).Equals("firefox.exe", StringComparison.OrdinalIgnoreCase))
-                ?? throw new InvalidDataException("payload.zip の中に tiefox.exe / firefox.exe が見つかりません。");
-            var prefix = exeEntry.FullName[..^Path.GetFileName(exeEntry.FullName).Length];
-            var entries = zip.Entries.Where(en => en.FullName.StartsWith(prefix) && en.Name.Length > 0).ToList();
-            for (int i = 0; i < entries.Count; i++)
+        target = Path.GetFullPath(target);
+        // Refuse while the installed browser is running (locked files would
+        // leave a half-old/half-new mix).
+        foreach (var name in new[] { "tiefox", "firefox" })
+            foreach (var proc in Process.GetProcessesByName(name))
             {
-                var rel = entries[i].FullName[prefix.Length..].Replace('/', Path.DirectorySeparatorChar);
-                var dest = Path.GetFullPath(Path.Combine(target, rel));
-                if (!dest.StartsWith(Path.GetFullPath(target) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("不正なパスを含むペイロードです: " + rel);
-                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                entries[i].ExtractToFile(dest, overwrite: true);
-                progress((i + 1) * 100 / Math.Max(1, entries.Count));
+                try
+                {
+                    var exePath = proc.MainModule?.FileName;
+                    if (exePath != null && exePath.StartsWith(target + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("TieFoxが起動中です。閉じてからもう一度実行してください。");
+                }
+                catch (InvalidOperationException) { throw; }
+                catch { /* cannot inspect other processes; extraction will fail loudly if locked */ }
             }
-            return Path.Combine(target, Path.GetFileName(exeEntry.FullName));
+        var parent = Path.GetDirectoryName(target) ?? throw new InvalidDataException("インストール先が不正です。");
+        Directory.CreateDirectory(parent);
+        var staging = Path.Combine(parent, ".tiefox-staging-" + Guid.NewGuid().ToString("N"));
+        var backup = Path.Combine(parent, ".tiefox-backup-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(staging);
+            string exeName;
+            var manifest = new List<string>();
+            using (var src = typeof(MainWindow).Assembly.GetManifestResourceStream("payload.zip")
+                   ?? throw new InvalidDataException("ペイロードが含まれていません。"))
+            using (var zip = new ZipArchive(src, ZipArchiveMode.Read))
+            {
+                if (zip.Entries.Any(en => Path.GetFileName(en.FullName) == "README-DUMMY.txt"))
+                    throw new InvalidDataException("ダミーペイロードのためインストールできません。");
+                var exeEntry = zip.Entries.FirstOrDefault(en =>
+                    Path.GetFileName(en.FullName).Equals("tiefox.exe", StringComparison.OrdinalIgnoreCase)
+                    || Path.GetFileName(en.FullName).Equals("firefox.exe", StringComparison.OrdinalIgnoreCase))
+                    ?? throw new InvalidDataException("payload.zip の中に tiefox.exe / firefox.exe が見つかりません。");
+                exeName = Path.GetFileName(exeEntry.FullName);
+                var prefix = exeEntry.FullName[..^exeName.Length];
+                var entries = zip.Entries.Where(en => en.FullName.StartsWith(prefix) && en.Name.Length > 0).ToList();
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    var rel = entries[i].FullName[prefix.Length..].Replace('/', Path.DirectorySeparatorChar);
+                    var dest = Path.GetFullPath(Path.Combine(staging, rel));
+                    if (!dest.StartsWith(Path.GetFullPath(staging) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("不正なパスを含むペイロードです: " + rel);
+                    Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                    entries[i].ExtractToFile(dest, overwrite: true);
+                    manifest.Add(rel);
+                    progress((i + 1) * 100 / Math.Max(1, entries.Count));
+                }
+            }
+            File.WriteAllLines(Path.Combine(staging, ManifestName), manifest);
+            // Swap staging into place; roll back on failure.
+            var hadOld = Directory.Exists(target);
+            if (hadOld) Directory.Move(target, backup);
+            try { Directory.Move(staging, target); }
+            catch { if (hadOld && !Directory.Exists(target)) Directory.Move(backup, target); throw; }
+            if (hadOld) { try { Directory.Delete(backup, recursive: true); } catch { /* leftover backup dir is harmless */ } }
+            return Path.Combine(target, exeName);
+        }
+        finally
+        {
+            try { if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true); } catch { }
         }
     }
 
@@ -152,8 +232,36 @@ public sealed partial class MainWindow : Window
         k.SetValue("NoModify", 1, RegistryValueKind.DWord);
         k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
         // Copy setup into install dir so uninstall survives deleting the download.
+        RegisterCapabilities(exe);
         try { File.Copy(self, Path.Combine(target, "TieFoxSetup.exe"), overwrite: true);
               k.SetValue("UninstallString", $"\"{Path.Combine(target, "TieFoxSetup.exe")}\" --uninstall"); } catch { }
+    }
+
+    // HKCU capabilities so Windows Settings > Default apps can list TieFox.
+    private static void RegisterCapabilities(string exe)
+    {
+        using (var cap = Registry.CurrentUser.CreateSubKey(@"Software\TieFox\Capabilities"))
+        {
+            cap.SetValue("ApplicationName", "TieFox");
+            cap.SetValue("ApplicationDescription", "TieFox web browser");
+            cap.SetValue("ApplicationIcon", exe + ",0");
+            using var url = cap.CreateSubKey("URLAssociations");
+            url.SetValue("http", "TieFoxHTML");
+            url.SetValue("https", "TieFoxHTML");
+            using var file = cap.CreateSubKey("FileAssociations");
+            file.SetValue(".html", "TieFoxHTML");
+            file.SetValue(".htm", "TieFoxHTML");
+        }
+        using (var prog = Registry.CurrentUser.CreateSubKey(@"Software\Classes\TieFoxHTML"))
+        {
+            prog.SetValue("", "TieFox HTML Document");
+            using var cmd = prog.CreateSubKey(@"shell\open\command");
+            cmd.SetValue("", $"\"{exe}\" -osint -url \"%1\"");
+            using var icon = prog.CreateSubKey("DefaultIcon");
+            icon.SetValue("", exe + ",0");
+        }
+        using var reg = Registry.CurrentUser.CreateSubKey(@"Software\RegisteredApplications");
+        reg.SetValue("TieFox", @"Software\TieFox\Capabilities");
     }
 
     private static void CreateShortcut(string lnk, string exe)
@@ -170,11 +278,17 @@ public sealed partial class MainWindow : Window
 
     private async void OnUninstall(object sender, RoutedEventArgs e)
     {
-        var dir = InstalledDir() ?? PathBox.Text.Trim();
+        // Only ever uninstall the directory recorded in the registry, never
+        // whatever happens to be typed in the path box.
+        var dir = InstalledDir();
+        if (dir == null) { Show(InfoBarSeverity.Error, "アンインストールできません", "インストール情報が見つかりません。"); return; }
+        var manifestPath = Path.Combine(dir, ManifestName);
+        if (!File.Exists(manifestPath))
+        { Show(InfoBarSeverity.Error, "アンインストールできません", "インストールマニフェストが無いため、安全のため自動削除しません。フォルダを手動で確認してください: " + dir); return; }
         var dlg = new ContentDialog
         {
             Title = "TieFoxをアンインストールしますか？",
-            Content = $"{dir} のファイルとショートカットを削除します。プロファイル（ブックマーク等）は残ります。",
+            Content = $"{dir} にインストールしたファイルとショートカットを削除します。プロファイル（ブックマーク等）と、インストール後に追加されたファイルは残ります。",
             PrimaryButtonText = "アンインストール", CloseButtonText = "キャンセル",
             DefaultButton = ContentDialogButton.Close, XamlRoot = Content.XamlRoot,
         };
@@ -186,11 +300,39 @@ public sealed partial class MainWindow : Window
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "TieFox.lnk") })
                 if (File.Exists(lnk)) File.Delete(lnk);
             Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, throwOnMissingSubKey: false);
-            // Delete install dir via a detached cmd so our own exe inside it can go too.
-            Process.Start(new ProcessStartInfo("cmd.exe",
-                $"/c timeout /t 2 /nobreak >nul & rmdir /s /q \"{dir}\"")
-                { UseShellExecute = false, CreateNoWindow = true });
-            Show(InfoBarSeverity.Success, "アンインストールしました", "TieFoxを削除しました。");
+            Registry.CurrentUser.DeleteSubKeyTree(@"Software\TieFox", throwOnMissingSubKey: false);
+            Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\TieFoxHTML", throwOnMissingSubKey: false);
+            using (var reg = Registry.CurrentUser.OpenSubKey(@"Software\RegisteredApplications", writable: true))
+                reg?.DeleteValue("TieFox", throwOnMissingValue: false);
+            // Delete exactly the files we installed (manifest), nothing else.
+            var fullDir = Path.GetFullPath(dir);
+            foreach (var rel in File.ReadAllLines(manifestPath))
+            {
+                if (string.IsNullOrWhiteSpace(rel)) continue;
+                var dest = Path.GetFullPath(Path.Combine(fullDir, rel));
+                if (!dest.StartsWith(fullDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
+                try { if (File.Exists(dest)) File.Delete(dest); } catch { /* locked: leave it, reported below */ }
+            }
+            try { File.Delete(manifestPath); } catch { }
+            // Remove now-empty directories bottom-up; unknown files keep theirs.
+            foreach (var sub in Directory.EnumerateDirectories(fullDir, "*", SearchOption.AllDirectories)
+                         .OrderByDescending(d => d.Length))
+                try { Directory.Delete(sub, recursive: false); } catch { }
+            var selfInDir = Environment.ProcessPath != null &&
+                Environment.ProcessPath.StartsWith(fullDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+            var remaining = Directory.Exists(fullDir) ? Directory.EnumerateFileSystemEntries(fullDir).ToList() : new List<string>();
+            if (!selfInDir && remaining.Count == 0)
+            {
+                try { Directory.Delete(fullDir, recursive: false); } catch { }
+                Show(InfoBarSeverity.Success, "アンインストールしました", "TieFoxを削除しました。");
+            }
+            else
+            {
+                // Our own setup exe (and anything unknown) remains; tell the
+                // user exactly what is left instead of force-deleting it.
+                Show(InfoBarSeverity.Warning, "アンインストールしました（一部残っています）",
+                    "次の項目は削除せず残しました。不要なら手動で削除してください: " + string.Join(", ", remaining.Select(Path.GetFileName)));
+            }
             UninstallButton.Visibility = Visibility.Collapsed;
         }
         catch (Exception ex) { Show(InfoBarSeverity.Error, "アンインストールに失敗しました", ex.Message); }

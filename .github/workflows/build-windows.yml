@@ -112,12 +112,12 @@ jobs:
         run: |
           export PATH="/c/Program Files/7-Zip:/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
           time ./mach package
-          VER=$(cat browser/config/version.txt); for f in obj-tiefox-win64/dist/*.exe; do [ -e "$f" ] && mv "$f" "obj-tiefox-win64/dist/TieFox-Setup-$VER.exe"; done; ls -lh obj-tiefox-win64/dist/TieFox-*.exe
+          VER=$(cat browser/config/version.txt); for f in obj-tiefox-win64/dist/*.exe; do [ -e "$f" ] && mv "$f" "obj-tiefox-win64/dist/TieFox-Setup-$VER.exe"; done; for f in obj-tiefox-win64/dist/*.zip; do [ -e "$f" ] && mv "$f" "obj-tiefox-win64/dist/TieFox-$VER-win64.zip"; done; ls -lh obj-tiefox-win64/dist/TieFox-*
           sccache --show-stats || true
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
           name: TieFox-windows-x64
           path: |
-            obj-tiefox-win64/dist/TieFox-*.exe
+            obj-tiefox-win64/dist/TieFox-*
           if-no-files-found: error
