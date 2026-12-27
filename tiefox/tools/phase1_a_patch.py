@@ -5,27 +5,42 @@
 # compat relaxation is a separate task).
 import pathlib, re, struct, sys
 
-ROOT = pathlib.Path.cwd()
+# Refuse to run anywhere that is not the TieFox source tree: silently
+# "succeeding" in the wrong directory creates a half tree there.
+ROOT = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else pathlib.Path.cwd()
+for marker in ("browser/confvars.sh", "tiefox/tools/phase1_a_patch.py",
+               "browser/branding/tiefox/branding.nsi"):
+    if not (ROOT / marker).is_file():
+        sys.exit(f"phase1_a_patch: {ROOT} is not the TieFox tree (missing {marker})")
+
+# Transactional staging: every write is collected first and flushed
+# only after all sections (including asserts) succeed, so a failure
+# never leaves a partially patched tree. Writes use LF explicitly so
+# running on Windows cannot CRLF-corrupt shell scripts.
+pending = {}
 changed = []
 
 def read(p):
-    return (ROOT / p).read_text(encoding="utf-8")
+    if p in pending:
+        return pending[p].decode("utf-8")
+    return (ROOT / p).read_bytes().decode("utf-8").replace("\r\n", "\n")
 
 def write(p, t):
-    fp = ROOT / p
-    if fp.exists() and fp.read_text(encoding="utf-8", errors="ignore") == t:
-        return
-    fp.parent.mkdir(parents=True, exist_ok=True)
-    fp.write_text(t, encoding="utf-8")
-    changed.append(p)
+    write_bytes(p, t.replace("\r\n", "\n").encode("utf-8"))
 
 def write_bytes(p, b):
     fp = ROOT / p
     if fp.exists() and fp.read_bytes() == b:
+        pending.pop(p, None)
         return
-    fp.parent.mkdir(parents=True, exist_ok=True)
-    fp.write_bytes(b)
-    changed.append(p)
+    pending[p] = b
+
+def flush():
+    for p, b in sorted(pending.items()):
+        fp = ROOT / p
+        fp.parent.mkdir(parents=True, exist_ok=True)
+        fp.write_bytes(b)
+        changed.append(p)
 
 # --- 1. confvars.sh: MOZ_APP_NAME=tiefox (line was absent in ESR153 tree) ---
 p = "browser/confvars.sh"; t = read(p)
@@ -41,21 +56,47 @@ write(p, t)
 # "... Gecko/20100101 Firefox/<ver>" (no TieFox token), so sites such as
 # Google serve the normal layout instead of the simplified one.
 p = "browser/moz.configure"; t = read(p)
-if "MOZ_APP_UA_NAME" not in t:
+if re.search(r'imply_option\("MOZ_APP_UA_NAME",\s*"Firefox"\)', t):
+    pass
+elif "MOZ_APP_UA_NAME" in t:
+    t, n = re.subn(r'imply_option\("MOZ_APP_UA_NAME",\s*"[^"]*"\)',
+                   'imply_option("MOZ_APP_UA_NAME", "Firefox")', t)
+    assert n >= 1, "MOZ_APP_UA_NAME present but not an imply_option"
+else:
+    # Insert after the complete imply_option("MOZ_APP_ID", ...) call,
+    # which may span multiple lines; inserting after its first line
+    # would split the call and break the syntax.
     anchor = 'imply_option("MOZ_APP_ID"'
-    i = t.index(anchor); j = t.index("\n", i) + 1
+    i = t.index(anchor)
+    depth = 0; j = i
+    while j < len(t):
+        if t[j] == "(":
+            depth += 1
+        elif t[j] == ")":
+            depth -= 1
+            if depth == 0:
+                break
+        j += 1
+    assert depth == 0, "unbalanced imply_option(MOZ_APP_ID) call"
+    j = t.index("\n", j) + 1
     t = (t[:j]
          + '# TieFox: present a Firefox-compatible UA token for web compat\n'
          + 'imply_option("MOZ_APP_UA_NAME", "Firefox")\n'
          + t[j:])
 write(p, t)
 
-# --- 3. branding configure.sh ---
-write("browser/branding/tiefox/configure.sh",
-      "MOZ_APP_DISPLAYNAME=TieFox\n"
-      "MOZ_APP_REMOTINGNAME=tiefox\n"
-      "MOZ_MACBUNDLE_ID=org.seasea.tiefox\n"
-      "MOZ_DISTRIBUTION_ID=org.seasea\n")
+# --- 3. branding configure.sh (merge: preserve parallel work) ---
+p = "browser/branding/tiefox/configure.sh"
+t = read(p) if (ROOT / p).exists() else ""
+for key, val in (("MOZ_APP_DISPLAYNAME", "TieFox"),
+                 ("MOZ_APP_REMOTINGNAME", "tiefox"),
+                 ("MOZ_MACBUNDLE_ID", "org.seasea.tiefox"),
+                 ("MOZ_DISTRIBUTION_ID", "org.seasea")):
+    if re.search(rf"^{key}=", t, re.M):
+        t = re.sub(rf"^{key}=.*$", f"{key}={val}", t, flags=re.M)
+    else:
+        t = t.rstrip("\n") + ("\n" if t else "") + f"{key}={val}\n"
+write(p, t)
 
 # --- 4. branding.nsi: fix broken https://www.seasea1010 URLs ---
 p = "browser/branding/tiefox/branding.nsi"; t = read(p)
@@ -76,8 +117,15 @@ subs = {
 for k, v in subs.items():
     t, n = re.subn(r'(!define\s+' + k + r'\s+)"[^"]*"', r'\1"' + v + '"', t)
     if n == 0 and k in ("URLUpdateInfo",):
-        t = re.sub(r'(!define\s+HelpLink\s+"[^"]*"\n)',
-                   r'\1!define URLUpdateInfo         "' + v + '"\n', t, count=1)
+        t, n = re.subn(r'(!define\s+HelpLink\s+"[^"]*"\n)',
+                       r'\1!define URLUpdateInfo         "' + v + '"\n', t, count=1)
+    assert n == 1, f"branding.nsi: define {k} replaced {n} times"
+# Unsigned builds must never name Mozilla's certificate (stub
+# verification must fail closed, not impersonate Mozilla).
+for k, v in (("CertNameDownload", "seasea1010"), ("CertIssuerDownload", "")):
+    t, n = re.subn(r'(!define\s+' + k + r'\s+)"[^"]*"', r'\1"' + v + '"', t)
+    assert n == 1, f"branding.nsi: define {k} replaced {n} times"
+assert "Mozilla Corporation" not in t
 assert "seasea1010/" not in t.replace("CompanyName", ""), "broken host left in branding.nsi"
 assert "www.seasea1010" not in t and "support.seasea1010" not in t
 assert "tiefox.pages.dev" in t
@@ -85,19 +133,33 @@ write(p, t)
 
 # --- 5. Japanese brand strings + jar.mn locale parameterisation ---
 ja = "browser/branding/tiefox/locales/ja"
-if not (ROOT / ja / "brand.ftl").exists():
-    write(ja + "/brand.ftl",
-        "-brand-shorter-name = TieFox\n-brand-short-name = TieFox\n"
-        "-brand-shortcut-name = TieFox\n-brand-full-name = TieFox\n"
-        "-brand-product-name = TieFox\n-vendor-short-name = seasea1010\n"
-        'trademarkInfo = { "TieFoxはMozillaとは関係ありません。'
-        'Mozillaのオープンソースコードを基にしています。" }\n')
-if not (ROOT / ja / "brand.properties").exists():
-    write(ja + "/brand.properties",
-        "brandShorterName=TieFox\nbrandShortName=TieFox\nbrandFullName=TieFox\n")
+def merge_keys(path, lines, sep):
+    """Ensure each key has the canonical value; keep other lines."""
+    t = read(path) if (ROOT / path).exists() else ""
+    for line in lines:
+        key = line.split(sep)[0].strip()
+        pat = re.compile(rf"^{re.escape(key)}\s*{re.escape(sep)}.*$", re.M)
+        if pat.search(t):
+            t = pat.sub(line.replace("\\", "\\\\"), t, count=1)
+        else:
+            t = t.rstrip("\n") + ("\n" if t else "") + line + "\n"
+    write(path, t)
+merge_keys(ja + "/brand.ftl", [
+    "-brand-shorter-name = TieFox", "-brand-short-name = TieFox",
+    "-brand-shortcut-name = TieFox", "-brand-full-name = TieFox",
+    "-brand-product-name = TieFox", "-vendor-short-name = seasea1010",
+    'trademarkInfo = { "TieFoxはMozillaとは関係ありません。'
+    'Mozillaのオープンソースコードを基にしています。" }',
+], "=")
+merge_keys(ja + "/brand.properties", [
+    "brandShorterName=TieFox", "brandShortName=TieFox",
+    "brandFullName=TieFox",
+], "=")
 p = "browser/branding/tiefox/locales/jar.mn"; t = read(p)
 t = t.replace("(en-US/**/*.ftl)", "(@AB_CD@/**/*.ftl)")
 t = t.replace("(en-US/brand.properties)", "(@AB_CD@/brand.properties)")
+assert "(@AB_CD@/**/*.ftl)" in t and "(@AB_CD@/brand.properties)" in t, \
+    "jar.mn locale parameterisation missing"
 t = t.replace("# Unofficial branding only exists in en-US\n",
               "# TieFox branding exists in en-US and ja\n")
 write(p, t)
@@ -107,7 +169,7 @@ write(p, t)
 p = "browser/branding/tiefox/pref/firefox-branding.js"; t = read(p)
 my_prefs = [
     ("browser.startup.homepage", '"about:home"'),
-    ("app.update.url", '"https://tiefox.pages.dev/update.xml"'),
+    ("app.update.url", '""'),  # no updater yet; see tiefox/docs/UPDATE-AND-SIGNING.md
     ("app.update.url.manual", '"https://tiefox.pages.dev/download/"'),
     ("app.update.url.details", '"https://tiefox.pages.dev/download/"'),
     ("app.update.auto", "false"),
@@ -147,7 +209,13 @@ my_prefs = [
     ("signon.rememberSignons", "false"),
     ("toolkit.legacyUserProfileCustomizations.stylesheets", "true"),
 ]
-missing = [(n, v) for n, v in my_prefs if f'pref("{n}"' not in t]
+# Value-aware: a pref that exists with the wrong value (or only in a
+# comment) must not silently win. The last uncommented occurrence is
+# the effective default; append an override when it differs.
+def effective_pref(text, name):
+    hits = re.findall(rf'^pref\("{re.escape(name)}",\s*(.+?)\);', text, re.M)
+    return hits[-1].strip() if hits else None
+missing = [(n, v) for n, v in my_prefs if effective_pref(t, n) != v]
 if missing:
     t = t.rstrip("\n") + "\n\n// TieFox Phase 1-A: update/support URLs, UA compat, password/userChrome defaults\n"
     for n, v in missing:
@@ -183,15 +251,17 @@ url_prefs = {
     "browser.contentblocking.report.tracker.url": "https://tiefox.pages.dev/support/protection-report/",
     "browser.contentblocking.report.fingerprinter.url": "https://tiefox.pages.dev/support/protection-report/",
     "browser.contentblocking.report.cryptominer.url": "https://tiefox.pages.dev/support/protection-report/",
-    "breakpad.reportURL": "https://tiefox.pages.dev/crash-report/",
-    "extensions.systemAddon.update.url": "https://tiefox.pages.dev/system-addons/update.xml",
+    "breakpad.reportURL": "",
+    "extensions.systemAddon.update.url": "",
 }
 for name, url in url_prefs.items():
     t, n = re.subn(r'(pref\("' + re.escape(name) + r'",\s*)"[^"]*"',
                    r'\1"' + url + '"', t)
+    assert n >= 1, f"firefox.js: pref {name} not found"
     print("firefox.js", name, "replaced", n)
 t, n = re.subn(r'(pref\("browser\.backup\.template\.fallback-download\.[a-z]+",\s*)"[^"]*"',
                r'\1"https://tiefox.pages.dev/download/"', t)
+assert n >= 1, "firefox.js: backup fallback-download prefs not found"
 print("firefox.js backup fallback-download replaced", n)
 write(p, t)
 
@@ -203,6 +273,8 @@ t = t.replace("https://www.mozilla.org/about/legal/terms/firefox/",
               "https://tiefox.pages.dev/terms/")
 t = re.sub(r"https://www\.mozilla\.org/privacy/firefox/\?[^\" ]*",
            "https://tiefox.pages.dev/privacy/", t)
+assert "https://tiefox.pages.dev/terms/" in t, "aboutDialog terms link missing"
+assert "https://tiefox.pages.dev/privacy/" in t, "aboutDialog privacy link missing"
 write(p, t)
 
 # --- 9. "More from Mozilla" disclaimer ---
@@ -224,7 +296,11 @@ for p in ("tiefox/mozconfig.windows", "tiefox/mozconfig.macos"):
                  "export MOZ_APP_REMOTINGNAME=tiefox",
                  "ac_add_options --with-distribution-id=org.seasea",
                  "unset MOZ_TELEMETRY_REPORTING"):
-        if line not in t:
+        key = line.split("=")[0]
+        pat = re.compile(rf"^{re.escape(key)}(=.*)?$", re.M)
+        if pat.search(t):
+            t = pat.sub(line.replace("\\", "\\\\"), t, count=1)
+        else:
             t = t.rstrip("\n") + "\n" + line + "\n"
     write(p, t)
 
@@ -255,6 +331,7 @@ write(p, t)
 # applied separately via the OAuth contents API: the Actions GITHUB_TOKEN
 # is not allowed to create/update workflow files.
 
+flush()
 print("CHANGED:", len(changed))
 for c in changed:
     print(" -", c)

@@ -64,7 +64,7 @@ pref("extensions.recommendations.themeRecommendationUrl", "https://tiefox.pages.
 pref("extensions.update.autoUpdateDefault", true);
 
 // Check AUS for system add-on updates.
-pref("extensions.systemAddon.update.url", "https://tiefox.pages.dev/system-addons/update.xml");
+pref("extensions.systemAddon.update.url", ""); // TieFox: no system add-on update server yet; do not point at a 404
 pref("extensions.systemAddon.update.enabled", true);
 
 // Disable add-ons that are not installed by the user in all scopes by default.
@@ -1563,7 +1563,7 @@ pref("browser.zoom.full", true);
 pref("browser.zoom.updateBackgroundTabs", true);
 
 // The breakpad report server to link to in about:crashes
-pref("breakpad.reportURL", "https://tiefox.pages.dev/crash-report/");
+pref("breakpad.reportURL", ""); // TieFox: crashreporter disabled, no report endpoint
 
 // URL for "Learn More" for DataCollection
 pref("toolkit.datacollection.infoURL",

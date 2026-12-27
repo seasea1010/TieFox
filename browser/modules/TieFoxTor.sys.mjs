@@ -36,6 +36,52 @@ const PREF_CONTAINER_ID = "tiefox.tor.containerId";
 
 const CONTAINER_NAME = "TieFox Tor";
 
+// The SOCKS endpoint is a local Tor client, never a remote proxy a
+// pref edit can point at. Anything else is ignored (fail closed to
+// the loopback default / dead end below).
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "localhost"]);
+
+function socksHost() {
+  let host = getStringPref(PREF_SOCKS_HOST, "127.0.0.1");
+  return LOOPBACK_HOSTS.has(host) ? host : "127.0.0.1";
+}
+
+function socksPort() {
+  let port = getIntPref(PREF_SOCKS_PORT, 9050);
+  return port >= 1 && port <= 65535 ? port : 9050;
+}
+
+// WebRTC ICE can reveal the real IP around the SOCKS route. While a
+// Tor window is open, force proxy-only ICE with no host candidates.
+// This is a global pref, so normal windows are restricted too while
+// Tor is in use -- the safe direction -- and restored afterwards.
+let webrtcSaved = null;
+function restrictWebRTC() {
+  if (webrtcSaved) {
+    return;
+  }
+  webrtcSaved = {
+    proxyOnly: getBoolPref("media.peerconnection.ice.proxy_only", false),
+    noHost: getBoolPref("media.peerconnection.ice.no_host", false),
+  };
+  Services.prefs.setBoolPref("media.peerconnection.ice.proxy_only", true);
+  Services.prefs.setBoolPref("media.peerconnection.ice.no_host", true);
+}
+function restoreWebRTC() {
+  if (!webrtcSaved) {
+    return;
+  }
+  Services.prefs.setBoolPref(
+    "media.peerconnection.ice.proxy_only",
+    webrtcSaved.proxyOnly
+  );
+  Services.prefs.setBoolPref(
+    "media.peerconnection.ice.no_host",
+    webrtcSaved.noHost
+  );
+  webrtcSaved = null;
+}
+
 let filterRegistered = false;
 
 function getBoolPref(name, fallback) {
@@ -85,8 +131,8 @@ export const TieFoxTor = {
     return {
       enabled: getBoolPref(PREF_ENABLED, false),
       consent: getBoolPref(PREF_CONSENT, false),
-      socksHost: getStringPref(PREF_SOCKS_HOST, "127.0.0.1"),
-      socksPort: getIntPref(PREF_SOCKS_PORT, 9050),
+      socksHost: socksHost(),
+      socksPort: socksPort(),
       containerId: getIntPref(PREF_CONTAINER_ID, 0),
       filterRegistered,
     };
@@ -137,22 +183,32 @@ export const TieFoxTor = {
           "nsIProtocolProxyChannelFilter",
         ]),
         applyFilter(service, channel, defaultProxyInfo, callback) {
+          // Identify Tor channels first. If identification itself
+          // fails we cannot prove this is a Tor channel, so keep the
+          // default decision for ordinary browsing.
+          let isTorChannel = false;
           try {
             const containerId = getIntPref(PREF_CONTAINER_ID, 0);
             const originAttributes = channel?.loadInfo?.originAttributes;
-            const isTorChannel =
+            isTorChannel =
               containerId > 0 &&
               originAttributes?.userContextId === containerId;
-            if (!isTorChannel) {
-              callback.onProxyFilterResult(defaultProxyInfo);
-              return;
-            }
-            // SOCKS5 + remote DNS. No direct-connection fallback: when no
-            // Tor client listens on the port, the channel simply fails.
+          } catch (e) {
+            console.error("TieFox Tor: channel identification failed", e);
+          }
+          if (!isTorChannel) {
+            callback.onProxyFilterResult(defaultProxyInfo);
+            return;
+          }
+          // From here the channel is Tor's: never fail open. SOCKS5 +
+          // remote DNS to a validated loopback endpoint; on any error
+          // a dead-end SOCKS port, and if even that cannot be built,
+          // throw so the channel fails instead of going direct.
+          try {
             const proxyInfo = service.newProxyInfo(
               "socks5",
-              getStringPref(PREF_SOCKS_HOST, "127.0.0.1"),
-              getIntPref(PREF_SOCKS_PORT, 9050),
+              socksHost(),
+              socksPort(),
               "",
               "",
               0,
@@ -162,27 +218,19 @@ export const TieFoxTor = {
             );
             callback.onProxyFilterResult(proxyInfo);
           } catch (e) {
-            // On any error, do not silently allow a Tor-container channel
-            // through directly; hand back the default only for channels we
-            // could not identify as Tor channels is not distinguishable
-            // here, so fail the lookup by returning a dead-end SOCKS port.
             console.error("TieFox Tor: proxy filter error", e);
-            try {
-              const deadEnd = service.newProxyInfo(
-                "socks5",
-                "127.0.0.1",
-                9,
-                "",
-                "",
-                0,
-                Ci.nsIProxyInfo.TRANSPARENT_PROXY_RESOLVES_HOST,
-                0,
-                null
-              );
-              callback.onProxyFilterResult(deadEnd);
-            } catch {
-              callback.onProxyFilterResult(defaultProxyInfo);
-            }
+            const deadEnd = service.newProxyInfo(
+              "socks5",
+              "127.0.0.1",
+              9,
+              "",
+              "",
+              0,
+              Ci.nsIProxyInfo.TRANSPARENT_PROXY_RESOLVES_HOST,
+              0,
+              null
+            );
+            callback.onProxyFilterResult(deadEnd);
           }
         },
       };
@@ -220,6 +268,27 @@ export const TieFoxTor = {
         return { ok: false, reason: "window-unavailable" };
       }
       torWin.__tiefoxTorWindow = true;
+      restrictWebRTC();
+      torWin.addEventListener(
+        "unload",
+        () => {
+          // Restore WebRTC only when no Tor window remains.
+          let anyLeft = false;
+          try {
+            const windows = Services.wm.getEnumerator("navigator:browser");
+            while (windows.hasMoreElements()) {
+              let w = windows.getNext();
+              if (w !== torWin && w.__tiefoxTorWindow && !w.closed) {
+                anyLeft = true;
+              }
+            }
+          } catch {}
+          if (!anyLeft) {
+            restoreWebRTC();
+          }
+        },
+        { once: true }
+      );
       const applyContainerTab = () => {
         try {
           const tab = torWin.gBrowser.addTab("about:blank", {
@@ -270,6 +339,9 @@ export const TieFoxTor = {
       }
     } catch (e) {
       console.error("TieFox Tor: failed to close windows", e);
+    }
+    if (closed > 0) {
+      restoreWebRTC();
     }
     return closed;
   },

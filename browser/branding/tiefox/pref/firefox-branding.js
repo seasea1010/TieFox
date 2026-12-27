@@ -61,8 +61,8 @@ pref("tiefox.consent.updates", false);
 pref("tiefox.consent.searchSuggest", false);
 pref("tiefox.consent.crashReports", false);
 // 更新案内先は TieFox 公式サイトへ (Mozilla の nightly ページではない)。
-pref("app.update.url.manual", "https://tiefox.pages.dev/");
-pref("app.update.url.details", "https://tiefox.pages.dev/");
+pref("app.update.url.manual", "https://tiefox.pages.dev/download/");
+pref("app.update.url.details", "https://tiefox.pages.dev/download/");
 
 // --- テレメトリ / データ送信 (Mozilla へ送る理由がない) ---
 pref("toolkit.telemetry.enabled", false);
@@ -156,6 +156,11 @@ pref("browser.shell.skipDefaultBrowserCheckOnFirstRun", true);
 // Remote Settings は同意前はダミー先にして実通信させない。
 pref("services.settings.server", "data:,#remote-settings-dummy/v1");
 pref("services.settings.poll_interval", 31536000);
+// OCSP: consent-gated like the other security lists. Before consent
+// (and if the user declines) no certificate serial is sent to a CA;
+// CRLite data already in the profile still applies. The consent step
+// sets security.OCSP.enabled=1 only with securityLists consent.
+pref("security.OCSP.enabled", 0);
 pref("browser.safebrowsing.malware.enabled", false);
 pref("browser.safebrowsing.phishing.enabled", false);
 pref("browser.safebrowsing.downloads.enabled", true);
@@ -185,6 +190,9 @@ pref("network.captive-portal-service.enabled", false);
 pref("network.connectivity-service.enabled", false);
 pref("captivedetect.canonicalURL", "");
 pref("dom.push.connection.enabled", false);
+// Push is not restored by any consent choice yet (no TieFox push
+// service); keep it fully off instead of half-broken.
+pref("dom.push.enabled", false);
 
 // --- クラッシュレポート (既定 OFF、同意した場合のみ手動送信可) ---
 pref("breakpad.reportURL", "");
@@ -248,8 +256,15 @@ pref("tiefox.tor.containerId", 0);
 
 // TieFox Phase 1-A: update/support URLs, UA compat, password/userChrome defaults
 pref("browser.startup.homepage", "about:home");
-pref("app.update.url", "https://tiefox.pages.dev/update.xml");
+// No in-browser updater exists yet (mozconfig --disable-updater, no
+// MAR signing key). Do not point at a nonexistent update.xml: updates
+// are installer re-runs from the download page. See
+// tiefox/docs/UPDATE-AND-SIGNING.md.
+pref("app.update.url", "");
 pref("app.update.auto", false);
+pref("app.update.enabled", false);
+pref("app.update.service.enabled", false);
+pref("extensions.systemAddon.update.url", "");
 pref("app.support.baseURL", "https://tiefox.pages.dev/support/");
 pref("app.feedback.baseURL", "https://tiefox.pages.dev/feedback/");
 pref("general.useragent.compatMode.firefox", true);

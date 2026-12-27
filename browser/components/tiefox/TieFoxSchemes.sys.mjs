@@ -190,6 +190,79 @@ export function resolveInternalSpec(spec, options = {}) {
   };
 }
 
+// Pages that must never be opened by an external application handing
+// TieFox a tiefox:// URL (OS protocol handler / command line). The
+// user typing the same URL in the address bar is unaffected.
+const EXTERNAL_REFUSED_PAGES = new Set([
+  "config",
+  "addons",
+  "si",
+  "logins",
+  "profiles",
+  "debugging",
+  "support",
+  "preferences",
+  "settings",
+  "policies",
+  "telemetry",
+  "networking",
+  "certificate",
+  "protections",
+]);
+
+function aboutModuleFlags(name) {
+  try {
+    return Cc["@mozilla.org/network/protocol/about;1?what=" + name]
+      .getService(Ci.nsIAboutModule)
+      .getURIFlags(Services.io.newURI("about:" + name));
+  } catch (e) {
+    return 0;
+  }
+}
+
+/**
+ * Privilege gate for internal-scheme loads, mirroring about:.
+ * URI_DANGEROUS_TO_LOAD already stops ordinary web links, but the
+ * handler must not rely on that alone: a resolved page that is not
+ * URI_SAFE_FOR_UNTRUSTED_CONTENT may only load with a system
+ * triggering principal, never in a subframe, and sensitive pages
+ * never from an external application. Returns an error spec to
+ * load instead, or null when the load may proceed.
+ */
+export function checkInternalLoad(resolved, loadInfo) {
+  if (!resolved.ok) {
+    return null; // error page itself is always loadable
+  }
+  let target = resolved.target;
+  let flags = aboutModuleFlags(target);
+  let safeForUntrusted = !!(
+    flags & Ci.nsIAboutModule.URI_SAFE_FOR_UNTRUSTED_CONTENT
+  );
+  if (safeForUntrusted) {
+    return null;
+  }
+  let refuse = reason =>
+    errorResult(reason, "tiefox://" + resolved.name, resolved.name)
+      .aboutSpec;
+  let triggering = loadInfo?.triggeringPrincipal;
+  if (!triggering?.isSystemPrincipal) {
+    return refuse("refused-page");
+  }
+  if (
+    loadInfo?.externalContentPolicyType ===
+    Ci.nsIContentPolicy.TYPE_SUBDOCUMENT
+  ) {
+    return refuse("refused-page");
+  }
+  if (
+    loadInfo?.loadTriggeredFromExternal &&
+    EXTERNAL_REFUSED_PAGES.has(target)
+  ) {
+    return refuse("refused-page");
+  }
+  return null;
+}
+
 function channelForAboutSpec(aboutSpec, originalURI, loadInfo) {
   let aboutURI = Services.io.newURI(aboutSpec);
   // The principal must be the one the about: spelling would get;
@@ -215,7 +288,8 @@ class InternalProtocolHandler {
 
   newChannel(uri, loadInfo) {
     let resolved = resolveInternalSpec(uri.spec);
-    return channelForAboutSpec(resolved.aboutSpec, uri, loadInfo);
+    let refused = checkInternalLoad(resolved, loadInfo);
+    return channelForAboutSpec(refused || resolved.aboutSpec, uri, loadInfo);
   }
 
   QueryInterface = ChromeUtils.generateQI(["nsIProtocolHandler"]);

@@ -68,7 +68,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p obj-tiefox-win64/dist/bin/distribution/extensions
-          curl -L --retry 3 -o obj-tiefox-win64/dist/bin/distribution/extensions/uBlock0@raymondhill.net.xpi https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi
+          curl -fL --retry 3 -o obj-tiefox-win64/dist/bin/distribution/extensions/uBlock0@raymondhill.net.xpi https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi
           ls -lh obj-tiefox-win64/dist/bin/distribution/extensions/
       - name: Bundle Tieblock Origin (standard blocker, interim distribution)
         shell: bash
@@ -113,6 +113,9 @@ jobs:
           export PATH="/c/Program Files/7-Zip:/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
           time ./mach package
           VER=$(cat browser/config/version.txt); for f in obj-tiefox-win64/dist/*.exe; do [ -e "$f" ] && mv "$f" "obj-tiefox-win64/dist/TieFox-Setup-$VER.exe"; done; for f in obj-tiefox-win64/dist/*.zip; do [ -e "$f" ] && mv "$f" "obj-tiefox-win64/dist/TieFox-$VER-win64.zip"; done; ls -lh obj-tiefox-win64/dist/TieFox-*
+          # Unsigned builds ship SHA-256 sums so downloads (and the
+          # Fluent installer's payload_sha256) can be verified.
+          (cd obj-tiefox-win64/dist && sha256sum TieFox-Setup-$VER.exe TieFox-$VER-win64.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
           sccache --show-stats || true
       - name: Upload artifact
         uses: actions/upload-artifact@v7
@@ -120,4 +123,5 @@ jobs:
           name: TieFox-windows-x64
           path: |
             obj-tiefox-win64/dist/TieFox-*
+            obj-tiefox-win64/dist/SHA256SUMS.txt
           if-no-files-found: error

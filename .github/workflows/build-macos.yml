@@ -42,7 +42,7 @@ jobs:
       - name: Bundle uBlock Origin (Firefox edition)
         run: |
           mkdir -p obj-tiefox-macos/dist/bin/distribution/extensions
-          curl -L --retry 3 -o obj-tiefox-macos/dist/bin/distribution/extensions/uBlock0@raymondhill.net.xpi https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi
+          curl -fL --retry 3 -o obj-tiefox-macos/dist/bin/distribution/extensions/uBlock0@raymondhill.net.xpi https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi
           ls -lh obj-tiefox-macos/dist/bin/distribution/extensions/
       - name: Bundle Tieblock Origin (standard blocker, interim distribution)
         env:
@@ -77,10 +77,12 @@ jobs:
         run: |
           export PATH="$(brew --prefix llvm)/bin:$PATH" MOZCONFIG=$PWD/tiefox/mozconfig.macos MOZBUILD_STATE_PATH=$PWD/mozbuild; time ./mach package
           VER=$(cat browser/config/version.txt); for f in obj-tiefox-macos/dist/*.dmg; do [ -e "$f" ] && mv "$f" "obj-tiefox-macos/dist/TieFox-$VER.dmg"; done; ls -lh obj-tiefox-macos/dist/TieFox-*.dmg
+          (cd obj-tiefox-macos/dist && shasum -a 256 TieFox-$VER.dmg > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
           name: TieFox-macos-arm64
           path: |
             obj-tiefox-macos/dist/TieFox-*.dmg
+            obj-tiefox-macos/dist/SHA256SUMS.txt
           if-no-files-found: error

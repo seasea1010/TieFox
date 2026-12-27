@@ -217,7 +217,11 @@ async function handleTieFoxAction(data, browser) {
         const securityLists = !!data.securityLists;
         const updates = !!data.updates;
         const searchSuggest = !!data.searchSuggest;
-        const crashReports = !!data.crashReports;
+        // Crash reporting has no endpoint (crashreporter is disabled
+        // at build time and breakpad.reportURL is empty), so consent
+        // cannot enable it. Record false instead of promising a
+        // manual-send flow that cannot send anywhere.
+        const crashReports = false;
         Services.prefs.setIntPref("tiefox.consent.version", 1);
         tiefoxSetBool("tiefox.consent.securityLists", securityLists);
         tiefoxSetBool("tiefox.consent.updates", updates);
@@ -244,6 +248,11 @@ async function handleTieFoxAction(data, browser) {
             31536000
           );
         }
+        // OCSP follows the same consent: on only with security lists.
+        Services.prefs.setIntPref(
+          "security.OCSP.enabled",
+          securityLists ? 1 : 0
+        );
         tiefoxSetBool("browser.safebrowsing.malware.enabled", securityLists);
         tiefoxSetBool("browser.safebrowsing.phishing.enabled", securityLists);
         tiefoxSetBool(
