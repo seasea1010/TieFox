@@ -73,8 +73,23 @@ jobs:
             if ($code -ne 2) { throw "dummy selftest must exit 2, got $code" }
             Write-Host "DUMMY artifact (not distributable): $out"
           } elseif ($code -ne 0) { throw "selftest failed: $code" }
+      - name: Sign installer (self-signed)
+        if: env.DUMMY != '1'
+        shell: pwsh
+        env:
+          TIEFOX_SIGNING_CERT_PFX_BASE64: ${{ secrets.TIEFOX_SIGNING_CERT_PFX_BASE64 }}
+          TIEFOX_SIGNING_CERT_PASSWORD: ${{ secrets.TIEFOX_SIGNING_CERT_PASSWORD }}
+        run: |
+          ./tiefox/tools/sign-windows.ps1 -Files "TieFox-Setup-*.exe"
+          $lines = Get-ChildItem TieFox-Setup-*.exe | Sort-Object Name | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLower(), $_.Name
+          }
+          $lines | Set-Content SHA256SUMS.txt -Encoding ascii
+          Get-Content SHA256SUMS.txt
       - uses: actions/upload-artifact@v7
         with:
           name: TieFox-Setup-${{ env.DUMMY == '1' && 'DUMMY-' || '' }}${{ env.VERSION }}
-          path: TieFox-Setup-*.exe
+          path: |
+            TieFox-Setup-*.exe
+            SHA256SUMS.txt
           if-no-files-found: error
