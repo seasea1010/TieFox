@@ -33,19 +33,47 @@
 
 ## 署名
 
-- 現在のWindows成果物（NSIS / Fluent / 本体exe）は**未署名**。
-  SmartScreen警告が出る。macOSのdmgも未署名・未公証で
-  Gatekeeper警告が出る。公証・Hardened Runtime・entitlementsは
-  未設計（パスキー/Touch IDはApple承認済みエンタイトルメントが
-  必要で、本家のものを流用できない）。
+- Windows成果物（本体 `tiefox.exe` 等の `dist/bin/*.exe`、NSIS
+  インストーラー、Fluentインストーラー）は、TieFox専用の
+  **自己署名証明書**で署名する（2026-12-27 導入、Phase 1-U）。
+  既存の別用途の証明書は使わない。
+  - 名義（Subject / Issuer、自己署名なので同一）:
+    `CN=seasea1010, O=TieFox, OU=TieFox Code Signing, C=JP`
+  - RSA 4096bit / SHA-256、コード署名専用（EKU codeSigning）、
+    有効期間 2026-12-27 〜 2036-12-24（10年）。
+  - SHA-256フィンガープリント:
+    `F8:72:61:12:53:64:60:A5:26:17:E3:4B:B4:AD:59:E7:48:4F:8F:CF:1F:28:51:DC:FC:FB:65:31:14:27:90:BF`
+  - 公開鍵側の証明書は `tiefox/docs/tiefox-signing-cert.cer` に
+    置いてある。入手したexeの署名者とこの証明書が一致するか
+    確認できる。信頼済みルートに手で入れれば、そのPCでは
+    発行元が検証済みとして扱われる。
+  - 秘密鍵入りPFXとそのパスワードは GitHub Actions の Secrets
+    （`TIEFOX_SIGNING_CERT_PFX_BASE64` /
+    `TIEFOX_SIGNING_CERT_PASSWORD`）にだけ置く。リポジトリにも
+    ローカルにも控えは残していない。Secretsを失ったら新しい
+    証明書を作り直す（フィンガープリントが変わるので本書と
+    `.cer` も同時に更新する）。
+  - 署名は `tiefox/tools/sign-windows.ps1` が行い、
+    `build-windows.yml`（本体exeはパッケージ前、インストーラーは
+    パッケージ後）と `build-installer.yml`（Fluentインストーラー、
+    DUMMYビルドは署名しない）から呼ばれる。RFC 3161
+    タイムスタンプ付き（証明書の期限が切れても署名は有効）。
+    Secretsが無い環境（フォーク等）では警告を出して未署名のまま
+    ビルドが通る。
+  - DLL類は署名していない（本体exeとインストーラーのみ）。
+- **自己署名なのでSmartScreen警告は消えない。** 発行元名が
+  `seasea1010` と表示されるようになるだけで、警告を消すには
+  商用コード署名証明書（OV/EV）とレピュテーション蓄積が要る。
+  これは前提として受け入れる。
+- macOSのdmgは未署名・未公証でGatekeeper警告が出る。公証・
+  Hardened Runtime・entitlementsは未設計（パスキー/Touch IDは
+  Apple承認済みエンタイトルメントが必要で、本家のものを
+  流用できない）。
 - `browser/branding/tiefox/branding.nsi` の
-  `CertNameDownload` / `CertIssuerDownload` は Mozilla の証明書を
-  名乗らない。TieFox自身の証明書（名義 seasea1010）を用意するまで、
-  スタブインストーラーの証明書検証は fail-closed で失敗するのが
-  正しい。Mozilla詐称表示の地雷を残さない。
-- 未署名の間は、成果物と一緒にSHA-256チェックサムを出す
-  （各ビルドワークフローの `SHA256SUMS.txt`）。入手したファイルの
-  ハッシュが公式のものと一致するか確認できる。
-- 将来署名する場合は、Windowsコード署名証明書とApple Developer
-  Program加入が前提。証明書名義が決まったら branding.nsi と
-  本書を同時に更新する。
+  `CertNameDownload` / `CertIssuerDownload` はどちらも
+  `seasea1010`（上記証明書のCN）。Mozillaの証明書を名乗らない。
+- 成果物と一緒にSHA-256チェックサムを出す（各ビルド
+  ワークフローの `SHA256SUMS.txt`、署名後に計算）。入手した
+  ファイルのハッシュが公式のものと一致するか確認できる。
+- 将来、商用証明書やApple Developer Programに加入したら、
+  本書と `branding.nsi` を同時に更新する。
