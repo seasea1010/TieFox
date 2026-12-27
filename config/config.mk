@@ -316,6 +316,12 @@ include $(MOZILLA_DIR)/config/AB_rCD.mk
 # Many locales directories want this definition.
 ACDEFINES += -DAB_CD=$(AB_CD)
 
+ifneq (en-US,$(AB_CD))
+ifndef IS_LANGUAGE_REPACK
+REAL_LOCALE_MERGEDIR ?= $(L10NBASEDIR)/$(AB_CD)
+endif
+endif
+
 EXPAND_LOCALE_SRCDIR = $(if $(filter en-US,$(AB_CD)),$(LOCALE_TOPDIR)/$(1)/en-US,$(REAL_LOCALE_MERGEDIR)/$(subst /locales,,$(1)))
 
 ifdef relativesrcdir
@@ -331,6 +337,12 @@ MAKE_JARS_FLAGS += --relativesrcdir=$(LOCALE_RELATIVEDIR)
 ifneq (en-US,$(AB_CD))
 ifdef IS_LANGUAGE_REPACK
 MAKE_JARS_FLAGS += --l10n-base=$(REAL_LOCALE_MERGEDIR)
+else
+# TieFox: direct non-en-US build (not a repack). Upstream only
+# supports en-US build + repack, leaving jar_maker with
+# localedirs=None (TypeError in jar.py) here. Point it at the
+# l10n checkout for this locale instead.
+MAKE_JARS_FLAGS += --l10n-base=$(L10NBASEDIR)/$(AB_CD)
 endif
 else
 MAKE_JARS_FLAGS += -c $(LOCALE_SRCDIR)
