@@ -95,13 +95,13 @@ jobs:
           curl -fL --retry 3 -o wasi-sysroot.tar.zst "https://firefox-ci-tc.services.mozilla.com/api/queue/v1/task/Ok7X5fkVThygrnJkkMuTFw/artifacts/public/build/sysroot-wasm32-wasi.tar.zst"
           mkdir -p mozbuild/wasi-sysroot-extract
           tar --zstd -xf wasi-sysroot.tar.zst -C mozbuild/wasi-sysroot-extract
-          inc=$(find mozbuild/wasi-sysroot-extract -type d -path '*/include/wasm32-wasi' | head -1)
+          inc=$(find mozbuild/wasi-sysroot-extract -type d -path '*/sysroot-wasm32-wasi/include' | head -1)
           test -n "$inc" || { echo "::error::wasi sysroot layout not recognised"; find mozbuild/wasi-sysroot-extract -maxdepth 3; exit 1; }
-          sysroot=$(dirname "$(dirname "$inc")")
+          sysroot=$(dirname "$inc")
           test -d "$sysroot/lib/wasm32-wasi" || { echo "::error::wasi sysroot has no lib/wasm32-wasi"; find "$sysroot" -maxdepth 2; exit 1; }
           sha256sum wasi-sysroot.tar.zst
           echo "WASI_SYSROOT_PATH=$PWD/$sysroot" >> "$GITHUB_ENV"
-          ls "$sysroot/include/wasm32-wasi" | head; ls "$sysroot/lib/wasm32-wasi" | head
+          ls "$sysroot/include" | head; ls "$sysroot/lib/wasm32-wasi" | head
       - name: Preflight wasm compiler (RLBox) and dxc placement
         shell: bash
         run: |
@@ -131,7 +131,7 @@ jobs:
           # producing a silently degraded build. Also logs which route
           # supplied the toolchains.
           missing=0
-          for p in mozbuild/dxc-x86_64-pc-windows-msvc/dxcompiler.dll mozbuild/winappsdk-x86_64-pc-windows-msvc "$WASI_SYSROOT_PATH/include/wasm32-wasi" "$WASI_SYSROOT_PATH/lib/wasm32-wasi"; do
+          for p in mozbuild/dxc-x86_64-pc-windows-msvc/dxcompiler.dll mozbuild/winappsdk-x86_64-pc-windows-msvc "$WASI_SYSROOT_PATH/include" "$WASI_SYSROOT_PATH/lib/wasm32-wasi"; do
             if [ -e "$p" ]; then echo "present: $p"; else echo "::error::required toolchain piece missing: $p"; missing=1; fi
           done
           if [ -x mozbuild/clang/bin/clang-cl.exe ]; then echo "clang: mozbuild/clang (bootstrap)"; elif [ -x "/c/Program Files/LLVM/bin/clang.exe" ]; then echo "clang: preinstalled LLVM"; else echo "::error::no clang found (neither bootstrap nor preinstalled LLVM)"; missing=1; fi
@@ -150,7 +150,7 @@ jobs:
           # including --enable-bootstrap=no-update and --enable-ui-locale=ja,
           # live in tiefox/mozconfig.windows as the single source of truth.
           export WASI_SYSROOT="$WASI_SYSROOT_PATH" L10NBASEDIR="$PWD/l10n"
-          test -d "$WASI_SYSROOT/include/wasm32-wasi" || { echo "::error::WASI_SYSROOT invalid: $WASI_SYSROOT"; exit 1; }
+          test -d "$WASI_SYSROOT/include" || { echo "::error::WASI_SYSROOT invalid: $WASI_SYSROOT"; exit 1; }
           test -d "$L10NBASEDIR/ja" || { echo "::error::L10NBASEDIR has no ja checkout: $L10NBASEDIR"; exit 1; }
           grep -Eq '^ac_add_options --enable-bootstrap' tiefox/mozconfig.windows || { echo "::error::--enable-bootstrap missing from mozconfig.windows; bootstrap_path would return None and WebGPU would be silently disabled"; exit 1; }
           if grep -Eq '^ac_add_options.*(--disable-bootstrap|--without-wasm-sandboxed-libraries)' tiefox/mozconfig.windows; then echo "::error::forbidden option in mozconfig.windows (disables WebGPU dxc fetch or RLBox sandboxing)"; exit 1; fi
