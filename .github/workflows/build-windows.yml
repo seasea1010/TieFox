@@ -177,6 +177,12 @@ jobs:
           mkdir -p obj-tiefox-win64/dist/bin/distribution/extensions
           cp "tiefox/extensions/cookie-switcher@seasea1010.github.io.xpi" obj-tiefox-win64/dist/bin/distribution/extensions/
           ls -lh obj-tiefox-win64/dist/bin/distribution/extensions/
+      - name: Sign browser binaries (self-signed)
+        shell: pwsh
+        env:
+          TIEFOX_SIGNING_CERT_PFX_BASE64: ${{ secrets.TIEFOX_SIGNING_CERT_PFX_BASE64 }}
+          TIEFOX_SIGNING_CERT_PASSWORD: ${{ secrets.TIEFOX_SIGNING_CERT_PASSWORD }}
+        run: ./tiefox/tools/sign-windows.ps1 -Files "obj-tiefox-win64/dist/bin/*.exe"
       - name: Package
         shell: bash
         run: |
@@ -186,10 +192,24 @@ jobs:
           ls -lh obj-tiefox-win64/dist/bin/dxcompiler.dll
           time ./mach package
           VER=$(cat browser/config/version.txt); count=$(ls obj-tiefox-win64/dist/*.exe | wc -l); test "$count" = 1 || { echo "::error::expected exactly one installer exe, found $count"; ls -lh obj-tiefox-win64/dist/*.exe; exit 1; }; mv obj-tiefox-win64/dist/*.exe "obj-tiefox-win64/dist/TieFox-Setup-$VER.exe"; for f in obj-tiefox-win64/dist/*.zip; do [ -e "$f" ] && mv "$f" "obj-tiefox-win64/dist/TieFox-$VER-win64.zip"; done; ls -lh obj-tiefox-win64/dist/TieFox-*
-          # Unsigned builds ship SHA-256 sums so downloads (and the
-          # Fluent installer's payload_sha256) can be verified.
-          (cd obj-tiefox-win64/dist && sha256sum TieFox-Setup-$VER.exe TieFox-$VER-win64.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
           sccache --show-stats || true
+      - name: Sign installer and write checksums
+        shell: pwsh
+        env:
+          TIEFOX_SIGNING_CERT_PFX_BASE64: ${{ secrets.TIEFOX_SIGNING_CERT_PFX_BASE64 }}
+          TIEFOX_SIGNING_CERT_PASSWORD: ${{ secrets.TIEFOX_SIGNING_CERT_PASSWORD }}
+        run: |
+          ./tiefox/tools/sign-windows.ps1 -Files "obj-tiefox-win64/dist/TieFox-Setup-*.exe"
+          # SHA-256 sums so downloads (and the Fluent installer's
+          # payload_sha256) can be verified. Written after signing,
+          # because signing changes the installer bytes.
+          Push-Location obj-tiefox-win64/dist
+          $lines = Get-ChildItem TieFox-Setup-*.exe, TieFox-*-win64.zip | Sort-Object Name | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLower(), $_.Name
+          }
+          $lines | Set-Content SHA256SUMS.txt -Encoding ascii
+          Get-Content SHA256SUMS.txt
+          Pop-Location
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
