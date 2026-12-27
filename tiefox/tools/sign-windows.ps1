@@ -47,17 +47,17 @@ try {
   foreach ($file in $targets) {
     $signed = $false
     foreach ($withTimestamp in @($true, $false)) {
-      $args = @("sign", "/sha1", $thumbprint, "/fd", "SHA256",
+      $signArgs = @("sign", "/sha1", $thumbprint, "/fd", "SHA256",
                 "/d", "TieFox", "/du", "https://tiefox.pages.dev")
       if ($withTimestamp) {
         # RFC 3161 timestamp so the signature stays valid after the
         # certificate expires. If the TSA is unreachable, fall back
         # to signing without a timestamp rather than failing a
         # multi-hour build.
-        $args += @("/tr", "http://timestamp.digicert.com", "/td", "SHA256")
+        $signArgs += @("/tr", "http://timestamp.digicert.com", "/td", "SHA256")
       }
-      $args += $file.FullName
-      & $signtool.FullName @args
+      $signArgs += $file.FullName
+      & $signtool.FullName @signArgs
       if ($LASTEXITCODE -eq 0) { $signed = $true; break }
       if ($withTimestamp) {
         Write-Host "::warning::Timestamped signing failed for $($file.Name); retrying without timestamp."
