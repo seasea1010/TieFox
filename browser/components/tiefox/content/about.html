@@ -1,0 +1,98 @@
+<!doctype html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src chrome:; object-src 'none'; base-uri 'none'"
+    />
+    <title>内部URL一覧 - TieFox</title>
+    <link rel="icon" type="image/png" href="chrome://branding/content/icon32.png" />
+    <link rel="stylesheet" href="chrome://browser/content/tiefox/tiefox.css" />
+    <script defer src="chrome://browser/content/tiefox/about.js"></script>
+  </head>
+  <body>
+    <main>
+      <header class="tf-hero">
+        <h1>内部URL一覧</h1>
+        <p class="lede">
+          TieFoxの内部ページは <code>tiefox://</code>、<code>tide://</code>、
+          <code>firefox://</code> のどれでも開けます。従来の
+          <code>about:</code> 表記もそのまま使えます。
+          存在しないスキームをアドレスバーに入力した場合は、検索へ回らず
+          エラー画面が表示されます。
+        </p>
+      </header>
+
+      <section class="tf-card">
+        <h2>TieFoxのページ</h2>
+        <ul class="tf-url-list">
+          <li>
+            <a class="tf-mono" href="tiefox://about">tiefox://about</a>
+            <span class="tf-alt-spellings">この一覧（tide://about、firefox://about でも可）</span>
+          </li>
+          <li>
+            <a class="tf-mono" href="tiefox://si">tiefox://si</a>
+            <span class="tf-alt-spellings">システム情報（PCとブラウザの情報）</span>
+          </li>
+          <li>
+            <a class="tf-mono" href="tiefox://settings">tiefox://settings</a>
+            <span class="tf-alt-spellings">設定（tiefox://settings/privacy のように項目も指定可）</span>
+          </li>
+          <li>
+            <a class="tf-mono" href="tiefox://addons">tiefox://addons</a>
+            <span class="tf-alt-spellings">拡張機能とテーマ（tiefox://extensions でも可）</span>
+          </li>
+          <li>
+            <a class="tf-mono" href="tiefox://config">tiefox://config</a>
+            <span class="tf-alt-spellings">高度な設定</span>
+          </li>
+          <li>
+            <a class="tf-mono" href="tiefox://support">tiefox://support</a>
+            <span class="tf-alt-spellings">トラブルシューティング情報</span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="tf-card">
+        <h2>別名</h2>
+        <ul class="tf-url-list" id="aliases">
+          <li><a class="tf-mono" href="tiefox://extensions">tiefox://extensions</a><span class="tf-alt-spellings">→ tiefox://addons</span></li>
+          <li><a class="tf-mono" href="tiefox://passwords">tiefox://passwords</a><span class="tf-alt-spellings">→ tiefox://logins</span></li>
+          <li><a class="tf-mono" href="tiefox://history">tiefox://history</a><span class="tf-alt-spellings">→ tiefox://firefoxview</span></li>
+          <li><a class="tf-mono" href="tiefox://bookmarks">tiefox://bookmarks</a><span class="tf-alt-spellings">→ tiefox://firefoxview</span></li>
+          <li><a class="tf-mono" href="tiefox://version">tiefox://version</a><span class="tf-alt-spellings">→ tiefox://si</span></li>
+          <li><a class="tf-mono" href="tiefox://privacy">tiefox://privacy</a><span class="tf-alt-spellings">→ 設定のプライバシー項目</span></li>
+        </ul>
+      </section>
+
+      <section class="tf-card">
+        <h2>すべての内部ページ <span class="tf-chip" id="count">読み込み中</span></h2>
+        <input
+          type="search"
+          id="filter"
+          placeholder="ページ名で絞り込む（例: config）"
+          aria-label="ページ名で絞り込む"
+        />
+        <p class="tf-note" id="list-note">
+          登録されている内部ページをすべて表示します。パラメータが必要なページや、
+          前提機能が無効なページは開いても内容が表示されない場合があります。
+        </p>
+        <ul class="tf-url-list" id="pages"></ul>
+        <details id="hidden-details" hidden>
+          <summary>通常は一覧に出ないページ</summary>
+          <p class="tf-note">
+            エラー画面や診断用など、直接開く用途が限られるページです。
+            安全のため、ブラウザを意図的にクラッシュさせるページ等は
+            リンクにせず名前だけ表示します。
+          </p>
+          <ul class="tf-url-list" id="hidden-pages"></ul>
+        </details>
+      </section>
+    </main>
+  </body>
+</html>

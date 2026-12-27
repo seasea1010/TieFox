@@ -74,6 +74,7 @@ DIRS += [
     "tabunloader",
     "taskbartabs",
     "textrecognition",
+    "tiefox",
     "tieshields",
     "topsites",
     "translations",

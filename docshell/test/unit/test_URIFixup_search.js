@@ -11,21 +11,15 @@ var data = [
     fixed: "https://example.com/this/is/a/test.html",
   },
   {
-    // Unrecognized protocols should be changed.
+    // TieFox: unrecognized schemes go to the internal error page
+    // instead of the search engine, in private browsing too.
     wrong: "whatever://this/is/a/test.html",
-    fixed: kSearchEngineURL.replace(
-      "{searchTerms}",
-      encodeURIComponent("whatever://this/is/a/test.html")
-    ),
+    fixed: "tiefox://error?reason=unknown-scheme&input=whatever%3A%2F%2Fthis%2Fis%2Fa%2Ftest.html",
   },
 
   {
-    // Unrecognized protocols should be changed.
     wrong: "whatever://this/is/a/test.html",
-    fixed: kPrivateSearchEngineURL.replace(
-      "{searchTerms}",
-      encodeURIComponent("whatever://this/is/a/test.html")
-    ),
+    fixed: "tiefox://error?reason=unknown-scheme&input=whatever%3A%2F%2Fthis%2Fis%2Fa%2Ftest.html",
     inPrivateBrowsing: true,
   },
 
@@ -88,10 +82,7 @@ var data = [
   },
   {
     wrong: "whatever://this/is/a@b/test.html",
-    fixed: kSearchEngineURL.replace(
-      "{searchTerms}",
-      encodeURIComponent("whatever://this/is/a@b/test.html")
-    ),
+    fixed: "tiefox://error?reason=unknown-scheme&input=whatever%3A%2F%2Fthis%2Fis%2Fa%40b%2Ftest.html",
   },
 ];
 

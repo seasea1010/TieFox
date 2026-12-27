@@ -5,6 +5,7 @@
 ChromeUtils.defineESModuleGetters(this, {
   ExtensionUtils: "resource://gre/modules/ExtensionUtils.sys.mjs",
   QWACs: "resource://gre/modules/psm/QWACs.sys.mjs",
+  TieFoxSchemes: "moz-src:///browser/components/tiefox/TieFoxSchemes.sys.mjs",
 });
 
 /**
@@ -783,6 +784,17 @@ var gIdentityHandler = {
       host = uri.spec;
     }
 
+    if (
+      uri.schemeIs("tiefox") ||
+      uri.schemeIs("tide") ||
+      uri.schemeIs("firefox") ||
+      uri.schemeIs("lumo")
+    ) {
+      // Internal pages: show the full internal URL, not just the
+      // page name that URI parsing treats as the host.
+      host = uri.specIgnoringRef;
+    }
+
     let readerStrippedURI = ReaderMode.getOriginalUrlObjectForDisplay(
       uri.displaySpec
     );
@@ -1256,6 +1268,26 @@ var gIdentityHandler = {
           flags & Ci.nsIAboutModule.IS_SECURE_CHROME_UI
         );
       }
+    } else if (
+      uri.schemeIs("tiefox") ||
+      uri.schemeIs("tide") ||
+      uri.schemeIs("firefox") ||
+      uri.schemeIs("lumo")
+    ) {
+      // TieFox internal schemes load about: documents; use the
+      // equivalent about: module's flags for the identity UI.
+      this._isSecureInternalUI = false;
+      try {
+        let resolved = TieFoxSchemes.resolveInternalSpec(uri.spec);
+        let aboutURI = Services.io.newURI(resolved.aboutSpec);
+        let module = E10SUtils.getAboutModule(aboutURI);
+        if (module) {
+          let flags = module.getURIFlags(aboutURI);
+          this._isSecureInternalUI = !!(
+            flags & Ci.nsIAboutModule.IS_SECURE_CHROME_UI
+          );
+        }
+      } catch (e) {}
     } else {
       this._isSecureInternalUI = false;
     }

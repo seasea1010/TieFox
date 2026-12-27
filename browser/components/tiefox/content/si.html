@@ -1,0 +1,65 @@
+<!doctype html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src chrome:; object-src 'none'; base-uri 'none'"
+    />
+    <title>システム情報 - TieFox</title>
+    <link rel="icon" type="image/png" href="chrome://branding/content/icon32.png" />
+    <link rel="stylesheet" href="chrome://browser/content/tiefox/tiefox.css" />
+    <script defer src="chrome://browser/content/tiefox/si.js"></script>
+  </head>
+  <body>
+    <main>
+      <header class="tf-hero">
+        <h1>システム情報</h1>
+        <p class="lede">
+          このPCとTieFoxの情報を、この端末の中だけで表示します。
+          外部へ送信はしません。コピーやエクスポートをした内容には
+          プロファイルのパス等が含まれる場合があるので、共有する前に
+          中身を確認してください。
+        </p>
+        <div class="tf-actions">
+          <button id="refresh" type="button" class="primary">再取得</button>
+          <button id="copy-text" type="button">テキストをコピー</button>
+          <button id="copy-json" type="button">JSONをコピー</button>
+          <button id="export-json" type="button">JSONを保存</button>
+          <button id="export-text" type="button">テキストを保存</button>
+          <label class="tf-button" for="auto-refresh">
+            <input type="checkbox" id="auto-refresh" checked />
+            自動更新（30秒ごと）
+          </label>
+        </div>
+        <p class="tf-status" id="status" role="status">取得中…</p>
+      </header>
+
+      <div id="sections">
+        <section class="tf-card">
+          <h2>読み込み中</h2>
+          <p class="tf-note">
+            情報を取得しています。表示されない場合は
+            <a href="tiefox://support">tiefox://support</a>
+            でもブラウザの診断情報を確認できます。
+          </p>
+        </section>
+      </div>
+
+      <section class="tf-card">
+        <h2>関連ページ</h2>
+        <ul class="tf-url-list">
+          <li><a class="tf-mono" href="tiefox://about">tiefox://about</a><span class="tf-alt-spellings">内部URL一覧</span></li>
+          <li><a class="tf-mono" href="tiefox://support">tiefox://support</a><span class="tf-alt-spellings">トラブルシューティング情報</span></li>
+          <li><a class="tf-mono" href="tiefox://memory">tiefox://memory</a><span class="tf-alt-spellings">メモリ使用量の詳細</span></li>
+          <li><a class="tf-mono" href="tiefox://processes">tiefox://processes</a><span class="tf-alt-spellings">プロセスとタブのCPU/メモリ</span></li>
+          <li><a class="tf-mono" href="tiefox://networking">tiefox://networking</a><span class="tf-alt-spellings">ネットワークの詳細</span></li>
+        </ul>
+      </section>
+    </main>
+  </body>
+</html>

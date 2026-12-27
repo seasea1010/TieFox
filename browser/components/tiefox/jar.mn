@@ -1,0 +1,12 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+browser.jar:
+    content/browser/tiefox/tiefox.css   (content/tiefox.css)
+    content/browser/tiefox/si.html      (content/si.html)
+    content/browser/tiefox/si.js        (content/si.js)
+    content/browser/tiefox/about.html   (content/about.html)
+    content/browser/tiefox/about.js     (content/about.js)
+    content/browser/tiefox/error.html   (content/error.html)
+    content/browser/tiefox/error.js     (content/error.js)

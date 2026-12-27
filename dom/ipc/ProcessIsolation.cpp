@@ -254,6 +254,169 @@ static const char* WorkerKindName(WorkerKind aWorkerKind) {
   }
 }
 
+// TieFox internal schemes (tiefox://, tide://, firefox://) load the
+// same documents as about: pages, so they must get the same process
+// isolation as the equivalent about: URI. This mirrors
+// resolveInternalSpec() in
+// browser/components/tiefox/TieFoxSchemes.sys.mjs; keep the alias and
+// refused-page tables in sync with that file. Anything that does not
+// resolve to a registered about: module maps to the internal error
+// page, which loads in the parent process like other privileged
+// internal pages instead of falling into a web content process.
+static bool IsTieFoxInternalScheme(const nsACString& aScheme) {
+  return aScheme == "tiefox"_ns || aScheme == "tide"_ns ||
+         aScheme == "firefox"_ns || aScheme == "lumo"_ns;
+}
+
+static nsCString TieFoxAliasTarget(const nsACString& aName) {
+  if (aName == "about"_ns) return "tiefox-about"_ns;
+  if (aName == "system-info"_ns || aName == "sysinfo"_ns ||
+      aName == "version"_ns) {
+    return "si"_ns;
+  }
+  if (aName == "error"_ns || aName == "internal-error"_ns) {
+    return "tiefox-error"_ns;
+  }
+  if (aName == "extensions"_ns || aName == "extension"_ns) {
+    return "addons"_ns;
+  }
+  if (aName == "passwords"_ns || aName == "password-manager"_ns) {
+    return "logins"_ns;
+  }
+  if (aName == "history"_ns || aName == "bookmarks"_ns) {
+    return "firefoxview"_ns;
+  }
+  if (aName == "troubleshooting"_ns) return "support"_ns;
+  if (aName == "network"_ns) return "networking"_ns;
+  if (aName == "privacy"_ns) return "preferences#privacy"_ns;
+  if (aName == "general"_ns) return "preferences#general"_ns;
+  if (aName == "search-settings"_ns) return "preferences#search"_ns;
+  if (aName == "sync"_ns) return "preferences#sync"_ns;
+  return nsCString(aName);
+}
+
+static bool TieFoxIsRefusedPage(const nsACString& aName) {
+  return aName == "srcdoc"_ns || aName == "crashparent"_ns ||
+         aName == "crashcontent"_ns || aName == "crashcontentjava"_ns ||
+         aName == "crashgpu"_ns || aName == "crashextensions"_ns;
+}
+
+static bool TieFoxIsHashRoutedPage(const nsACString& aTarget) {
+  return aTarget == "settings"_ns || aTarget == "preferences"_ns ||
+         aTarget == "addons"_ns || aTarget == "firefoxview"_ns ||
+         aTarget == "networking"_ns || aTarget == "logins"_ns ||
+         aTarget == "protections"_ns || aTarget == "support"_ns;
+}
+
+static already_AddRefed<nsIURI> TieFoxEquivalentAboutURI(nsIURI* aURI) {
+  nsAutoCString errorSpec("about:tiefox-error"_ns);
+  nsCOMPtr<nsIURI> errorURI;
+  if (NS_FAILED(NS_NewURI(getter_AddRefs(errorURI), errorSpec))) {
+    return nullptr;
+  }
+
+  nsAutoCString scheme;
+  if (NS_FAILED(aURI->GetScheme(scheme)) || scheme == "lumo"_ns) {
+    // The lumo scheme never resolves here; address-bar input in the
+    // one accepted capitalization is rewritten before parsing.
+    return errorURI.forget();
+  }
+
+  nsAutoCString spec;
+  if (NS_FAILED(aURI->GetSpec(spec))) {
+    return errorURI.forget();
+  }
+  int32_t colon = spec.FindChar(':');
+  if (colon == kNotFound) {
+    return errorURI.forget();
+  }
+  nsDependentCSubstring rest(spec, colon + 1);
+  if (StringBeginsWith(rest, "//"_ns)) {
+    rest.Rebind(rest, 2);
+  }
+  int32_t authorityEnd = rest.FindCharInSet("/?#"_ns);
+  nsAutoCString name(
+      authorityEnd == kNotFound ? rest : Substring(rest, 0, authorityEnd));
+  nsAutoCString suffix(
+      authorityEnd == kNotFound ? nsDependentCSubstring()
+                                : Substring(rest, authorityEnd));
+
+  // tiefox:///settings: empty authority, page name is the first
+  // path segment.
+  if (name.IsEmpty() && suffix.Length() > 1 && suffix.CharAt(0) == '/') {
+    int32_t segmentEnd = suffix.FindCharInSet("/?#"_ns, 1);
+    name.Assign(segmentEnd == kNotFound
+                    ? Substring(suffix, 1)
+                    : Substring(suffix, 1, segmentEnd - 1));
+    suffix.Assign(segmentEnd == kNotFound
+                      ? nsDependentCSubstring()
+                      : Substring(suffix, segmentEnd));
+  }
+  ToLowerCase(name);
+  if (name.IsEmpty()) {
+    name.AssignLiteral("about");
+  }
+  for (char c : name) {
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) {
+      return errorURI.forget();
+    }
+  }
+  if (TieFoxIsRefusedPage(name)) {
+    return errorURI.forget();
+  }
+
+  nsCString target = TieFoxAliasTarget(name);
+  nsAutoCString targetRef;
+  int32_t hash = target.FindChar('#');
+  if (hash != kNotFound) {
+    targetRef.Assign(Substring(target, hash));
+    target.Truncate(hash);
+  }
+
+  // Split the suffix into path, query and fragment. A non-empty path
+  // is only meaningful for hash-routed pages (settings/privacy ->
+  // settings#privacy); anything else is the error page, matching
+  // resolveInternalSpec().
+  nsAutoCString path;
+  nsAutoCString queryAndRef;
+  int32_t queryStart = suffix.FindCharInSet("?#"_ns);
+  if (queryStart == kNotFound) {
+    path.Assign(suffix);
+  } else {
+    path.Assign(Substring(suffix, 0, queryStart));
+    queryAndRef.Assign(Substring(suffix, queryStart));
+  }
+  if (!path.IsEmpty() && path != "/"_ns) {
+    if (!TieFoxIsHashRoutedPage(target) ||
+        queryAndRef.FindChar('#') != kNotFound) {
+      return errorURI.forget();
+    }
+    nsAutoCString fragment(Substring(path, 1));
+    while (StringEndsWith(fragment, "/"_ns)) {
+      fragment.Truncate(fragment.Length() - 1);
+    }
+    targetRef.AssignLiteral("#");
+    targetRef.Append(fragment);
+  }
+
+  nsAutoCString aboutSpec("about:"_ns);
+  aboutSpec.Append(target);
+  aboutSpec.Append(queryAndRef);
+  if (queryAndRef.FindChar('#') == kNotFound) {
+    aboutSpec.Append(targetRef);
+  }
+  nsCOMPtr<nsIURI> aboutURI;
+  if (NS_FAILED(NS_NewURI(getter_AddRefs(aboutURI), aboutSpec))) {
+    return errorURI.forget();
+  }
+  nsCOMPtr<nsIAboutModule> aboutModule;
+  if (NS_FAILED(NS_GetAboutModule(aboutURI, getter_AddRefs(aboutModule))) ||
+      !aboutModule) {
+    return errorURI.forget();
+  }
+  return aboutURI.forget();
+}
+
 /**
  * Check if a given URI has specialized process isolation behaviour, such as
  * needing to be loaded within a specific type of content process.
@@ -277,6 +440,17 @@ static IsolationBehavior IsolationBehaviorForURI(nsIURI* aURI, bool aIsSubframe,
   if (scheme == "chrome"_ns) {
     // `chrome://` URIs are always loaded in the parent process.
     return IsolationBehavior::Parent;
+  }
+
+  if (IsTieFoxInternalScheme(scheme)) {
+    // TieFox internal schemes load about: documents; isolate them
+    // exactly like the equivalent about: URI.
+    nsCOMPtr<nsIURI> aboutURI = TieFoxEquivalentAboutURI(aURI);
+    if (!aboutURI) {
+      return IsolationBehavior::Error;
+    }
+    return IsolationBehaviorForURI(aboutURI, aIsSubframe,
+                                   aForChannelCreationURI, aIsWorker);
   }
 
   if (scheme == "about"_ns) {

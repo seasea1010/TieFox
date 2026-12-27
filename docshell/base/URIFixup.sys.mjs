@@ -280,6 +280,25 @@ URIFixup.prototype = {
 
     let info = new URIFixupInfo(uriString);
 
+    // TieFox: one internal scheme alias is only accepted in a single
+    // exact capitalization. URI schemes are case-insensitive once
+    // parsed, so the distinction can only be made here, on the raw
+    // typed string, before any URI object exists. The accepted
+    // spelling is rewritten to the canonical internal scheme; every
+    // other capitalization is an unknown scheme and lands on the
+    // internal error page instead of a search.
+    if (fixupFlags & FIXUP_FLAG_FIX_SCHEME_TYPOS) {
+      if (uriString.startsWith("Lumo://")) {
+        uriString = "tiefox://" + uriString.substring("Lumo://".length);
+      } else if (/^lumo:\/\//i.test(uriString)) {
+        info.fixedURI = info.preferredURI = Services.io.newURI(
+          "tiefox://error?reason=unknown-scheme&input=" +
+            encodeURIComponent(uriString)
+        );
+        return info;
+      }
+    }
+
     const { scheme, fixedSchemeUriString, fixupChangedProtocol } =
       extractScheme(uriString, fixupFlags);
     uriString = fixedSchemeUriString;
@@ -310,6 +329,27 @@ URIFixup.prototype = {
       (isCommonProtocol ||
         Services.io.getProtocolHandler(scheme) != lazy.defaultProtocolHandler ||
         this._isKnownExternalProtocol(scheme));
+
+    // TieFox: an explicitly typed scheme:// that nothing can handle
+    // is a mistyped or nonexistent scheme, not a search query. Send
+    // it to the internal error page (which offers searching as an
+    // explicit choice) instead of the search engine. Only the
+    // scheme:// form is intercepted: "host:port", "user:pass@host",
+    // single-letter Windows drive paths and plain search terms keep
+    // their existing handling, as do known external protocols.
+    if (
+      fixupFlags & FIXUP_FLAG_FIX_SCHEME_TYPOS &&
+      AppConstants.platform != "android" &&
+      scheme.length >= 2 &&
+      !canHandleProtocol &&
+      /^[a-z][a-z0-9+.-]*:\/\//i.test(uriString)
+    ) {
+      info.fixedURI = info.preferredURI = Services.io.newURI(
+        "tiefox://error?reason=unknown-scheme&input=" +
+          encodeURIComponent(uriString)
+      );
+      return info;
+    }
 
     if (
       canHandleProtocol ||

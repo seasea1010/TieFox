@@ -69,14 +69,16 @@ var data = [
     fixed: "https://example.com/this/is/a/test.html",
   },
   {
-    // Unmatched should not be changed.
+    // TieFox: unknown schemes go to the internal error page, not to
+    // a search and not through as an unhandled URI.
     wrong: "whatever://this/is/a/test.html",
-    fixed: "whatever://this/is/a/test.html",
+    fixed: "tiefox://error?reason=unknown-scheme&input=whatever%3A%2F%2Fthis%2Fis%2Fa%2Ftest.html",
+    noPrefValue: "tiefox://error?reason=unknown-scheme&input=whatever%3A%2F%2Fthis%2Fis%2Fa%2Ftest.html",
   },
   {
-    // Valid should not be changed.
     wrong: "whatever://user:pass@example.com/test.html",
-    fixed: "whatever://user:pass@example.com/test.html",
+    fixed: "tiefox://error?reason=unknown-scheme&input=whatever%3A%2F%2Fuser%3Apass%40example.com%2Ftest.html",
+    noPrefValue: "tiefox://error?reason=unknown-scheme&input=whatever%3A%2F%2Fuser%3Apass%40example.com%2Ftest.html",
   },
   {
     // Spaces before @ are valid if it appears after the domain.

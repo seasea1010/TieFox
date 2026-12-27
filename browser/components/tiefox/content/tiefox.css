@@ -1,0 +1,268 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/*
+ * Shared styling for TieFox internal pages (tiefox://about,
+ * tiefox://si, the internal error page).
+ *
+ * Material You look built from system colors only: AccentColor is the
+ * OS/browser accent, and prefers-color-scheme follows the TieFox
+ * theme, so the pages track light/dark and dynamic color without any
+ * script. No web fonts, no images, no network: these pages must render
+ * even when other internal pages are broken.
+ */
+
+:root {
+  color-scheme: light dark;
+  --tf-accent: AccentColor;
+  --tf-on-accent: AccentColorText;
+  --tf-bg: light-dark(#f7f5fa, #141218);
+  --tf-surface: light-dark(#ffffff, #211e26);
+  --tf-surface-variant: light-dark(#ece7f2, #2b2733);
+  --tf-on-surface: light-dark(#1c1a21, #e7e2ec);
+  --tf-on-surface-variant: light-dark(#55505e, #b8b1c4);
+  --tf-outline: light-dark(#d8d2e0, #3d3847);
+  --tf-primary-container: color-mix(in srgb, var(--tf-accent) 18%, var(--tf-surface));
+  --tf-error: light-dark(#b3261e, #f2b8b5);
+  --tf-error-container: light-dark(#f9dedc, #3a2226);
+  --tf-radius: 24px;
+  --tf-radius-small: 14px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--tf-bg);
+  color: var(--tf-on-surface);
+  font: message-box;
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+main {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 40px 20px 64px;
+}
+
+header.tf-hero {
+  background: var(--tf-primary-container);
+  border-radius: var(--tf-radius);
+  padding: 28px 28px 24px;
+  margin-bottom: 20px;
+}
+
+header.tf-hero.error {
+  background: var(--tf-error-container);
+}
+
+h1 {
+  font-size: 30px;
+  font-weight: 600;
+  margin: 0 0 8px;
+  letter-spacing: 0.01em;
+}
+
+h2 {
+  font-size: 18px;
+  font-weight: 600;
+  margin: 0 0 12px;
+}
+
+p.lede {
+  margin: 0;
+  color: var(--tf-on-surface-variant);
+  max-width: 70ch;
+}
+
+section.tf-card {
+  background: var(--tf-surface);
+  border: 1px solid var(--tf-outline);
+  border-radius: var(--tf-radius);
+  padding: 22px 24px;
+  margin-bottom: 16px;
+}
+
+.tf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+button,
+a.tf-button {
+  appearance: none;
+  border: 1px solid var(--tf-outline);
+  background: var(--tf-surface);
+  color: var(--tf-on-surface);
+  border-radius: 999px;
+  padding: 9px 18px;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-block;
+}
+
+button:hover,
+a.tf-button:hover {
+  background: var(--tf-surface-variant);
+}
+
+button.primary,
+a.tf-button.primary {
+  background: var(--tf-accent);
+  border-color: transparent;
+  color: var(--tf-on-accent);
+  font-weight: 600;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--tf-accent);
+  outline-offset: 2px;
+}
+
+button[disabled] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+code,
+.tf-mono {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.tf-chip {
+  display: inline-block;
+  background: var(--tf-surface-variant);
+  color: var(--tf-on-surface-variant);
+  border-radius: 999px;
+  padding: 1px 10px;
+  font-size: 12px;
+  margin-inline-start: 8px;
+  vertical-align: 1px;
+}
+
+.tf-note {
+  color: var(--tf-on-surface-variant);
+  font-size: 13.5px;
+}
+
+table.tf-kv {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+table.tf-kv th,
+table.tf-kv td {
+  text-align: start;
+  vertical-align: top;
+  padding: 7px 10px 7px 0;
+  border-bottom: 1px solid var(--tf-outline);
+  overflow-wrap: anywhere;
+}
+
+table.tf-kv th {
+  font-weight: 500;
+  color: var(--tf-on-surface-variant);
+  width: 34%;
+  min-width: 150px;
+}
+
+table.tf-kv tr:last-child th,
+table.tf-kv tr:last-child td {
+  border-bottom: none;
+}
+
+input[type="search"] {
+  width: 100%;
+  border: 1px solid var(--tf-outline);
+  background: var(--tf-surface);
+  color: var(--tf-on-surface);
+  border-radius: 999px;
+  padding: 11px 18px;
+  font: inherit;
+  margin-bottom: 14px;
+}
+
+ul.tf-url-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 6px 22px;
+}
+
+ul.tf-url-list li {
+  padding: 5px 0;
+  border-bottom: 1px solid var(--tf-outline);
+}
+
+ul.tf-url-list a {
+  color: var(--tf-on-surface);
+  text-decoration: none;
+}
+
+ul.tf-url-list a:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--tf-accent);
+}
+
+.tf-alt-spellings {
+  display: block;
+  font-size: 12.5px;
+  color: var(--tf-on-surface-variant);
+}
+
+.tf-alt-spellings a {
+  color: var(--tf-on-surface-variant);
+}
+
+details {
+  margin-top: 8px;
+}
+
+summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 6px 0;
+}
+
+.tf-status {
+  min-height: 1.4em;
+  color: var(--tf-on-surface-variant);
+  font-size: 13.5px;
+  margin-top: 10px;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --tf-outline: light-dark(#8a8496, #6f6880);
+    --tf-on-surface-variant: light-dark(#37333f, #d8d2e0);
+  }
+}
+
+@media (max-width: 640px) {
+  main {
+    padding: 20px 12px 48px;
+  }
+  header.tf-hero,
+  section.tf-card {
+    padding: 18px;
+    border-radius: 18px;
+  }
+  table.tf-kv th {
+    width: 42%;
+    min-width: 110px;
+  }
+}

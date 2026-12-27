@@ -205,6 +205,19 @@ export class UrlbarProviderHeuristicFallback extends UrlbarProvider {
       schemeless: !prefix,
     });
 
+    // TieFox: when fixup rewrote the typed string to an internal
+    // page (the exact-capitalization internal alias) or to the
+    // unknown-scheme error page, show what the user actually typed
+    // as the heuristic result title instead of the rewritten URL.
+    if (
+      searchUrl.startsWith("Lumo://") ||
+      (uri.protocol == "tiefox:" &&
+        uri.hostname == "error" &&
+        uri.searchParams.get("reason") == "unknown-scheme")
+    ) {
+      displayURL = searchUrl;
+    }
+
     // We don't know if this url is in Places or not, and checking that would
     // be expensive. Thus we also don't know if we may have an icon.
     // If we'd just try to fetch the icon for the typed string, we'd cause icon

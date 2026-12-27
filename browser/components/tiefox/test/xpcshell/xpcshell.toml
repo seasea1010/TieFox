@@ -1,0 +1,8 @@
+[DEFAULT]
+run-if = [
+  "os != 'android'",
+]
+head = ''
+firefox-appdir = "browser"
+
+["test_tiefox_schemes.js"]
