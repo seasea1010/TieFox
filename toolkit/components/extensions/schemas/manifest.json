@@ -701,11 +701,34 @@
         "additionalProperties": { "type": "any" }
       },
       {
+        "id": "TieFoxSpecificProperties",
+        "type": "object",
+        "description": "TieFox-only manifest settings. Declaring special_extension only makes the extension a candidate for the TieFox special frame; it grants nothing by itself. Entry additionally requires explicit user consent and OS authentication in about:addons. 必要な人以外は触らないでください。",
+        "properties": {
+          "special_extension": {
+            "type": "boolean",
+            "optional": true,
+            "default": false,
+            "description": "Self-declaration that this is a TieFox special-frame extension requesting full browser privilege (experiment_apis with chrome privileges). Must be exactly true."
+          },
+          "special_extension_purpose": {
+            "type": "string",
+            "optional": true,
+            "description": "Why this extension needs special-frame privilege. Shown to the user at consent time and bound to the grant."
+          }
+        },
+        "additionalProperties": { "$ref": "UnrecognizedProperty" }
+      },
+      {
         "id": "BrowserSpecificSettings",
         "type": "object",
         "properties": {
           "gecko": {
             "$ref": "FirefoxSpecificProperties",
+            "optional": true
+          },
+          "tiefox": {
+            "$ref": "TieFoxSpecificProperties",
             "optional": true
           },
           "gecko_android": {

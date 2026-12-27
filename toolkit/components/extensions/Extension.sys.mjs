@@ -970,7 +970,36 @@ export class ExtensionData {
     // checkPrivileged depends on the extension type and id.
     await extension.initializeAddonTypeAndID();
     let { type, id } = extension;
-    extension.isPrivileged = await checkPrivileged(type, id);
+    // TieFox special frame: the manifest is already read, so hand the
+    // self-declaration + raw identity to the privilege check. A
+    // declaration alone never grants anything; it only makes the
+    // extension a candidate for consent + OS authentication.
+    let declaration = lazy.TieFoxSpecialExtensions.declarationFromManifest(
+      extension.rawManifest
+    );
+    // Identity is bound to the raw manifest values, not localized
+    // display strings, so install-time, startup and consent checks
+    // all compare the same thing. Missing creator is "" (still
+    // compared exactly), never a skipped check.
+    extension.tiefoxSpecial = {
+      ...declaration,
+      name:
+        typeof extension.rawManifest?.name == "string"
+          ? extension.rawManifest.name
+          : "",
+      creator:
+        typeof extension.rawManifest?.developer?.name == "string"
+          ? extension.rawManifest.developer.name
+          : typeof extension.rawManifest?.author == "string"
+            ? extension.rawManifest.author
+            : "",
+      version: extension.rawManifest?.version ?? null,
+    };
+    extension.isPrivileged = await checkPrivileged(
+      type,
+      id,
+      extension.tiefoxSpecial
+    );
     extension.temporarilyInstalled = temporarilyInstalled;
     return extension;
   }
@@ -983,17 +1012,24 @@ export class ExtensionData {
     name,
     creator,
     version,
+    tiefoxSpecial,
   }) {
     return (
       signedState === lazy.AddonManager.SIGNEDSTATE_PRIVILEGED ||
       signedState === lazy.AddonManager.SIGNEDSTATE_SYSTEM ||
       builtIn ||
-      // TieFox special frame: explicit per-extension user consent,
-      // identity-bound. See TieFoxSpecialExtensions.sys.mjs.
+      // TieFox special frame: manifest self-declaration + explicit
+      // per-extension user consent + OS authentication at grant
+      // time, bound to the exact identity below. Any missing or
+      // differing field fails closed. See
+      // TieFoxSpecialExtensions.sys.mjs.
       lazy.TieFoxSpecialExtensions.isSpecialExtension(id, {
-        name,
-        creator,
+        declared: tiefoxSpecial?.declared,
+        purpose: tiefoxSpecial?.purpose,
+        name: tiefoxSpecial?.name ?? name,
+        creator: tiefoxSpecial?.creator ?? creator,
         version,
+        signedState,
       }) ||
       (lazy.AddonSettings.EXPERIMENTS_ENABLED && temporarilyInstalled)
     );
@@ -1836,6 +1872,49 @@ export class ExtensionData {
 
     let manifest = this.rawManifest;
     this.manifest = manifest;
+
+    // TieFox special frame, defense in depth: privilege computed at
+    // startup came from persisted add-on state. Re-verify it against
+    // the live manifest before anything privileged is parsed. If the
+    // package on disk no longer self-declares as a special extension
+    // (or its identity no longer matches the consented grant), strip
+    // privilege unless it comes from a genuinely privileged/system
+    // signature, being built in, or temporary-install experiments.
+    if (this.addonData && this.isPrivileged) {
+      let { signedState, builtIn, isSystem } = this.addonData;
+      let genuine =
+        signedState === lazy.AddonManager.SIGNEDSTATE_PRIVILEGED ||
+        signedState === lazy.AddonManager.SIGNEDSTATE_SYSTEM ||
+        builtIn ||
+        isSystem ||
+        (lazy.AddonSettings.EXPERIMENTS_ENABLED &&
+          this.temporarilyInstalled);
+      if (!genuine) {
+        let declaration =
+          lazy.TieFoxSpecialExtensions.declarationFromManifest(manifest);
+        let stored = this.addonData.tiefoxSpecial || {};
+        let stillSpecial =
+          declaration.declared &&
+          declaration.purpose === (stored.purpose || "") &&
+          lazy.TieFoxSpecialExtensions.isSpecialExtension(this.id, {
+            declared: declaration.declared,
+            purpose: declaration.purpose,
+            name: stored.name,
+            creator: stored.creator,
+            version: this.addonData.version,
+            signedState,
+          });
+        if (!stillSpecial) {
+          this.isPrivileged = false;
+          this.manifestWarning(
+            "TieFox special-frame privilege was not applied: the " +
+              "manifest declaration or identity does not match the " +
+              "consented grant. Re-consent (with OS authentication) " +
+              "in about:addons is required."
+          );
+        }
+      }
+    }
 
     if (manifest.default_locale) {
       await this.initLocale();

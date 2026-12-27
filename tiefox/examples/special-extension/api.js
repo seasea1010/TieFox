@@ -3,9 +3,13 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 // Experiment API parent script. This runs in the parent process with
-// full chrome privileges ONLY because the user granted this extension
-// a TieFox special-frame consent in about:addons. Without that grant
-// the manifest is rejected (experiments.tiefoxSpecial is privileged).
+// full chrome privileges ONLY because all three held: the manifest
+// self-declares as a TieFox special extension
+// (browser_specific_settings.tiefox.special_extension: true), the
+// user consented in about:addons, and OS authentication (PC
+// password / Windows Hello / Touch ID) succeeded at grant time.
+// Without that, the manifest is rejected (experiments.tiefoxSpecial
+// is privileged). 必要な人以外は触らないでください。
 "use strict";
 
 this.tiefoxSpecial = class extends ExtensionAPI {

@@ -165,8 +165,11 @@ class AddonPageOptions extends AboutAddonsHTMLElement {
             "署名なしXPIを恒常導入します。再起動後も残ります。\n\n" +
               "署名がないため作者や改変の有無を確認できません。" +
               "信頼できる出所のファイルだけを入れてください。\n" +
-              "通常の拡張権限の範囲で動作し、特別枠（特権API）は" +
-              "別途 about:addons の詳細画面での同意が必要です。"
+              "通常の拡張権限の範囲で動作します。manifestで" +
+              "「特別な拡張機能」と宣言した拡張でも、導入だけでは" +
+              "特別枠（全権限）には入りません。特別枠には別途 " +
+              "about:addons の詳細画面での同意と、PCのパスワード" +
+              "（OS認証）が必須です。必要な人以外は触らないでください。"
           );
           if (ok) {
             installAddonsFromFilePicker();

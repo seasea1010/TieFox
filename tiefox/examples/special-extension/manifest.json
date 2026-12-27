@@ -3,8 +3,13 @@
   "name": "TieFox Special Frame Sample",
   "version": "1.0.0",
   "description": "Sample special-frame extension: demonstrates experiment_apis privilege in TieFox.",
+  "author": "TieFox sample",
   "browser_specific_settings": {
-    "gecko": { "id": "special-sample@tiefox.example" }
+    "gecko": { "id": "special-sample@tiefox.example" },
+    "tiefox": {
+      "special_extension": true,
+      "special_extension_purpose": "サンプル: 特権APIでウィンドウ/タブ数とprefを読み、再起動できることを示す"
+    }
   },
   "permissions": ["experiments.tiefoxSpecial"],
   "experiment_apis": {

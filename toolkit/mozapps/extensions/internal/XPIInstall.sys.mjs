@@ -456,7 +456,7 @@ async function loadManifestFromWebManifest(aPackage, aLocation) {
   let extension = await lazy.ExtensionData.constructAsync({
     rootURI: XPIExports.XPIInternal.maybeResolveURI(aPackage.rootURI),
     temporarilyInstalled,
-    async checkPrivileged(type, id) {
+    async checkPrivileged(type, id, tiefoxSpecial) {
       verifiedSignedState = await aPackage.verifySignedState(
         id,
         type,
@@ -466,9 +466,14 @@ async function loadManifestFromWebManifest(aPackage, aLocation) {
         signedState: verifiedSignedState.signedState,
         builtIn: aLocation.isBuiltin,
         temporarilyInstalled,
-        // TieFox special frame: at install time only the ID is known;
-        // the identity-bound check runs again at startup.
+        // TieFox special frame: full identity-bound check (manifest
+        // declaration + name/creator/version/signedState) already at
+        // install time, and again at startup. Installing a declared
+        // special extension grants nothing by itself; consent + OS
+        // authentication in about:addons are still required.
         id,
+        version: tiefoxSpecial?.version,
+        tiefoxSpecial,
       });
     },
   });
@@ -590,6 +595,18 @@ async function loadManifestFromWebManifest(aPackage, aLocation) {
 
   addon.defaultLocale = getLocale(extension.defaultLocale);
   addon.locales = Array.from(locales.keys(), getLocale);
+  // TieFox special frame: persist the manifest self-declaration and
+  // raw identity captured from this package. This is what consent
+  // binds to and what startup re-verifies; without the declaration
+  // the extension can never enter the special frame.
+  addon.tiefoxSpecial = extension.tiefoxSpecial
+    ? {
+        declared: extension.tiefoxSpecial.declared === true,
+        purpose: extension.tiefoxSpecial.purpose || "",
+        name: extension.tiefoxSpecial.name || "",
+        creator: extension.tiefoxSpecial.creator || "",
+      }
+    : null;
 
   delete addon.defaultLocale.locales;
 

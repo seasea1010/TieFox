@@ -256,6 +256,11 @@ export class AddonDetails extends AboutAddonsHTMLElement {
                   class="button-link tiefox-special-toggle"
                   type="button"
                 ></button>
+                <button
+                  class="button-link tiefox-special-revoke"
+                  type="button"
+                  hidden
+                >特別枠を取り消す</button>
               </div>
             </div>
             <div class="addon-detail-row addon-detail-row-rating">
@@ -617,8 +622,12 @@ export class AddonDetails extends AboutAddonsHTMLElement {
   }
 
   // TieFox: signature state display + special-frame (特別枠) consent.
-  // Strings are hardcoded Japanese for Phase 1; move to Fluent when
-  // the TieFox locale work covers about:addons.
+  // Entry requires all three: manifest self-declaration
+  // (browser_specific_settings.tiefox.special_extension: true),
+  // explicit consent here, and OS authentication (PC password /
+  // Windows Hello / Touch ID). Strings are hardcoded Japanese for
+  // Phase 1; move to Fluent when the TieFox locale work covers
+  // about:addons.
   renderTieFoxSpecial() {
     let { addon } = this;
     let row = this.querySelector(".addon-detail-row-tiefox-special");
@@ -642,12 +651,18 @@ export class AddonDetails extends AboutAddonsHTMLElement {
             ? "署名あり"
             : "署名なし（TieFoxでは恒常導入できます）";
 
-    let entry = TieFoxSpecialExtensions.getEntry(addon.id);
+    // Identity bound to the grant is the raw manifest identity
+    // captured at install time, not localized/repository strings.
+    let declared = addon.tiefoxSpecial?.declared === true;
     let identity = {
-      name: addon.name,
-      creator: addon.creator?.name || "",
+      declared,
+      purpose: addon.tiefoxSpecial?.purpose || "",
+      name: addon.tiefoxSpecial?.name ?? null,
+      creator: addon.tiefoxSpecial?.creator ?? null,
       version: addon.version,
+      signedState: addon.signedState ?? null,
     };
+    let entry = TieFoxSpecialExtensions.getEntry(addon.id);
     let active = TieFoxSpecialExtensions.isSpecialExtension(
       addon.id,
       identity
@@ -658,21 +673,58 @@ export class AddonDetails extends AboutAddonsHTMLElement {
       status.textContent =
         `${signedLabel} / 特別枠：有効（${entry.name} ${entry.version}` +
         `${entry.creator ? "、作者 " + entry.creator : ""}、` +
-        `${entry.grantedAt} に同意）。` +
-        "この拡張はブラウザ本体と同等の特権で動作します。";
+        `${entry.grantedAt} に同意＋OS認証）。` +
+        TieFoxSpecialExtensions.WARNING_JA;
+    } else if (!declared) {
+      status.textContent =
+        `${signedLabel} / 特別枠：無効。この拡張はmanifestで` +
+        "「特別な拡張機能」と宣言していないため、特別枠には" +
+        "入れられません（browser_specific_settings.tiefox." +
+        "special_extension: true が必要です）。" +
+        (entry
+          ? "過去の同意記録がありますが、宣言が無い間は無効です。"
+          : "") +
+        TieFoxSpecialExtensions.WARNING_JA;
     } else if (entry) {
       status.textContent =
-        `${signedLabel} / 特別枠：同意済みですが現在は無効です` +
-        "（マスタースイッチOFF、または名前・作者・バージョンが" +
-        "同意時と違うため再同意が必要です）。";
+        `${signedLabel} / 特別枠：宣言あり・同意記録ありですが現在は無効です` +
+        "（マスタースイッチOFF、名前・作者・バージョン・署名状態・" +
+        "宣言目的が同意時と違う、または旧形式の同意のため、" +
+        "再同意＋PCのパスワード（OS認証）が必要です）。" +
+        TieFoxSpecialExtensions.WARNING_JA;
     } else {
-      status.textContent = `${signedLabel} / 特別枠：無効`;
+      status.textContent =
+        `${signedLabel} / 特別枠：無効（manifestで特別な拡張機能と` +
+        "宣言済み。入れるには同意＋PCのパスワード（OS認証）が必須です）。" +
+        TieFoxSpecialExtensions.WARNING_JA;
     }
 
     let button = row.querySelector(".tiefox-special-toggle");
-    button.textContent = entry ? "特別枠を取り消す" : "特別枠に入れる…";
-    button.onclick = () => {
-      if (entry) {
+    let revokeButton = row.querySelector(".tiefox-special-revoke");
+    revokeButton.hidden = !entry || active;
+    revokeButton.onclick = () => {
+      TieFoxSpecialExtensions.revoke(addon.id);
+      this.renderTieFoxSpecial();
+      this.offerTieFoxRestart(
+        "特別枠を取り消しました。特権を完全に外すには再起動が必要です。"
+      );
+    };
+
+    if (active) {
+      button.hidden = false;
+      button.textContent = "特別枠を取り消す";
+    } else if (declared) {
+      button.hidden = false;
+      button.textContent = entry
+        ? "再同意して特別枠に入れる…（OS認証必須）"
+        : "特別枠に入れる…（OS認証必須）";
+    } else {
+      button.hidden = true;
+    }
+
+    button.onclick = async () => {
+      if (active) {
+        // Revoking is a safety action: no OS authentication needed.
         TieFoxSpecialExtensions.revoke(addon.id);
         this.renderTieFoxSpecial();
         this.offerTieFoxRestart(
@@ -681,26 +733,63 @@ export class AddonDetails extends AboutAddonsHTMLElement {
         return;
       }
       let message =
-        "この拡張を TieFox の特別枠に入れますか？\n\n" +
-        `名前: ${identity.name}\n` +
-        `作者: ${identity.creator || "(不明)"}\n` +
+        TieFoxSpecialExtensions.WARNING_JA +
+        "\n\nこの拡張を TieFox の特別枠に入れますか？\n\n" +
+        `名前: ${addon.name}\n` +
+        `作者: ${addon.creator?.name || identity.creator || "(不明)"}\n` +
         `ID: ${addon.id}\n` +
         `バージョン: ${identity.version}\n` +
-        `署名: ${signedLabel}\n\n` +
-        "特別枠の拡張は、ブラウザのUI・設定・ファイル・エンジン内部まで" +
-        "触れる特権API（experiment_apis）を使えます。これは任意の" +
-        "プログラムを実行させるのと同じ危険さで、サンドボックスは" +
-        "ありません。署名なし拡張は作者を認証できないため、同じID・" +
-        "名前・作者・バージョンを名乗る別物と区別できません。\n\n" +
-        "出所を信頼できる拡張だけに同意してください。";
+        `署名: ${signedLabel}\n` +
+        "manifest宣言: browser_specific_settings.tiefox." +
+        "special_extension: true\n" +
+        (identity.purpose
+          ? `宣言された目的: ${identity.purpose}\n`
+          : "") +
+        "\n特別枠の拡張は experiment_apis の親スクリプトが chrome 特権で" +
+        "動き、ブラウザのUI・設定（pref）・ファイル・ウィンドウ/タブ・" +
+        "エンジン内部（Services / ChromeUtils / XPCOM）まで好き放題" +
+        "触れる全権限を持ちます。特権権限セットも解禁されます。" +
+        "これは任意のプログラムを実行させるのと同じ危険さで、" +
+        "サンドボックスはありません。署名なし拡張は作者を認証できないため、" +
+        "同じID・名前・作者・バージョン・署名状態を名乗る別物と" +
+        "区別できません。更新や identity の変化で特権は自動で外れ、" +
+        "再同意＋OS認証が必要になります。\n\n" +
+        "出所を信頼できる拡張だけに同意してください。" +
+        "同意のあと、PCのパスワード（Windows Hello / Touch ID 等の" +
+        "OS認証）を求めます。認証できない場合は特別枠に入りません。";
       if (!Services.prompt.confirm(window, "TieFox 特別枠の同意", message)) {
         return;
       }
-      TieFoxSpecialExtensions.grant({
-        id: addon.id,
-        ...identity,
-        signedState: addon.signedState ?? null,
-      });
+      let osAuth;
+      try {
+        osAuth = await TieFoxSpecialExtensions.authenticateOSUser(
+          window,
+          `「${addon.name}」を TieFox の特別枠（全権限）に入れるため、` +
+            "PCのパスワードで本人確認してください。" +
+            "必要な人以外は触らないでください。"
+        );
+      } catch (e) {
+        Services.prompt.alert(
+          window,
+          "TieFox 特別枠",
+          String(e?.message || e)
+        );
+        return;
+      }
+      try {
+        TieFoxSpecialExtensions.grant({
+          id: addon.id,
+          ...identity,
+          osAuth,
+        });
+      } catch (e) {
+        Services.prompt.alert(
+          window,
+          "TieFox 特別枠",
+          String(e?.message || e)
+        );
+        return;
+      }
       this.renderTieFoxSpecial();
       this.offerTieFoxRestart(
         "特別枠に入れました。特権APIを有効にするには再起動が必要です。"

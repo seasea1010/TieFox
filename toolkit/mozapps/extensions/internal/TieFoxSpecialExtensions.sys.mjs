@@ -6,51 +6,81 @@
  * TieFox "special frame" (特別枠) extensions.
  *
  * TieFox lets the user permanently install unsigned XPIs (see
- * tiefox/docs/SPECIAL-EXTENSIONS.md). On top of that, the user may
- * explicitly promote an installed extension into the "special frame":
- * such an extension is treated as privileged (isPrivileged), which
- * unlocks experiment_apis and the privileged permission set. Code in an
- * experiment API parent script runs with full chrome privileges: it can
- * reach browser UI, preferences, files and the engine internals. That
- * is the point of the feature, and it is also exactly as dangerous as
- * running an arbitrary native program. There is no sandbox to fall
- * back on once consent is given.
+ * tiefox/docs/SPECIAL-EXTENSIONS.md). On top of that, an extension may
+ * enter the "special frame" only when ALL THREE of these hold:
  *
- * Security boundary implemented here:
- *  - Nothing is special by default. The master switch
- *    (tiefox.specialExtensions.enabled) defaults to false and every
- *    grant is recorded per extension ID in
- *    tiefox.specialExtensions.registry.
- *  - A grant binds the identity shown to the user at consent time
- *    (name, creator, version). If a later check supplies a different
- *    name/creator/version for the same ID (e.g. after an update), the
- *    extension is NOT privileged until the user re-consents in
- *    about:addons. This does not stop a malicious XPI that copies the
- *    exact ID, name, creator and version of a granted extension; no
- *    unsigned code can be authenticated. It only makes accidental or
- *    silent identity changes fail closed.
- *  - IDs in the mozilla.org namespace can never be granted, so a
- *    special-frame extension cannot impersonate a Mozilla built-in.
- *  - Turning the master switch off revokes privilege from every
- *    special extension at the next start (kill switch). Grants are
- *    kept so the user can turn it back on deliberately.
+ *  1. Declaration in the XPI itself. The manifest must self-declare
+ *     as a special extension:
+ *       "browser_specific_settings": {
+ *         "gecko": { "id": "..." },
+ *         "tiefox": { "special_extension": true }
+ *       }
+ *     (optionally with "special_extension_purpose": "...", shown to
+ *     the user at consent time). An extension without this exact
+ *     declaration can never enter the special frame, no matter what
+ *     the user clicks. The declaration is captured from the manifest
+ *     at install time (AddonInternal.tiefoxSpecial, persisted in the
+ *     add-on DB and addonStartup.json) and re-checked against the
+ *     live manifest when the extension starts.
+ *  2. Explicit user consent in about:addons, bound to the exact
+ *     identity shown at consent time (name, creator, version,
+ *     signedState, declaration purpose). Any field that is missing
+ *     or differs later fails closed; there is no "field not supplied
+ *     so skip the check" path.
+ *  3. OS authentication at grant time (Windows Hello / account
+ *     password, macOS Touch ID / account password) via
+ *     nsIOSReauthenticator through OSKeyStore.ensureLoggedIn().
+ *     No OS password, an unsupported platform (e.g. Linux, where
+ *     Gecko has no reauthenticator), a cancelled prompt, or a failed
+ *     prompt all refuse the grant. There is no fallback.
  *
- * The global extensions.experiments.enabled preference is defaulted to
- * false in TieFox branding, so experiment APIs are available only to
- * built-in/privileged-signed add-ons and to special-frame extensions
- * granted through this registry. Users who flip that preference back
- * on re-open experiment APIs to every installed extension; the UI
- * warns about that in about:addons.
+ * A special-frame extension is treated as privileged (isPrivileged):
+ * experiment_apis parent scripts run with full chrome privileges and
+ * can reach browser UI, preferences, files and engine internals
+ * (Services / ChromeUtils / XPCOM), plus the privileged permission
+ * set. That is the point of the feature, and it is exactly as
+ * dangerous as running an arbitrary native program. There is no
+ * sandbox to fall back on once consent is given.
+ * 必要な人以外は触らないでください。
+ *
+ * Honest limits:
+ *  - Unsigned code cannot be authenticated. A malicious XPI copying
+ *    the exact ID, name, creator, version, signedState and
+ *    declaration of a granted extension is indistinguishable here;
+ *    identity binding only makes silent/accidental changes (and
+ *    updates) fail closed and demand fresh consent + OS auth.
+ *  - Grants live in a pref, so a profile-writing process (or an
+ *    already-privileged special extension) can rewrite them. This
+ *    feature hands full power to code the user trusted; it does not
+ *    confine untrusted code.
+ *  - Revoking / the kill switch take effect at next start; already
+ *    running privileged code is not stopped mid-flight.
+ *
+ * The global extensions.experiments.enabled preference is defaulted
+ * to false in TieFox branding, so experiment APIs are available only
+ * to built-in/privileged-signed add-ons and to special-frame
+ * extensions granted through this registry.
  */
 
 const PREF_ENABLED = "tiefox.specialExtensions.enabled";
 const PREF_REGISTRY = "tiefox.specialExtensions.registry";
 
+// Identity fields that must all be present and exactly equal for a
+// grant to be live. `declared` is the manifest self-declaration.
+const IDENTITY_FIELDS = [
+  "declared",
+  "purpose",
+  "name",
+  "creator",
+  "version",
+  "signedState",
+];
+
 function readRegistry() {
   try {
     let raw = Services.prefs.getStringPref(PREF_REGISTRY, "");
     if (!raw) {
-      return { version: 1, entries: {} };
+      return { version: 2, entries: {} };
     }
     let parsed = JSON.parse(raw);
     if (
@@ -59,20 +89,40 @@ function readRegistry() {
       !parsed.entries ||
       typeof parsed.entries !== "object"
     ) {
-      return { version: 1, entries: {} };
+      return { version: 2, entries: {} };
     }
     return parsed;
   } catch (e) {
     // A corrupt registry must fail closed, never open.
-    return { version: 1, entries: {} };
+    return { version: 2, entries: {} };
   }
 }
 
 function writeRegistry(registry) {
+  registry.version = 2;
   Services.prefs.setStringPref(PREF_REGISTRY, JSON.stringify(registry));
 }
 
+function normalizeIdentity(identity = {}) {
+  return {
+    declared: identity.declared === true,
+    purpose:
+      typeof identity.purpose == "string" ? identity.purpose : "",
+    name: identity.name == null ? null : String(identity.name),
+    creator: identity.creator == null ? null : String(identity.creator),
+    version: identity.version == null ? null : String(identity.version),
+    signedState:
+      typeof identity.signedState == "number" ? identity.signedState : null,
+  };
+}
+
 export const TieFoxSpecialExtensions = {
+  /** Exact warning shown in install/consent UI and about:addons. */
+  WARNING_JA:
+    "必要な人以外は触らないでください。特別枠の拡張はブラウザを" +
+    "好き放題触れる全権限（UI・設定・ファイル・エンジン内部）で" +
+    "動作します。",
+
   get enabled() {
     return Services.prefs.getBoolPref(PREF_ENABLED, false);
   },
@@ -89,6 +139,27 @@ export const TieFoxSpecialExtensions = {
       !id.endsWith("@mozilla.org") &&
       !id.endsWith("@mozilla.com")
     );
+  },
+
+  /**
+   * Read the special-frame self-declaration from a raw manifest.
+   * Only the exact boolean true counts; truthy strings/numbers do
+   * not, so a declaration is always a deliberate act by the author.
+   *
+   * @returns {{declared: boolean, purpose: string}}
+   */
+  declarationFromManifest(manifest) {
+    let tiefox = manifest?.browser_specific_settings?.tiefox;
+    if (!tiefox || typeof tiefox !== "object") {
+      return { declared: false, purpose: "" };
+    }
+    return {
+      declared: tiefox.special_extension === true,
+      purpose:
+        typeof tiefox.special_extension_purpose == "string"
+          ? tiefox.special_extension_purpose.slice(0, 500)
+          : "",
+    };
   },
 
   getEntry(id) {
@@ -111,24 +182,30 @@ export const TieFoxSpecialExtensions = {
 
   /**
    * Whether the given extension currently holds special-frame
-   * privilege. `identity` may carry name/creator/version as known by
-   * the caller; any supplied field that differs from the consented
-   * identity makes the check fail closed.
+   * privilege. `identity` must carry the full current identity
+   * (declared, purpose, name, creator, version, signedState) as
+   * captured from the installed package; a missing field or any
+   * mismatch against the consented identity fails closed. Grants
+   * recorded before declaration + OS-auth were required (no
+   * osAuthenticated flag) are dead and need fresh consent.
    */
   isSpecialExtension(id, identity = {}) {
     if (!this.enabled || !this.isGrantableId(id)) {
       return false;
     }
     let entry = this.getEntry(id);
-    if (!entry) {
+    if (!entry || entry.declared !== true || entry.osAuthenticated !== true) {
       return false;
     }
-    for (let field of ["name", "creator", "version"]) {
-      if (
-        identity[field] != null &&
-        entry[field] != null &&
-        String(identity[field]) !== String(entry[field])
-      ) {
+    let current = normalizeIdentity(identity);
+    if (current.declared !== true) {
+      return false;
+    }
+    for (let field of IDENTITY_FIELDS) {
+      if (current[field] === null || entry[field] === undefined) {
+        return false;
+      }
+      if (String(current[field]) !== String(entry[field])) {
         return false;
       }
     }
@@ -136,20 +213,101 @@ export const TieFoxSpecialExtensions = {
   },
 
   /**
-   * Record explicit user consent for an extension. Callers (the
-   * about:addons UI) are responsible for showing the danger warning
-   * and identity before calling this.
+   * Demand OS authentication (Windows Hello / account password on
+   * Windows, Touch ID / account password on macOS) through Gecko's
+   * nsIOSReauthenticator, via OSKeyStore.ensureLoggedIn().
+   *
+   * Resolves to a proof object on success and rejects otherwise:
+   * cancelled/failed prompt, account with no OS password/PIN (the
+   * prompt would be a no-op, so it must not count), or a platform
+   * with no reauthenticator (Linux). Callers must not grant on
+   * rejection; there is deliberately no fallback path.
+   *
+   * @param {Window} parentWindow window to anchor the OS prompt to
+   * @param {string} prompt text shown in the OS prompt
    */
-  grant({ id, name, creator, version, signedState }) {
+  async authenticateOSUser(parentWindow, prompt) {
+    const { OSKeyStore } = ChromeUtils.importESModule(
+      "resource://gre/modules/OSKeyStore.sys.mjs"
+    );
+    if (!OSKeyStore.canReauth()) {
+      throw new Error(
+        "このOSではOS認証（PCのパスワード確認）が使えないため、" +
+          "特別枠には入れられません。"
+      );
+    }
+    // generateKeyIfNotAvailable=false: reauth only, do not create an
+    // OS key-store secret as a side effect of granting.
+    let result = await OSKeyStore.ensureLoggedIn(
+      prompt,
+      "TieFox",
+      parentWindow,
+      false
+    );
+    if (!result?.authenticated) {
+      throw new Error("OS認証が完了しなかったため、特別枠には入れませんでした。");
+    }
+    let details = String(result.auth_details || "");
+    if (details.includes("no_password")) {
+      throw new Error(
+        "このPCのアカウントにパスワード／PINが設定されていないため、" +
+          "OS認証を確認できません。先にOSのパスワードを設定してください。"
+      );
+    }
+    if (details.includes("unsupported")) {
+      throw new Error(
+        "このOSではOS認証（PCのパスワード確認）が使えないため、" +
+          "特別枠には入れられません。"
+      );
+    }
+    return {
+      authenticated: true,
+      method: "os-reauth",
+      authDetails: details,
+      authenticatedAt: new Date().toISOString(),
+    };
+  },
+
+  /**
+   * Record explicit user consent for a declared special extension.
+   * `osAuth` must be the proof returned by authenticateOSUser() in
+   * the same user gesture flow; without it this throws. Callers
+   * (the about:addons UI) are responsible for showing the danger
+   * warning and identity before calling this.
+   */
+  grant({ id, osAuth, ...identity }) {
     if (!this.isGrantableId(id)) {
       throw new Error(`Extension ID ${id} cannot enter the special frame`);
     }
+    let normalized = normalizeIdentity(identity);
+    if (normalized.declared !== true) {
+      throw new Error(
+        "manifestで特別な拡張機能と宣言していない拡張は特別枠に入れられません" +
+          "（browser_specific_settings.tiefox.special_extension: true が必要です）。"
+      );
+    }
+    for (let field of IDENTITY_FIELDS) {
+      if (normalized[field] === null) {
+        throw new Error(`Special-frame identity is missing ${field}`);
+      }
+    }
+    if (
+      !osAuth ||
+      osAuth.authenticated !== true ||
+      osAuth.method !== "os-reauth" ||
+      String(osAuth.authDetails || "").includes("no_password") ||
+      String(osAuth.authDetails || "").includes("unsupported")
+    ) {
+      throw new Error(
+        "特別枠に入れるにはPCのパスワード（OS認証）が必須です。"
+      );
+    }
     let registry = readRegistry();
     registry.entries[id] = {
-      name: name || "",
-      creator: creator || "",
-      version: version || "",
-      signedState: signedState ?? null,
+      ...normalized,
+      osAuthenticated: true,
+      osAuthMethod: osAuth.method,
+      osAuthenticatedAt: osAuth.authenticatedAt || null,
       grantedAt: new Date().toISOString(),
     };
     writeRegistry(registry);

@@ -482,6 +482,9 @@ const JSON_FIELDS = Object.freeze([
   "telemetryKey",
   "type",
   "version",
+  // TieFox special frame: manifest self-declaration + raw identity,
+  // needed to decide privilege before the add-on DB is loaded.
+  "tiefoxSpecial",
 ]);
 
 class XPIState {
@@ -588,6 +591,7 @@ class XPIState {
       signedDate: this.signedDate,
       telemetryKey: this.telemetryKey,
       version: this.version,
+      tiefoxSpecial: this.tiefoxSpecial ?? null,
     };
     if (this.type != "extension") {
       json.type = this.type;
@@ -607,10 +611,12 @@ class XPIState {
       signedState: this.signedState,
       builtIn: this.location.isBuiltin,
       temporarilyInstalled: this.location.isTemporary,
-      // TieFox special-frame identity binding (name/creator are not
-      // part of XPIState; version mismatch already fails closed).
+      // TieFox special-frame identity binding: declaration + raw
+      // name/creator persisted in XPIState, plus version and
+      // signedState. Anything missing fails closed.
       id: this.id,
       version: this.version,
+      tiefoxSpecial: this.tiefoxSpecial,
     });
   }
 
@@ -690,6 +696,7 @@ class XPIState {
     this.runInSafeMode = canRunInSafeMode(aDBAddon);
     this.signedState = aDBAddon.signedState;
     this.signedDate = aDBAddon.signedDate;
+    this.tiefoxSpecial = aDBAddon.tiefoxSpecial ?? null;
     this.file = aDBAddon._sourceBundle;
     this.rootURI = aDBAddon.rootURI;
     this.recommendationState = aDBAddon.recommendationState;
@@ -2064,6 +2071,9 @@ class BootstrapScope {
         builtIn: addon.location.isBuiltin,
         isSystem: addon.location.isSystem,
         isPrivileged: addon.isPrivileged,
+        // TieFox special frame: let Extension.parseManifest
+        // re-verify privilege against the live manifest.
+        tiefoxSpecial: addon.tiefoxSpecial ?? null,
         locationHidden: addon.location.hidden,
         recommendationState: addon.recommendationState,
         blocklistState: addon.blocklistState,

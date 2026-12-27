@@ -45,27 +45,40 @@ class GlobalWarnings extends MessageBarStackElement {
       this.setWarning("check-compatibility", { action: true });
     } else if (AMBrowserExtensionsImport.canCompleteOrCancelInstalls) {
       this.setWarning("imported-addons", { action: true });
-    } else if (TieFoxSpecialExtensions.hasAnyGrant()) {
-      // TieFox: keep it visible that special-frame (privileged)
-      // extensions exist. Hardcoded Japanese for Phase 1.
-      this.removeWarning();
-      let bar = document.createElement("moz-message-bar");
-      bar.setAttribute("warning-type", "tiefox-special");
-      let names = TieFoxSpecialExtensions.listEntries()
-        .map(e => `${e.name || e.id} ${e.version || ""}`.trim())
-        .join("、");
-      bar.setAttribute(
-        "message",
-        `TieFox 特別枠の拡張が有効です（${names}）。` +
-          "これらはブラウザ本体と同等の特権で動作します。" +
-          "無効化は各拡張の詳細画面、または設定 " +
-          "tiefox.specialExtensions.enabled を false にしてください。"
-      );
-      this.globalWarning = bar;
-      this.appendChild(bar);
     } else {
       this.removeWarning();
     }
+    this.refreshTieFoxSpecialWarning();
+  }
+
+  // TieFox: the special-frame warning bar is independent of the
+  // other global warnings and stays visible whenever a grant exists
+  // and the master switch is on. Hardcoded Japanese for Phase 1.
+  refreshTieFoxSpecialWarning() {
+    let existing = this.querySelector(
+      '[warning-type="tiefox-special"]'
+    );
+    if (!TieFoxSpecialExtensions.hasAnyGrant()) {
+      existing?.remove();
+      return;
+    }
+    let names = TieFoxSpecialExtensions.listEntries()
+      .map(e => `${e.name || e.id} ${e.version || ""}`.trim())
+      .join("、");
+    let message =
+      `TieFox 特別枠の拡張が有効です（${names}）。` +
+      TieFoxSpecialExtensions.WARNING_JA +
+      "無効化は各拡張の詳細画面で取り消すか、設定 " +
+      "tiefox.specialExtensions.enabled を false にしてください" +
+      "（反映は再起動後）。";
+    if (existing) {
+      existing.setAttribute("message", message);
+      return;
+    }
+    let bar = document.createElement("moz-message-bar");
+    bar.setAttribute("warning-type", "tiefox-special");
+    bar.setAttribute("message", message);
+    this.appendChild(bar);
   }
 
   setWarning(type, { action, supportPage }) {

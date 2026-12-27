@@ -155,6 +155,8 @@ const PROP_JSON_FIELDS = [
   "installTelemetryInfo",
   "recommendationState",
   "rootURI",
+  // TieFox special frame: manifest self-declaration + raw identity.
+  "tiefoxSpecial",
 ];
 
 // Keep in sync with ALL_XPI_TYPES in XPIProvider.sys.mjs.
@@ -279,6 +281,8 @@ export class AddonInternal {
     this.rootURI = null;
     this._updateInstall = null;
     this.recommendationState = null;
+    // TieFox special frame declaration/identity from the manifest.
+    this.tiefoxSpecial = null;
 
     this.inDatabase = false;
 
@@ -492,11 +496,13 @@ export class AddonInternal {
       signedState: this.signedState,
       builtIn: this.location.isBuiltin,
       temporarilyInstalled: this.location.isTemporary,
-      // TieFox special-frame identity binding.
+      // TieFox special-frame identity binding: declaration + raw
+      // manifest name/creator captured at install time (never the
+      // repository-supplied creator), plus version and signedState.
+      // Missing fields fail closed.
       id: this.id,
-      name: this.defaultLocale?.name,
-      creator: this.defaultLocale?.creator,
       version: this.version,
+      tiefoxSpecial: this.tiefoxSpecial,
     });
   }
 
@@ -1612,6 +1618,8 @@ function defineAddonWrapperProperty(name, getter) {
   "signedTypes",
   "isCorrectlySigned",
   "isBuiltinColorwayTheme",
+  // TieFox special frame declaration/identity (read-only for UI).
+  "tiefoxSpecial",
 ].forEach(function (aProp) {
   defineAddonWrapperProperty(aProp, function () {
     let addon = addonFor(this);
