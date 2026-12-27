@@ -1,0 +1,29 @@
+name: Phase 1-A branding hardening (one-time, no build)
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  phase1-a:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+      - name: Apply Phase 1-A patch (idempotent)
+        run: |
+          set -euxo pipefail
+          python3 tiefox/tools/phase1_a_patch.py
+      - name: Commit and push main (no build dispatch)
+        run: |
+          set -euxo pipefail
+          git config user.name "seasea1010"
+          git config user.email "seasea1010@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "no changes (already applied)"; exit 0; fi
+          git diff --cached --stat
+          git commit -q -m "TieFox Phase 1-A: branding hardening, Mozilla URL replacement, Firefox-compatible UA"
+          git push origin main
+          echo "PHASE1-A DONE"
