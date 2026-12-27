@@ -1,8 +1,8 @@
 # TieFox
 
 TieFox is a privacy-first, highly customizable web browser based on
-Mozilla Firefox ESR, with TieShields protection and the Tieblock Origin
-content blocker built in.
+Mozilla Firefox ESR, with TieShields protection. The Tieblock Origin content
+blocker will be built in (Phase 1).
 
 - Homepage: https://tiefox.pages.dev
 - License: MPL-2.0 (see LICENSE). The TieFox name and icon are

@@ -14,3 +14,7 @@ ac_add_options --enable-optimize
 mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-tiefox-win64
 export MOZ_APP_VENDOR=seasea1010
 export MOZ_APP_DISPLAYNAME=TieFox
+export MOZ_APP_UA_NAME=Firefox
+export MOZ_APP_REMOTINGNAME=tiefox
+ac_add_options --with-distribution-id=org.seasea
+unset MOZ_TELEMETRY_REPORTING

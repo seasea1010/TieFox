@@ -245,3 +245,18 @@ pref("tiefox.tor.consent", false);
 pref("tiefox.tor.socksHost", "127.0.0.1");
 pref("tiefox.tor.socksPort", 9050);
 pref("tiefox.tor.containerId", 0);
+
+// TieFox Phase 1-A: update/support URLs, UA compat, password/userChrome defaults
+pref("browser.startup.homepage", "about:home");
+pref("app.update.url", "https://tiefox.pages.dev/update.xml");
+pref("app.update.auto", false);
+pref("app.support.baseURL", "https://tiefox.pages.dev/support/");
+pref("app.feedback.baseURL", "https://tiefox.pages.dev/feedback/");
+pref("general.useragent.compatMode.firefox", true);
+pref("datareporting.policy.firstRunURL", "https://tiefox.pages.dev/privacy/");
+pref("datareporting.healthreport.infoURL", "https://tiefox.pages.dev/privacy/");
+pref("browser.ping-centre.telemetry", false);
+pref("browser.topsites.contile.endpoint", "");
+pref("browser.partnerlink.attributionURL", "");
+pref("browser.newtabpage.activity-stream.unifiedAds.endpoint", "");
+pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
