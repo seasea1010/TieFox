@@ -11,6 +11,11 @@ Overrides live in overrides.json next to this script:
 Fails (exit 1) if any override key is not found, or if the replacement
 drops/adds a placeable ({ $var }, { -term }, %S style) compared with the
 original string, so upstream l10n updates cannot silently break the build.
+
+Fluent select expressions ({ $var -> ... }) must keep their variants on
+separate lines in the "ja" value (embedded newlines + indentation): a
+single-line selector is invalid Fluent and parses as junk, silently
+dropping the message. Such overrides are rejected here.
 """
 import json
 import os
@@ -102,6 +107,12 @@ def main():
             continue
         text = open(path, encoding="utf-8").read()
         for o in items:
+            if rel.endswith(".ftl") and "->" in o["ja"] and "\n" not in o["ja"]:
+                errors.append(
+                    f"single-line Fluent selector (invalid, variants need "
+                    f"separate lines): {rel} :: {o['key']}"
+                )
+                continue
             if rel.endswith(".ftl"):
                 new_text, old = apply_ftl(text, o["key"], o["ja"])
             else:

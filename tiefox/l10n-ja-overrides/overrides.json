@@ -4811,7 +4811,7 @@
  {
   "file": "browser/browser/tabContextMenu.ftl",
   "key": "tab-context-unload-n-tabs.label",
-  "ja": "{ $tabCount -> [1] タブを休止 *[other] { $tabCount } 個のタブを休止 }",
+  "ja": "{ $tabCount ->\n            [1] タブを休止\n           *[other] { $tabCount } 個のタブを休止\n        }",
   "reason": "「解放」は意味不明",
   "before": "{ $tabCount -> [1] タブを解放 *[other] { $tabCount } 個のタブを解放 }"
  },
@@ -4867,7 +4867,7 @@
  {
   "file": "browser/browser/tabbrowser.ftl",
   "key": "tabbrowser-confirm-open-multiple-tabs-message",
-  "ja": "{ $tabCount -> *[other] { $tabCount } 個のタブを開こうとしています。ページの読み込み中は { -brand-short-name } が遅くなる可能性があります。続行しますか？ }",
+  "ja": "{ $tabCount ->\n        *[other] { $tabCount } 個のタブを開こうとしています。ページの読み込み中は { -brand-short-name } が遅くなる可能性があります。続行しますか？\n    }",
   "reason": "「この操作を行うと」冗長",
   "before": "{ $tabCount } 個のタブを開こうとしています。この操作を行うと、ページの読み込み中は { -brand-short-name } が遅くなる可能性があります。続行しますか？"
  },
