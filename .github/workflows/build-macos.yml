@@ -24,10 +24,10 @@ jobs:
       - name: sccache
         uses: mozilla-actions/sccache-action@v0.0.9
       - name: Bootstrap
-        run: unset TASKCLUSTER_ROOT_URL; time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop'
+        run: time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop' || true
       - name: Build
         run: |
-          unset TASKCLUSTER_ROOT_URL; time ./mach build
+          export MOZCONFIG=$PWD/tiefox/mozconfig.macos MOZBUILD_STATE_PATH=$PWD/mozbuild; printf 'ac_add_options --disable-bootstrap\nac_add_options --without-wasm-sandboxed-libraries\n' >> tiefox/mozconfig.macos; time ./mach build
           sccache --show-stats || true
       - name: Package
         run: |
