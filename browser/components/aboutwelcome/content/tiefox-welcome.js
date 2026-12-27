@@ -231,6 +231,12 @@ document.addEventListener("DOMContentLoaded", async () => {
             );
         }
       }
+      if (result.syncChoice === "firefox") {
+        state.sync = "firefox";
+        document
+          .querySelectorAll('input[name="sync"]')
+          .forEach(input => (input.checked = input.value === state.sync));
+      }
       if (result.isDefaultBrowser) {
         el("defaultText").textContent =
           "TieFoxはすでに既定のブラウザになっています。";
