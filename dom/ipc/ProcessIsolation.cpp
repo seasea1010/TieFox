@@ -357,7 +357,8 @@ static already_AddRefed<nsIURI> TieFoxEquivalentAboutURI(nsIURI* aURI) {
   if (name.IsEmpty()) {
     name.AssignLiteral("about");
   }
-  for (char c : name) {
+  for (uint32_t i = 0; i < name.Length(); i++) {
+    char c = name.CharAt(i);
     if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) {
       return errorURI.forget();
     }
