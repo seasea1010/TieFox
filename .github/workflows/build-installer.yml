@@ -66,11 +66,9 @@ jobs:
           Get-Item $out | Select-Object Name, Length
           $proc = Start-Process -FilePath (Resolve-Path $out) -ArgumentList "--selftest" -Wait -PassThru -RedirectStandardOutput selftest.txt -RedirectStandardError selftest-err.txt
           $code = $proc.ExitCode
-          $selftestOut = (Get-Content selftest.txt -Raw -ErrorAction SilentlyContinue) + (Get-Content selftest-err.txt -Raw -ErrorAction SilentlyContinue)
-          Write-Host "selftest exit=$code output=$selftestOut"
-          if (($env:DUMMY -eq "1" -and $code -ne 2) -or ($env:DUMMY -ne "1" -and $code -ne 0)) {
-            Write-Host "::error::selftest exit=$code output=$($selftestOut.Replace('%','%25').Replace("`n",' '))"
-          }
+          $selftestOut = "" + (Get-Content selftest.txt -Raw -ErrorAction SilentlyContinue) + (Get-Content selftest-err.txt -Raw -ErrorAction SilentlyContinue)
+          Write-Host "selftest DUMMY=$env:DUMMY exit=$code output=$selftestOut"
+          "selftest DUMMY=$env:DUMMY exit=$code output=$selftestOut" | Out-File -Append $env:GITHUB_STEP_SUMMARY
           if ($env:DUMMY -eq "1") {
             if ($code -ne 2) { throw "dummy selftest must exit 2, got $code" }
             Write-Host "DUMMY artifact (not distributable): $out"
