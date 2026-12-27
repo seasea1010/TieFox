@@ -24,17 +24,34 @@ jobs:
           fetch-depth: 1
       - name: Install MozillaBuild
         shell: pwsh
-        run: choco install -y mozillabuild --version 4.0.2; choco install -y nasm llvm wixtoolset 7zip; Copy-Item 'C:/Program Files/7-Zip/7z.exe' 'C:/Program Files/7-Zip/7zz.exe'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install -y mozillabuild --version 4.0.2
+          choco install -y nasm llvm wixtoolset 7zip
+          Copy-Item 'C:/Program Files/7-Zip/7z.exe' 'C:/Program Files/7-Zip/7zz.exe'
+          foreach ($p in 'C:/mozilla-build/bin', 'C:/Program Files/7-Zip/7zz.exe', 'C:/Program Files/NASM', 'C:/Program Files/LLVM/bin') { if (-not (Test-Path $p)) { Write-Output "::error::required tool missing after install: $p"; exit 1 } }
       - name: sccache
         uses: mozilla-actions/sccache-action@v0.0.11
       - name: Bootstrap
         shell: bash
         run: |
           export PATH="/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
-          git remote set-url origin https://github.com/mozilla-firefox/firefox.git; time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop' || echo "::warning::mach bootstrap failed; continuing with preinstalled tools, missing pieces will fail configure"
+          git remote set-url origin https://github.com/mozilla-firefox/firefox.git
+          # Do not swallow bootstrap failure silently (DXC-WASM proposal
+          # item 3): record the outcome, let the pinned manual Fetch steps
+          # below act as the fallback, and fail at the toolchain gate
+          # after Preflight if the fallback did not supply everything.
+          if time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop'; then
+            echo "BOOTSTRAP_OK=1" >> "$GITHUB_ENV"
+            echo "mach bootstrap succeeded"
+          else
+            echo "BOOTSTRAP_OK=0" >> "$GITHUB_ENV"
+            echo "::error::mach bootstrap failed; falling back to pinned manual toolchain fetch steps, toolchain gate after Preflight will fail the build if anything required is missing"
+          fi
       - name: Fetch dxc and WindowsAppSDK toolchains
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           choco install -y zstandard
           # Pinned toolchain tasks (were .latest): dxc TPs8fZjKQXyU-bwiUxl8LA,
           # WindowsAppSDK EpBAF1WWRZ2HakeFsSQptg. Bump deliberately.
@@ -57,6 +74,7 @@ jobs:
           if (-not (Test-Path 'mozbuild/dxc-x86_64-pc-windows-msvc/dxcompiler.dll')) { Write-Output '::error::dxcompiler.dll not at mozbuild/dxc-x86_64-pc-windows-msvc/dxcompiler.dll; configure would silently disable WebGPU'; exit 1 }
           if (-not (Test-Path 'mozbuild/winappsdk-x86_64-pc-windows-msvc')) { Write-Output '::error::winappsdk dir missing under mozbuild'; exit 1 }
           Get-Item 'mozbuild/dxc-x86_64-pc-windows-msvc/dxcompiler.dll' | Select-Object FullName, Length
+          Get-FileHash dxc.tar.zst, sdk.tar.zst, windows-crate.tar.gz, 'mozbuild/dxc-x86_64-pc-windows-msvc/dxcompiler.dll' -Algorithm SHA256 | Format-List Path, Hash
       - name: Fetch Japanese l10n
         shell: bash
         run: |
@@ -81,6 +99,7 @@ jobs:
           test -n "$inc" || { echo "::error::wasi sysroot layout not recognised"; find mozbuild/wasi-sysroot-extract -maxdepth 3; exit 1; }
           sysroot=$(dirname "$(dirname "$inc")")
           test -d "$sysroot/lib/wasm32-wasi" || { echo "::error::wasi sysroot has no lib/wasm32-wasi"; find "$sysroot" -maxdepth 2; exit 1; }
+          sha256sum wasi-sysroot.tar.zst
           echo "WASI_SYSROOT_PATH=$PWD/$sysroot" >> "$GITHUB_ENV"
           ls "$sysroot/include/wasm32-wasi" | head; ls "$sysroot/lib/wasm32-wasi" | head
       - name: Preflight wasm compiler (RLBox) and dxc placement
@@ -103,14 +122,41 @@ jobs:
           "$CLANG" --target=wasm32-wasi --sysroot="$SYSROOT_WIN" /tmp/wasm-smoke.c -o /tmp/wasm-smoke-c.wasm
           "$CLANGXX" --target=wasm32-wasi --sysroot="$SYSROOT_WIN" /tmp/wasm-smoke.cpp -o /tmp/wasm-smoke-cxx.wasm
           ls -lh /tmp/wasm-smoke-c.wasm /tmp/wasm-smoke-cxx.wasm mozbuild/dxc-x86_64-pc-windows-msvc/dxcompiler.dll
+      - name: Toolchain gate (bootstrap fallback check)
+        shell: bash
+        run: |
+          # Proposal item 3 gate: if mach bootstrap failed, the pinned
+          # manual fetch fallback must have supplied every piece configure
+          # needs; otherwise stop here with a clear error instead of
+          # producing a silently degraded build. Also logs which route
+          # supplied the toolchains.
+          missing=0
+          for p in mozbuild/dxc-x86_64-pc-windows-msvc/dxcompiler.dll mozbuild/winappsdk-x86_64-pc-windows-msvc "$WASI_SYSROOT_PATH/include/wasm32-wasi" "$WASI_SYSROOT_PATH/lib/wasm32-wasi"; do
+            if [ -e "$p" ]; then echo "present: $p"; else echo "::error::required toolchain piece missing: $p"; missing=1; fi
+          done
+          if [ -x mozbuild/clang/bin/clang-cl.exe ]; then echo "clang: mozbuild/clang (bootstrap)"; elif [ -x "/c/Program Files/LLVM/bin/clang.exe" ]; then echo "clang: preinstalled LLVM"; else echo "::error::no clang found (neither bootstrap nor preinstalled LLVM)"; missing=1; fi
+          if [ "${BOOTSTRAP_OK:-}" = "1" ]; then echo "toolchain source: mach bootstrap + pinned manual fetch (dxc/WindowsAppSDK/wasi sysroot)"; else echo "::warning::toolchain source: pinned manual fetch fallback only (mach bootstrap failed earlier)"; fi
+          test "$missing" = 0
       - name: Build
         shell: bash
         run: |
           export PATH="/c/Program Files/7-Zip:/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
+          set -o pipefail
           export MOZCONFIG=$PWD/tiefox/mozconfig.windows MOZBUILD_STATE_PATH=$PWD/mozbuild MOZ_WINDOWS_APP_SDK_DIR=$PWD/mozbuild/winappsdk-x86_64-pc-windows-msvc MOZ_WINDOWS_RS_DIR=$PWD/mozbuild/windows-0.62.2
-          grep -q "with-wasi-sysroot" tiefox/mozconfig.windows || printf 'ac_add_options --with-wasi-sysroot=%s\n' "$WASI_SYSROOT_PATH" >> tiefox/mozconfig.windows
-          grep -q "with-l10n-base" tiefox/mozconfig.windows || printf 'ac_add_options --with-l10n-base=%s/l10n\nac_add_options --enable-ui-locale=ja\n' "$PWD" >> tiefox/mozconfig.windows
-          time ./mach configure
+          # Machine-specific absolute paths via environment, not
+          # printf-appended mozconfig lines (proposal item 5):
+          # --with-wasi-sysroot reads WASI_SYSROOT and --with-l10n-base
+          # reads L10NBASEDIR (toolkit/moz.configure). Static options,
+          # including --enable-bootstrap=no-update and --enable-ui-locale=ja,
+          # live in tiefox/mozconfig.windows as the single source of truth.
+          export WASI_SYSROOT="$WASI_SYSROOT_PATH" L10NBASEDIR="$PWD/l10n"
+          test -d "$WASI_SYSROOT/include/wasm32-wasi" || { echo "::error::WASI_SYSROOT invalid: $WASI_SYSROOT"; exit 1; }
+          test -d "$L10NBASEDIR/ja" || { echo "::error::L10NBASEDIR has no ja checkout: $L10NBASEDIR"; exit 1; }
+          grep -Eq '^ac_add_options --enable-bootstrap' tiefox/mozconfig.windows || { echo "::error::--enable-bootstrap missing from mozconfig.windows; bootstrap_path would return None and WebGPU would be silently disabled"; exit 1; }
+          if grep -Eq '^ac_add_options.*(--disable-bootstrap|--without-wasm-sandboxed-libraries)' tiefox/mozconfig.windows; then echo "::error::forbidden option in mozconfig.windows (disables WebGPU dxc fetch or RLBox sandboxing)"; exit 1; fi
+          cat tiefox/mozconfig.windows
+          time ./mach configure 2>&1 | tee /tmp/configure.log
+          if grep -qi 'Missing dxcompiler.dll\|WebGPU will be disabled' /tmp/configure.log; then echo "::error::configure disabled WebGPU (dxcompiler.dll missing)"; exit 1; fi
           python3 - <<'PYEOF'
           import json, sys
           substs = json.load(open("obj-tiefox-win64/config.status.json"))["substs"]
@@ -126,7 +172,7 @@ jobs:
                       "MOZ_WASM_SANDBOXING_HUNSPELL", "MOZ_WASM_SANDBOXING_EXPAT",
                       "MOZ_WASM_SANDBOXING_WOFF2", "MOZ_WASM_SANDBOXING_SOUNDTOUCH")
           missing = [k for k in required if substs.get(k) != "1"]
-          if missing or not substs.get("MOZ_DXC_DLL_PATH") or not substs.get("WASM_CC"):
+          if missing or not substs.get("MOZ_DXC_DLL_PATH") or not substs.get("WASM_CC") or not substs.get("WASI_SYSROOT"):
               print("::error::WebGPU/RLBox not enabled by configure:", missing)
               sys.exit(1)
           PYEOF
@@ -192,6 +238,21 @@ jobs:
           ls -lh obj-tiefox-win64/dist/bin/dxcompiler.dll
           time ./mach package
           VER=$(cat browser/config/version.txt); count=$(ls obj-tiefox-win64/dist/*.exe | wc -l); test "$count" = 1 || { echo "::error::expected exactly one installer exe, found $count"; ls -lh obj-tiefox-win64/dist/*.exe; exit 1; }; mv obj-tiefox-win64/dist/*.exe "obj-tiefox-win64/dist/TieFox-Setup-$VER.exe"; for f in obj-tiefox-win64/dist/*.zip; do [ -e "$f" ] && mv "$f" "obj-tiefox-win64/dist/TieFox-$VER-win64.zip"; done; ls -lh obj-tiefox-win64/dist/TieFox-*
+          # Post-package artifact verification (proposal): dxcompiler.dll
+          # must still be in dist/bin and inside the shipped zip.
+          test -f obj-tiefox-win64/dist/bin/dxcompiler.dll || { echo "::error::dxcompiler.dll missing from dist/bin after package; WebGPU would ship broken"; exit 1; }
+          for z in obj-tiefox-win64/dist/TieFox-*-win64.zip; do [ -e "$z" ] || continue; 7z l "$z" | grep -q 'dxcompiler.dll' || { echo "::error::dxcompiler.dll not inside $z; WebGPU would ship broken"; exit 1; }; echo "dxcompiler.dll present in $z"; done
+          # Toolchain provenance in the artifact (proposal item 4): pinned
+          # task IDs instead of .latest, plus the shipped dll hash.
+          {
+            echo "dxc task: TPs8fZjKQXyU-bwiUxl8LA (dxc-x86_64-pc-windows-msvc)"
+            echo "winappsdk task: EpBAF1WWRZ2HakeFsSQptg (winappsdk-x86_64-pc-windows-msvc)"
+            echo "wasi sysroot task: Ok7X5fkVThygrnJkkMuTFw (sysroot-wasm32-wasi-clang-21)"
+            echo "windows crate: 0.62.2"
+            echo "mach bootstrap ok: ${BOOTSTRAP_OK:-unknown}"
+            sha256sum obj-tiefox-win64/dist/bin/dxcompiler.dll
+          } > obj-tiefox-win64/dist/TOOLCHAIN-PROVENANCE.txt
+          cat obj-tiefox-win64/dist/TOOLCHAIN-PROVENANCE.txt
           sccache --show-stats || true
       - name: Sign installer and write checksums
         shell: pwsh
@@ -217,4 +278,5 @@ jobs:
           path: |
             obj-tiefox-win64/dist/TieFox-*
             obj-tiefox-win64/dist/SHA256SUMS.txt
+            obj-tiefox-win64/dist/TOOLCHAIN-PROVENANCE.txt
           if-no-files-found: error
