@@ -607,6 +607,10 @@ class XPIState {
       signedState: this.signedState,
       builtIn: this.location.isBuiltin,
       temporarilyInstalled: this.location.isTemporary,
+      // TieFox special-frame identity binding (name/creator are not
+      // part of XPIState; version mismatch already fails closed).
+      id: this.id,
+      version: this.version,
     });
   }
 

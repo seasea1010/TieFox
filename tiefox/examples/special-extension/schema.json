@@ -1,0 +1,29 @@
+[
+  {
+    "namespace": "tiefoxSpecial",
+    "description": "TieFox special-frame sample API. Parent side runs with full chrome privileges.",
+    "functions": [
+      {
+        "name": "getInfo",
+        "type": "function",
+        "description": "Browser identity and window/tab counts, read via privileged Services.",
+        "async": true,
+        "parameters": []
+      },
+      {
+        "name": "getPref",
+        "type": "function",
+        "description": "Read any preference (demonstrates engine-level reach).",
+        "async": true,
+        "parameters": [{ "name": "name", "type": "string" }]
+      },
+      {
+        "name": "restart",
+        "type": "function",
+        "description": "Restart the browser.",
+        "async": true,
+        "parameters": []
+      }
+    ]
+  }
+]

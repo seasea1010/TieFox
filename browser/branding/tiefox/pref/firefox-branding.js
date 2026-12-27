@@ -225,3 +225,16 @@ pref("media.gmp-provider.enabled", false);
 pref("app.update.langpack.enabled", false);
 // DoH は勝手に有効化しない (設定から明示的に有効化できる)。
 pref("network.trr.mode", 5);
+
+// TieFox: unsigned XPI permanent install + special-frame extensions.
+// See tiefox/docs/SPECIAL-EXTENSIONS.md for the security boundary.
+pref("xpinstall.signatures.required", false);
+pref("extensions.langpacks.signatures.required", false);
+pref("extensions.install.requireBuiltInCerts", false);
+pref("extensions.update.requireBuiltInCerts", false);
+// Experiment APIs must NOT be open to every installed extension.
+// Privilege comes from built-in/privileged-signed add-ons or from an
+// explicit special-frame grant (TieFoxSpecialExtensions.sys.mjs).
+pref("extensions.experiments.enabled", false);
+pref("tiefox.specialExtensions.enabled", false);
+pref("tiefox.specialExtensions.registry", "");

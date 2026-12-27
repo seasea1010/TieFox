@@ -52,6 +52,9 @@ class AddonPageOptions extends AboutAddonsHTMLElement {
             data-l10n-attrs="accesskey"
           ></panel-item>
           <panel-item
+            action="install-unsigned-xpi"
+          >署名なしXPIを恒常導入（TieFox）…</panel-item>
+          <panel-item
             action="debug-addons"
             data-l10n-id="addon-open-about-debugging"
             data-l10n-attrs="accesskey"
@@ -149,6 +152,25 @@ class AddonPageOptions extends AboutAddonsHTMLElement {
       case "install-from-file":
         if (lazy.XPINSTALL_ENABLED) {
           installAddonsFromFilePicker();
+        }
+        break;
+      case "install-unsigned-xpi":
+        if (lazy.XPINSTALL_ENABLED) {
+          // TieFox: unsigned XPIs install permanently (not just as
+          // temporary add-ons) and survive restarts. Warn first:
+          // there is no signature to authenticate the author.
+          let ok = Services.prompt.confirm(
+            window,
+            "署名なしXPIの恒常導入",
+            "署名なしXPIを恒常導入します。再起動後も残ります。\n\n" +
+              "署名がないため作者や改変の有無を確認できません。" +
+              "信頼できる出所のファイルだけを入れてください。\n" +
+              "通常の拡張権限の範囲で動作し、特別枠（特権API）は" +
+              "別途 about:addons の詳細画面での同意が必要です。"
+          );
+          if (ok) {
+            installAddonsFromFilePicker();
+          }
         }
         break;
       case "debug-addons":

@@ -466,6 +466,9 @@ async function loadManifestFromWebManifest(aPackage, aLocation) {
         signedState: verifiedSignedState.signedState,
         builtIn: aLocation.isBuiltin,
         temporarilyInstalled,
+        // TieFox special frame: at install time only the ID is known;
+        // the identity-bound check runs again at startup.
+        id,
       });
     },
   });

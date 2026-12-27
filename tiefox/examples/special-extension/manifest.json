@@ -1,0 +1,21 @@
+{
+  "manifest_version": 2,
+  "name": "TieFox Special Frame Sample",
+  "version": "1.0.0",
+  "description": "Sample special-frame extension: demonstrates experiment_apis privilege in TieFox.",
+  "browser_specific_settings": {
+    "gecko": { "id": "special-sample@tiefox.example" }
+  },
+  "permissions": ["experiments.tiefoxSpecial"],
+  "experiment_apis": {
+    "tiefoxSpecial": {
+      "schema": "schema.json",
+      "parent": {
+        "scopes": ["addon_parent"],
+        "paths": [["tiefoxSpecial"]],
+        "script": "api.js"
+      }
+    }
+  },
+  "background": { "scripts": ["background.js"] }
+}

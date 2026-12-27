@@ -35,6 +35,8 @@ const lazy = XPCOMUtils.declareLazy({
   AddonManager: "resource://gre/modules/AddonManager.sys.mjs",
   AddonManagerPrivate: "resource://gre/modules/AddonManager.sys.mjs",
   AddonSettings: "resource://gre/modules/addons/AddonSettings.sys.mjs",
+  TieFoxSpecialExtensions:
+    "resource://gre/modules/addons/TieFoxSpecialExtensions.sys.mjs",
   AsyncShutdown: "resource://gre/modules/AsyncShutdown.sys.mjs",
   E10SUtils: "resource://gre/modules/E10SUtils.sys.mjs",
   ExtensionDNR: "resource://gre/modules/ExtensionDNR.sys.mjs",
@@ -973,11 +975,26 @@ export class ExtensionData {
     return extension;
   }
 
-  static getIsPrivileged({ signedState, builtIn, temporarilyInstalled }) {
+  static getIsPrivileged({
+    signedState,
+    builtIn,
+    temporarilyInstalled,
+    id,
+    name,
+    creator,
+    version,
+  }) {
     return (
       signedState === lazy.AddonManager.SIGNEDSTATE_PRIVILEGED ||
       signedState === lazy.AddonManager.SIGNEDSTATE_SYSTEM ||
       builtIn ||
+      // TieFox special frame: explicit per-extension user consent,
+      // identity-bound. See TieFoxSpecialExtensions.sys.mjs.
+      lazy.TieFoxSpecialExtensions.isSpecialExtension(id, {
+        name,
+        creator,
+        version,
+      }) ||
       (lazy.AddonSettings.EXPERIMENTS_ENABLED && temporarilyInstalled)
     );
   }

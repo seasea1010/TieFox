@@ -70,6 +70,9 @@ const PREF_XPI_PERMISSIONS_BRANCH = "xpinstall.";
 const PREF_XPI_SIGNATURES_DEV_ROOT = "xpinstall.signatures.dev-root";
 
 const TOOLKIT_ID = "toolkit@mozilla.org";
+// TieFox: Firefox application ID, accepted as a compatibility alias
+// for TieFox's own application ID (see matchingTargetApplication).
+const FIREFOX_APP_ID = "{ec8030f7-c20a-464f-9b0e-13a3a9e97384}";
 
 const KEY_APP_SYSTEM_ADDONS = "app-system-addons";
 const KEY_APP_SYSTEM_BUILTINS = "app-builtin-addons";
@@ -489,6 +492,11 @@ export class AddonInternal {
       signedState: this.signedState,
       builtIn: this.location.isBuiltin,
       temporarilyInstalled: this.location.isTemporary,
+      // TieFox special-frame identity binding.
+      id: this.id,
+      name: this.defaultLocale?.name,
+      creator: this.defaultLocale?.creator,
+      version: this.version,
     });
   }
 
@@ -579,7 +587,10 @@ export class AddonInternal {
     }
 
     let version;
-    if (app.id == Services.appinfo.ID) {
+    if (app.id == Services.appinfo.ID || app.id == FIREFOX_APP_ID) {
+      // TieFox has its own application ID; add-ons declaring the
+      // Firefox application ID (e.g. migrated profiles, legacy
+      // targetApplications) are treated as targeting TieFox.
       version = aAppVersion;
     } else if (app.id == TOOLKIT_ID) {
       version = aPlatformVersion;
@@ -604,7 +615,10 @@ export class AddonInternal {
   get matchingTargetApplication() {
     let app = null;
     for (let targetApp of this.targetApplications) {
-      if (targetApp.id == Services.appinfo.ID) {
+      if (
+        targetApp.id == Services.appinfo.ID ||
+        targetApp.id == FIREFOX_APP_ID
+      ) {
         return targetApp;
       }
       if (targetApp.id == TOOLKIT_ID) {
@@ -2685,6 +2699,16 @@ export const XPIDatabase = {
    *        True if the add-on should not be appDisabled
    */
   isUsableAddon(aAddon) {
+    // TieFox: built-in and system add-ons ship inside the application
+    // package and are part of TieFox itself. They must stay usable
+    // under TieFox's own application ID regardless of Mozilla
+    // signing or target-application declarations, otherwise core UI
+    // provided by built-in extensions (New Tab, About Welcome, ...)
+    // silently disappears. A broken manifest still disables them.
+    if (aAddon.location.isSystem || aAddon.location.isBuiltin) {
+      return !aAddon.brokenManifest;
+    }
+
     if (this.mustSign(aAddon.type) && !aAddon.isCorrectlySigned) {
       logger.warn(`Add-on ${aAddon.id} is not correctly signed.`);
       if (Services.prefs.getBoolPref(PREF_XPI_SIGNATURES_DEV_ROOT, false)) {

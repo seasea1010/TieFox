@@ -8,6 +8,9 @@ import { MessageBarStackElement } from "./message-bar-stack.mjs";
 const { AddonManager, AMBrowserExtensionsImport } = ChromeUtils.importESModule(
   "resource://gre/modules/AddonManager.sys.mjs"
 );
+const { TieFoxSpecialExtensions } = ChromeUtils.importESModule(
+  "resource://gre/modules/addons/TieFoxSpecialExtensions.sys.mjs"
+);
 
 class GlobalWarnings extends MessageBarStackElement {
   constructor() {
@@ -42,6 +45,24 @@ class GlobalWarnings extends MessageBarStackElement {
       this.setWarning("check-compatibility", { action: true });
     } else if (AMBrowserExtensionsImport.canCompleteOrCancelInstalls) {
       this.setWarning("imported-addons", { action: true });
+    } else if (TieFoxSpecialExtensions.hasAnyGrant()) {
+      // TieFox: keep it visible that special-frame (privileged)
+      // extensions exist. Hardcoded Japanese for Phase 1.
+      this.removeWarning();
+      let bar = document.createElement("moz-message-bar");
+      bar.setAttribute("warning-type", "tiefox-special");
+      let names = TieFoxSpecialExtensions.listEntries()
+        .map(e => `${e.name || e.id} ${e.version || ""}`.trim())
+        .join("、");
+      bar.setAttribute(
+        "message",
+        `TieFox 特別枠の拡張が有効です（${names}）。` +
+          "これらはブラウザ本体と同等の特権で動作します。" +
+          "無効化は各拡張の詳細画面、または設定 " +
+          "tiefox.specialExtensions.enabled を false にしてください。"
+      );
+      this.globalWarning = bar;
+      this.appendChild(bar);
     } else {
       this.removeWarning();
     }

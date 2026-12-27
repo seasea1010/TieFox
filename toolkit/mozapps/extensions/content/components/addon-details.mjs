@@ -17,6 +17,9 @@ import { gViewController } from "../view-controller.mjs";
 const { AddonManager } = ChromeUtils.importESModule(
   "resource://gre/modules/AddonManager.sys.mjs"
 );
+const { TieFoxSpecialExtensions } = ChromeUtils.importESModule(
+  "resource://gre/modules/addons/TieFoxSpecialExtensions.sys.mjs"
+);
 
 const { XPCOMUtils } = ChromeUtils.importESModule(
   "resource://gre/modules/XPCOMUtils.sys.mjs"
@@ -244,6 +247,16 @@ export class AddonDetails extends AboutAddonsHTMLElement {
               <label data-l10n-id="addon-detail-homepage-label"></label>
               <!-- URLs should always be displayed as LTR. -->
               <a target="_blank" dir="ltr"></a>
+            </div>
+            <div class="addon-detail-row addon-detail-row-tiefox-special" hidden>
+              <label>TieFox 特別枠</label>
+              <div class="addon-detail-actions">
+                <span class="tiefox-special-status"></span>
+                <button
+                  class="button-link tiefox-special-toggle"
+                  type="button"
+                ></button>
+              </div>
             </div>
             <div class="addon-detail-row addon-detail-row-rating">
               <label data-l10n-id="addon-detail-rating-label"></label>
@@ -593,7 +606,115 @@ export class AddonDetails extends AboutAddonsHTMLElement {
       ratingRow.hidden = true;
     }
 
+    this.renderTieFoxSpecial();
+
     this.update();
+  }
+
+  // TieFox: signature state display + special-frame (特別枠) consent.
+  // Strings are hardcoded Japanese for Phase 1; move to Fluent when
+  // the TieFox locale work covers about:addons.
+  renderTieFoxSpecial() {
+    let { addon } = this;
+    let row = this.querySelector(".addon-detail-row-tiefox-special");
+    if (
+      addon.type !== "extension" ||
+      addon.isBuiltin ||
+      addon.isSystem ||
+      !TieFoxSpecialExtensions.isGrantableId(addon.id)
+    ) {
+      row.hidden = true;
+      return;
+    }
+    row.hidden = false;
+
+    let signedLabel =
+      addon.signedState === AddonManager.SIGNEDSTATE_PRIVILEGED
+        ? "特権署名あり"
+        : addon.signedState === AddonManager.SIGNEDSTATE_SYSTEM
+          ? "システム署名あり"
+          : addon.signedState >= AddonManager.SIGNEDSTATE_SIGNED
+            ? "署名あり"
+            : "署名なし（TieFoxでは恒常導入できます）";
+
+    let entry = TieFoxSpecialExtensions.getEntry(addon.id);
+    let identity = {
+      name: addon.name,
+      creator: addon.creator?.name || "",
+      version: addon.version,
+    };
+    let active = TieFoxSpecialExtensions.isSpecialExtension(
+      addon.id,
+      identity
+    );
+
+    let status = row.querySelector(".tiefox-special-status");
+    if (active) {
+      status.textContent =
+        `${signedLabel} / 特別枠：有効（${entry.name} ${entry.version}` +
+        `${entry.creator ? "、作者 " + entry.creator : ""}、` +
+        `${entry.grantedAt} に同意）。` +
+        "この拡張はブラウザ本体と同等の特権で動作します。";
+    } else if (entry) {
+      status.textContent =
+        `${signedLabel} / 特別枠：同意済みですが現在は無効です` +
+        "（マスタースイッチOFF、または名前・作者・バージョンが" +
+        "同意時と違うため再同意が必要です）。";
+    } else {
+      status.textContent = `${signedLabel} / 特別枠：無効`;
+    }
+
+    let button = row.querySelector(".tiefox-special-toggle");
+    button.textContent = entry ? "特別枠を取り消す" : "特別枠に入れる…";
+    button.onclick = () => {
+      if (entry) {
+        TieFoxSpecialExtensions.revoke(addon.id);
+        this.renderTieFoxSpecial();
+        this.offerTieFoxRestart(
+          "特別枠を取り消しました。特権を完全に外すには再起動が必要です。"
+        );
+        return;
+      }
+      let message =
+        "この拡張を TieFox の特別枠に入れますか？\n\n" +
+        `名前: ${identity.name}\n` +
+        `作者: ${identity.creator || "(不明)"}\n` +
+        `ID: ${addon.id}\n` +
+        `バージョン: ${identity.version}\n` +
+        `署名: ${signedLabel}\n\n` +
+        "特別枠の拡張は、ブラウザのUI・設定・ファイル・エンジン内部まで" +
+        "触れる特権API（experiment_apis）を使えます。これは任意の" +
+        "プログラムを実行させるのと同じ危険さで、サンドボックスは" +
+        "ありません。署名なし拡張は作者を認証できないため、同じID・" +
+        "名前・作者・バージョンを名乗る別物と区別できません。\n\n" +
+        "出所を信頼できる拡張だけに同意してください。";
+      if (!Services.prompt.confirm(window, "TieFox 特別枠の同意", message)) {
+        return;
+      }
+      TieFoxSpecialExtensions.grant({
+        id: addon.id,
+        ...identity,
+        signedState: addon.signedState ?? null,
+      });
+      this.renderTieFoxSpecial();
+      this.offerTieFoxRestart(
+        "特別枠に入れました。特権APIを有効にするには再起動が必要です。"
+      );
+    };
+  }
+
+  offerTieFoxRestart(message) {
+    if (
+      Services.prompt.confirm(
+        window,
+        "TieFox 特別枠",
+        message + "\n\n今すぐ再起動しますか？"
+      )
+    ) {
+      Services.startup.quit(
+        Ci.nsIAppStartup.eAttemptQuit | Ci.nsIAppStartup.eRestart
+      );
+    }
   }
 
   showPrefs() {

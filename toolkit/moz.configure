@@ -2034,7 +2034,12 @@ set_define("A11Y_LOG", True, when=a11y_log)
 # ==============================================================
 @depends(milestone)
 def require_signing(milestone):
-    return milestone.is_release_or_beta and not milestone.is_esr
+    # TieFox: unsigned XPIs are a supported, permanent install path
+    # (see tiefox/docs/SPECIAL-EXTENSIONS.md), so add-on signing is
+    # never enforced at build level, on any milestone. The
+    # xpinstall.signatures.required preference stays available as a
+    # user opt-in, defaulted off in TieFox branding prefs.
+    return False
 
 
 option(
