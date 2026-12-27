@@ -22,6 +22,26 @@ export const TieFoxInit = {
     }
     initialized = true;
     try {
+      // Widevine 同意ゲートの整合: tiefox.consent.widevine を正とし、
+      // EME/GMP取得系 pref を起動時に寄せる (移行プロファイル等で
+      // media.eme.enabled だけ true でも同意なし取得は起きない)。
+      let widevineConsent = Services.prefs.getBoolPref(
+        "tiefox.consent.widevine",
+        false
+      );
+      Services.prefs.setBoolPref("media.eme.enabled", widevineConsent);
+      Services.prefs.setBoolPref(
+        "media.gmp-provider.enabled",
+        widevineConsent
+      );
+      Services.prefs.setBoolPref(
+        "media.gmp-manager.updateEnabled",
+        widevineConsent
+      );
+    } catch (e) {
+      console.error("TieFox Widevine consent sync failed", e);
+    }
+    try {
       TieFoxUserChrome.syncDefault();
     } catch {}
     try {

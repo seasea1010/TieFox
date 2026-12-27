@@ -147,6 +147,10 @@ async function refreshTor() {
     $("tor-bridge-lines").value = state.bridgeLines;
   }
   $("tor-onion-location").checked = state.onionLocation;
+  $("tor-search-engine").value = state.searchEngine;
+  $("tor-search-status").textContent = state.searchEngineChosen
+    ? ""
+    : "（初回にTorウィンドウを開いたときに選択を聞きます）";
   const binaryText =
     state.mode === "external"
       ? "外部Torモード"
@@ -312,6 +316,38 @@ $("tor-onion-location").addEventListener("change", () => {
     $("tor-onion-location").checked
   );
 });
+
+$("tor-search-engine").addEventListener("change", () => {
+  torBusy(
+    TieFoxTor.setSearchEngine($("tor-search-engine").value).then(result => {
+      $("tor-search-status").textContent = result.ok
+        ? "保存しました"
+        : `保存できませんでした (${result.reason})`;
+    })
+  );
+});
+
+// --- Widevine consent ---
+function refreshWidevine() {
+  const consent = Services.prefs.getBoolPref(
+    "tiefox.consent.widevine",
+    false
+  );
+  $("widevine-consent").checked = consent;
+  $("widevine-status").textContent = consent
+    ? "同意オン：必要なときにメディア部品を取得します"
+    : "同意オフ：メディア部品は取得しません（保護コンテンツは再生できません）";
+}
+$("widevine-consent").addEventListener("change", () => {
+  const consent = $("widevine-consent").checked;
+  Services.prefs.setBoolPref("tiefox.consent.widevine", consent);
+  Services.prefs.setBoolPref("media.gmp-provider.enabled", consent);
+  Services.prefs.setBoolPref("media.gmp-manager.updateEnabled", consent);
+  // media.eme.enabled の切り替えで GMPProvider が取得開始/削除を行う。
+  Services.prefs.setBoolPref("media.eme.enabled", consent);
+  refreshWidevine();
+});
+refreshWidevine();
 
 refreshTor();
 if (location.hash === "#tor") {

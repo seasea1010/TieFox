@@ -59,6 +59,7 @@ pref("tiefox.consent.version", 0);
 pref("tiefox.consent.securityLists", false);
 pref("tiefox.consent.updates", false);
 pref("tiefox.consent.searchSuggest", false);
+pref("tiefox.consent.widevine", false);
 pref("tiefox.consent.crashReports", false);
 // 更新案内先は TieFox 公式サイトへ (Mozilla の nightly ページではない)。
 pref("app.update.url.manual", "https://tiefox.pages.dev/wiki/install.html");
@@ -228,8 +229,14 @@ pref("identity.fxaccounts.enabled", true);
 // --- 追加の初回通信止め (同意ゲートで有効化するものを含む) ---
 pref("toolkit.telemetry.dap_enabled", false);
 pref("browser.messaging-system.whatsNewPanel.enabled", false);
-// メディア部品 (Widevine / OpenH264) の取得は更新同意の対象にする。
+// メディア部品 (Widevine / OpenH264) の取得は専用の同意制
+// (tiefox.consent.widevine)。同意するまで GMP の取得経路を全部止める:
+// provider 無効だけでは EMEVideo:CDMMissing 経由の取得を止められない
+// ため、GMPInstallManager でも同意を必須にし、EME 自体も既定オフにする
+// (同意オンで media.eme.enabled=true、オフで CDM 削除)。
 pref("media.gmp-provider.enabled", false);
+pref("media.gmp-manager.updateEnabled", false);
+pref("media.eme.enabled", false);
 pref("app.update.langpack.enabled", false);
 // DoH は勝手に有効化しない (設定から明示的に有効化できる)。
 pref("network.trr.mode", 5);
@@ -253,6 +260,16 @@ pref("tiefox.tor.consent", false);
 pref("tiefox.tor.socksHost", "127.0.0.1");
 pref("tiefox.tor.socksPort", 9050);
 pref("tiefox.tor.containerId", 0);
+// Torウィンドウの検索エンジン: 初回起動時に選択を聞き (初回のみ)、
+// 後から about:tiefox-settings#tor で変更できる。適用はプライベート
+// 既定エンジンの保存・差し替え・復元で行うため、プライベート既定の
+// UI/機構を有効にしておく (setDefaultPrivate が通常既定を書き換えない
+// ようにするため必須)。
+pref("tiefox.tor.searchEngine", "duckduckgo");
+pref("tiefox.tor.searchEngineChosen", false);
+pref("tiefox.tor.savedPrivateSearchEngine", "");
+pref("browser.search.separatePrivateDefault", true);
+pref("browser.search.separatePrivateDefault.ui.enabled", true);
 
 // TieFox Phase 1-A: update/support URLs, UA compat, password/userChrome defaults
 pref("browser.startup.homepage", "about:home");

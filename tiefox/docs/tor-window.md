@@ -217,3 +217,15 @@ tor起動、bootstrap、通常サイト表示、.onion表示、通常ウィン�
 .onionがブロックされること、DNS/WebRTC漏れ、Ctrl+T等のタブ強制、
 バッジ・メニュー・Alt+Shift+N、ブリッジ接続、回路表示・新規回路、
 ウィンドウを閉じたときのTor停止とpref復元、Macでの実行権限・起動。
+
+## 9. Tor内の検索エンジン（2026-12-27、担当R）
+
+- 初回起動時に1回だけ選択を聞く（DuckDuckGo / Ahmia / Torch /
+  Haystak / Onion Search Engine、どれも .onion 経由）。キャンセル
+  したら開かず次回また聞く。後から設定（`about:tiefox-settings#tor`）
+  で変更でき、Torウィンドウ開放中なら即時反映する。
+- 適用はプライベート既定エンジンの保存・差し替え・復元
+  （`tiefox.tor.savedPrivateSearchEngine`、クラッシュ時は次回起動で復元）。
+  制限: Torウィンドウ開放中の通常プライベートウィンドウの検索も
+  同じエンジンになる。Haystak の検索 URL 形式は実機未確認。
+- 詳細は `tiefox/docs/search-and-widevine.md`。

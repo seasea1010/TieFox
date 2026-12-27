@@ -123,6 +123,26 @@
           <button id="tor-bridge-save">ブリッジを保存</button>
           <span class="status" id="tor-bridge-status"></span>
         </div>
+        <h3>Tor内の検索エンジン</h3>
+        <p>
+          Torウィンドウのアドレスバー検索で使うエンジンです。初回にTorウィンドウを
+          開いたときに1回だけ選択を聞き、ここでいつでも変更できます。どれも
+          .onion経由で検索するため、検索語はTorの外へ出ません。
+          Torウィンドウを開いている間はプライベートウィンドウ共通の検索エンジンが
+          これに切り替わり、閉じると元に戻ります。
+        </p>
+        <div class="row">
+          <label>Tor内の検索エンジン
+            <select id="tor-search-engine">
+              <option value="duckduckgo">DuckDuckGo（通常WebをTor内で検索）</option>
+              <option value="ahmia">Ahmia（.onion検索・違法コンテンツを除外）</option>
+              <option value="torch">Torch（.onion検索・除外なし）</option>
+              <option value="haystak">Haystak（.onion検索・大きなインデックス）</option>
+              <option value="onionsearchengine">Onion Search Engine（.onion検索）</option>
+            </select>
+          </label>
+          <span class="status" id="tor-search-status"></span>
+        </div>
         <label class="check">
           <input type="checkbox" id="tor-onion-location" />
           Onion-Locationがあるサイトで、Torウィンドウ内だけOnion版を開くか確認する
@@ -131,6 +151,27 @@
           .onionアドレスはTorウィンドウの中でのみ開けます。通常ウィンドウでは
           DNS漏れ防止のためブロックされたままです。Torウィンドウを開いている間は、
           WebRTCと位置情報、DNS・リンクの先読みが全体で無効になります（閉じると戻ります）。
+        </p>
+      </section>
+
+      <section class="card" id="section-widevine" data-search="widevine drm 動画 netflix spotify 保護コンテンツ eme gmp">
+        <h2>動画再生用メディア部品（Widevine等）</h2>
+        <p>
+          NetflixやSpotifyなどの保護された動画・音楽の再生には、Googleの
+          Widevine CDMなどのメディア部品（GMP）のダウンロードが必要です。
+          TieFoxでは同意制で、オンにするまで取得も更新確認も行いません。
+          オフにすると取得済みの部品は削除され、保護コンテンツは再生できなくなります。
+        </p>
+        <label class="check">
+          <input type="checkbox" id="widevine-consent" />
+          Widevine等のメディア部品のダウンロードに同意する
+        </label>
+        <p class="status" id="widevine-status"></p>
+        <p class="small">
+          検索エンジンの候補はGoogle / DuckDuckGo / Brave Search /
+          Onion Search Engine / Mojeek（おすすめ：自前インデックスの独立系で追跡なし）です。
+          YahooとBingは既定のエンジン一覧に入れていません。
+          通常の検索エンジンは設定の「検索」から変更できます。
         </p>
       </section>
 

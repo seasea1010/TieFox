@@ -513,6 +513,25 @@ GMPWrapper.prototype = {
   },
 
   onPrefEMEGlobalEnabledChanged() {
+    // TieFox: DRM (media.eme.enabled) の明示的なオン/オフを
+    // Widevine 取得の同意/撤回として記録し、同意ゲートと整合させる。
+    // ウェルカム/設定の同意トグルもこの pref を切り替えるため、
+    // どの入口からでも状態が一致する。オフでは下の appDisabled
+    // 経路で取得済み CDM が削除される。
+    try {
+      let emeEnabled = GMPPrefs.getBool(GMPPrefs.KEY_EME_ENABLED, true);
+      Services.prefs.setBoolPref("tiefox.consent.widevine", emeEnabled);
+      Services.prefs.setBoolPref(
+        GMPPrefs.KEY_PROVIDER_ENABLED,
+        emeEnabled
+      );
+      Services.prefs.setBoolPref(
+        GMPPrefs.KEY_UPDATE_ENABLED,
+        emeEnabled
+      );
+    } catch (e) {
+      this._log.error("TieFox Widevine consent sync failed", e);
+    }
     this._log.info(
       "onPrefEMEGlobalEnabledChanged() id=" +
         this._plugin.id +

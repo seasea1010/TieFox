@@ -156,16 +156,38 @@ async function waitForNimbusForAboutWelcome() {
 // the user turns them on in the consent step.
 // ---------------------------------------------------------------------------
 
+// 決定 (2026-12-27): ウェルカムの候補は Google / DuckDuckGo /
+// Brave Search / Onion Search Engine + おすすめの Mojeek。
+// Yahoo / Bing は候補にも既定のエンジン一覧にも入れない
+// (SearchEngineSelector 側でも除外する)。Brave / Mojeek /
+// Onion Search Engine は SearchEngineSelector が既定一覧へ注入する
+// が、注入が効かない場合の保険としてここでも追加できるようにする。
+// おすすめに Mojeek を選んだ理由: Google/Bing の結果を借りない
+// 自前インデックスの独立系で追跡なし。Ecosia (Bing系依存) と
+// Startpage (Google結果の代理) は独立性で劣るため外した。
+const TIEFOX_WELCOME_ENGINES = new Set([
+  "Google",
+  "DuckDuckGo",
+  "Brave Search",
+  "Onion Search Engine",
+  "Mojeek",
+]);
+
 const TIEFOX_CUSTOM_ENGINES = {
   "Brave Search": {
     name: "Brave Search",
     url: "https://search.brave.com/search?q={searchTerms}",
     alias: "@brave",
   },
-  Ecosia: {
-    name: "Ecosia",
-    url: "https://www.ecosia.org/search?q={searchTerms}",
-    alias: "@ecosia",
+  "Onion Search Engine": {
+    name: "Onion Search Engine",
+    url: "https://onionsearchengine.com/search.php?search={searchTerms}",
+    alias: "@onion",
+  },
+  Mojeek: {
+    name: "Mojeek",
+    url: "https://www.mojeek.com/search?q={searchTerms}",
+    alias: "@mojeek",
   },
 };
 
@@ -205,6 +227,10 @@ async function handleTieFoxAction(data, browser) {
               "tiefox.consent.searchSuggest",
               false
             ),
+            widevine: Services.prefs.getBoolPref(
+              "tiefox.consent.widevine",
+              false
+            ),
             crashReports: Services.prefs.getBoolPref(
               "tiefox.consent.crashReports",
               false
@@ -217,6 +243,7 @@ async function handleTieFoxAction(data, browser) {
         const securityLists = !!data.securityLists;
         const updates = !!data.updates;
         const searchSuggest = !!data.searchSuggest;
+        const widevine = !!data.widevine;
         // Crash reporting has no endpoint (crashreporter is disabled
         // at build time and breakpad.reportURL is empty), so consent
         // cannot enable it. Record false instead of promising a
@@ -226,6 +253,7 @@ async function handleTieFoxAction(data, browser) {
         tiefoxSetBool("tiefox.consent.securityLists", securityLists);
         tiefoxSetBool("tiefox.consent.updates", updates);
         tiefoxSetBool("tiefox.consent.searchSuggest", searchSuggest);
+        tiefoxSetBool("tiefox.consent.widevine", widevine);
         tiefoxSetBool("tiefox.consent.crashReports", crashReports);
         // Telemetry stays off no matter what was chosen.
         tiefoxSetBool("toolkit.telemetry.unified", false);
@@ -263,7 +291,14 @@ async function handleTieFoxAction(data, browser) {
         tiefoxSetBool("extensions.update.enabled", updates);
         tiefoxSetBool("extensions.systemAddon.update.enabled", updates);
         tiefoxSetBool("extensions.getAddons.cache.enabled", updates);
-        tiefoxSetBool("media.gmp-provider.enabled", updates);
+        // Widevine / OpenH264 (GMP) は拡張機能更新とは別の同意。
+        // 同意なしでは GMPInstallManager 側でも取得を止める
+        // (media.gmp-provider.enabled だけでは CDMMissing 経由の
+        // 取得を止められないため)。同意オフで media.eme.enabled を
+        // 切ると、取得済み CDM は GMPProvider が削除する。
+        tiefoxSetBool("media.gmp-provider.enabled", widevine);
+        tiefoxSetBool("media.gmp-manager.updateEnabled", widevine);
+        tiefoxSetBool("media.eme.enabled", widevine);
         tiefoxSetBool("app.update.langpack.enabled", updates);
         // Search suggestions send typed text to the search engine.
         tiefoxSetBool("browser.search.suggest.enabled", searchSuggest);
@@ -285,6 +320,9 @@ async function handleTieFoxAction(data, browser) {
       }
       case "search": {
         const name = String(data.engine || "");
+        if (!TIEFOX_WELCOME_ENGINES.has(name)) {
+          return { ok: false, error: "unknown-engine" };
+        }
         await lazy.SearchService.init();
         let engine = lazy.SearchService.getEngineByName(name);
         if (!engine && TIEFOX_CUSTOM_ENGINES[name]) {

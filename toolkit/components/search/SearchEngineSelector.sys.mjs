@@ -31,6 +31,140 @@ const lazy = XPCOMUtils.declareLazy({
     }),
 });
 
+// ---------------------------------------------------------------------------
+// TieFox: 既定検索エンジン一覧の調整 (2026-12-27 決定)
+//
+// - Yahoo / Bing は既定一覧に入れない。Remote Settings の検索設定が
+//   更新されても戻らないよう、設定を受け取るたびにここで除外する
+//   (同梱 dump だけ直しても、同意後に Remote Settings から再取得
+//   されれば Bing / Yahoo! JAPAN が復活してしまうため)。
+//   ユーザーが自分で追加したエンジン (OpenSearch 等) は対象外。
+// - Brave Search / Mojeek (おすすめ) / Onion Search Engine を
+//   全ロケール向けに注入する。Mojeek をおすすめにした理由は
+//   Google/Bing の結果を借りない自前インデックスの独立系で
+//   追跡なしのため (Ecosia は Bing 系依存、Startpage は Google
+//   結果の代理)。アイコンは Remote Settings のアイコン一覧に無い
+//   ため既定アイコン表示になる。
+// ---------------------------------------------------------------------------
+
+function tiefoxIsExcludedEngineId(identifier) {
+  return (
+    identifier === "bing" ||
+    identifier?.startsWith("bing-") ||
+    identifier === "yahoo" ||
+    identifier?.startsWith("yahoo-")
+  );
+}
+
+const TIEFOX_INJECTED_ENGINES = [
+  {
+    id: "80d5ff33-edc4-5da2-b351-d986233564f1",
+    identifier: "brave-search",
+    recordType: "engine",
+    schema: 1702901837584,
+    last_modified: 1702906502241,
+    base: {
+      name: "Brave Search",
+      aliases: ["brave"],
+      classification: "general",
+      urls: {
+        search: {
+          base: "https://search.brave.com/search",
+          searchTermParamName: "q",
+        },
+      },
+    },
+    variants: [{ environment: { allRegionsAndLocales: true } }],
+  },
+  {
+    id: "4221211f-e154-5fd1-a6b0-0314d416719e",
+    identifier: "mojeek",
+    recordType: "engine",
+    schema: 1702901837584,
+    last_modified: 1702906502241,
+    base: {
+      name: "Mojeek",
+      aliases: ["mojeek"],
+      classification: "general",
+      urls: {
+        search: {
+          base: "https://www.mojeek.com/search",
+          searchTermParamName: "q",
+        },
+      },
+    },
+    variants: [{ environment: { allRegionsAndLocales: true } }],
+  },
+  {
+    id: "e6dd2687-0a6a-5678-b3e5-1dd7f7ddd0bb",
+    identifier: "onion-search-engine",
+    recordType: "engine",
+    schema: 1702901837584,
+    last_modified: 1702906502241,
+    base: {
+      name: "Onion Search Engine",
+      aliases: ["onion"],
+      classification: "general",
+      urls: {
+        search: {
+          base: "https://onionsearchengine.com/search.php",
+          searchTermParamName: "search",
+        },
+      },
+    },
+    variants: [{ environment: { allRegionsAndLocales: true } }],
+  },
+];
+
+function tiefoxAdjustSearchConfiguration(configuration) {
+  if (!Array.isArray(configuration)) {
+    return configuration;
+  }
+  let adjusted = [];
+  for (let record of configuration) {
+    if (
+      record.recordType === "engine" &&
+      tiefoxIsExcludedEngineId(record.identifier)
+    ) {
+      continue;
+    }
+    if (record.recordType === "defaultEngines") {
+      record = structuredClone(record);
+      if (tiefoxIsExcludedEngineId(record.globalDefault)) {
+        record.globalDefault = "google";
+      }
+      if (Array.isArray(record.specificDefaults)) {
+        record.specificDefaults = record.specificDefaults.filter(
+          entry => !tiefoxIsExcludedEngineId(entry.default)
+        );
+      }
+    }
+    if (record.recordType === "engineOrders" && Array.isArray(record.orders)) {
+      record = structuredClone(record);
+      for (let entry of record.orders) {
+        if (Array.isArray(entry.order)) {
+          entry.order = entry.order.filter(
+            id => !tiefoxIsExcludedEngineId(id.replace(/\*$/, ""))
+          );
+        }
+      }
+    }
+    adjusted.push(record);
+  }
+  for (let injected of TIEFOX_INJECTED_ENGINES) {
+    if (
+      !adjusted.some(
+        record =>
+          record.recordType === "engine" &&
+          record.identifier === injected.identifier
+      )
+    ) {
+      adjusted.push(structuredClone(injected));
+    }
+  }
+  return adjusted;
+}
+
 /**
  * SearchEngineSelector parses the JSON configuration for
  * search engines and returns the applicable engines depending
@@ -96,7 +230,9 @@ export class SearchEngineSelector {
       this.#getConfigurationOverrides(),
     ]);
     let remoteSettingsData = await this.#getConfigurationPromise;
-    this.#configuration = remoteSettingsData[0];
+    this.#configuration = tiefoxAdjustSearchConfiguration(
+      remoteSettingsData[0]
+    );
     this.#getConfigurationPromise = null;
 
     if (!this.#configuration?.length) {
@@ -230,7 +366,7 @@ export class SearchEngineSelector {
     );
 
     refinedSearchConfig.engines = refinedSearchConfig.engines.filter(
-      e => !e.optional
+      e => !e.optional && !tiefoxIsExcludedEngineId(e.identifier)
     );
 
     if (
@@ -366,7 +502,7 @@ export class SearchEngineSelector {
    *   The new configuration object
    */
   _onConfigurationUpdated({ data: { current } }) {
-    this.#configuration = current;
+    this.#configuration = tiefoxAdjustSearchConfiguration(current);
 
     this.#selector.setSearchConfig(
       JSON.stringify({ data: this.#configuration })

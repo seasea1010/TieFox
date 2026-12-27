@@ -292,6 +292,18 @@ GMPInstallManager.prototype = {
       return { usedFallback: true, addons: [] };
     }
 
+    // TieFox: Widevine / OpenH264 の取得は専用の同意制
+    // (tiefox.consent.widevine)。media.gmp-provider.enabled=false
+    // だけでは EMEVideo:CDMMissing -> checkForUpdates 経由の取得を
+    // 止められないため、取得経路の入口であるここで同意を必須にする。
+    // 同意なしでは更新確認の通信自体も行わない。
+    if (
+      !Services.prefs.getBoolPref("tiefox.consent.widevine", false)
+    ) {
+      log.info("GMP download blocked: no TieFox Widevine consent");
+      return { usedFallback: true, addons: [] };
+    }
+
     this._deferred = Promise.withResolvers();
     let deferredPromise = this._deferred.promise;
 

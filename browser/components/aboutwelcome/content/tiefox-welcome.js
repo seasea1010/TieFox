@@ -11,12 +11,26 @@
 
 "use strict";
 
+// 決定 (2026-12-27): 候補は Google / DuckDuckGo / Brave Search /
+// Onion Search Engine + おすすめ1件。Yahoo と Bing は入れない。
+// おすすめは Mojeek: Google/Bing の結果を借りず自前のクローラーと
+// インデックスで検索する数少ない独立系で、追跡しない方針を掲げる
+// ため TieFox の方針に合う。Ecosia は Bing 系インデックス依存、
+// Startpage は Google 結果の代理で、どちらも独立性で劣るため
+// おすすめにはしなかった。Mojeek は日本語の網羅性では弱い場合が
+// あることも正直に書く。
 const ENGINES = [
   { name: "Google", note: "いちばん定番の検索エンジン" },
   { name: "DuckDuckGo", note: "追跡しないことを掲げる検索エンジン" },
   { name: "Brave Search", note: "Braveの独立インデックス検索" },
-  { name: "Bing", note: "Microsoftの検索エンジン" },
-  { name: "Ecosia", note: "収益で植林する検索エンジン" },
+  {
+    name: "Onion Search Engine",
+    note: ".onionサイトを探すための検索（通常のWeb検索とは別物）",
+  },
+  {
+    name: "Mojeek",
+    note: "おすすめ：自前インデックスの独立系で追跡なし（日本語は弱めな場合あり）",
+  },
 ];
 
 const STEP_LABELS = [
@@ -142,6 +156,7 @@ function consentChoices() {
     securityLists: el("consentSecurity").checked,
     updates: el("consentUpdates").checked,
     searchSuggest: el("consentSuggest").checked,
+    widevine: el("consentWidevine").checked,
     crashReports: el("consentCrash").checked,
   };
 }
@@ -152,6 +167,8 @@ function renderSummary() {
     "安全系リストの更新：" + (consent.securityLists ? "オン" : "オフ"),
     "拡張機能の更新確認：" + (consent.updates ? "オン" : "オフ"),
     "検索サジェスト：" + (consent.searchSuggest ? "オン" : "オフ"),
+    "動画再生用部品（Widevine等）の取得：" +
+      (consent.widevine ? "オン" : "オフ"),
     "検索エンジン：" + state.engine,
     "同期：" + (state.sync === "firefox" ? "Firefox Sync" : "使わない"),
     "インポート：" + (state.imported ? "画面を開きました" : "しない"),
@@ -200,6 +217,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         el("consentSecurity").checked = !!result.consent.securityLists;
         el("consentUpdates").checked = !!result.consent.updates;
         el("consentSuggest").checked = !!result.consent.searchSuggest;
+        el("consentWidevine").checked = !!result.consent.widevine;
         el("consentCrash").checked = !!result.consent.crashReports;
       }
       if (result.defaultEngine) {
@@ -263,6 +281,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       securityLists: false,
       updates: false,
       searchSuggest: false,
+      widevine: false,
       crashReports: false,
     });
     await finish();

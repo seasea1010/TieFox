@@ -59,6 +59,9 @@ const PREF_BRIDGE_LINES = "tiefox.tor.bridge.lines";
 const PREF_ONION_LOCATION = "tiefox.tor.onionLocation";
 const PREF_INSTALLED_VERSION = "tiefox.tor.installedVersion";
 const PREF_SAVED_RESTRICTIONS = "tiefox.tor.savedRestrictions";
+const PREF_SEARCH_ENGINE = "tiefox.tor.searchEngine";
+const PREF_SEARCH_ENGINE_CHOSEN = "tiefox.tor.searchEngineChosen";
+const PREF_SAVED_PRIVATE_SEARCH = "tiefox.tor.savedPrivateSearchEngine";
 
 const CONTAINER_NAME = "TieFox Tor";
 const STATE_TOPIC = "tiefox-tor-state";
@@ -315,6 +318,148 @@ function restoreRestrictions() {
     } catch {}
   }
   restrictionsApplied = false;
+}
+
+// ---------------------------------------------------------------------
+// Torウィンドウの検索エンジン (2026-12-27 決定)
+//
+// 初回起動時に1回だけ選択を聞き、後から設定で変更できる。候補は
+// DuckDuckGo / Ahmia / Torch / Haystak / Onion Search Engine で、
+// どれも .onion 経由で検索する (検索語が Tor の外へ出ない)。
+// .onion アドレスは各運営者の公開情報で確認したもの。Haystak の
+// 検索URL形式 (/?q=) は実機未確認。
+//
+// 適用方法: Torウィンドウはプライベートウィンドウなので、開いている
+// 間だけプライベート既定エンジンを選択エンジンへ差し替え、最後の
+// Torウィンドウが閉じたら元のプライベート既定へ戻す (保存値は
+// クラッシュ復旧用に pref へ残す)。制限事項: Torウィンドウ開放中に
+// 開いた通常のプライベートウィンドウの検索も同じエンジンになる。
+// 追加したエンジン (例: "Ahmia (Tor)") は通常のエンジン一覧にも
+// 残るが、通常ウィンドウでは .onion がブロックされるため使えない
+// (fail-closed)。
+// ---------------------------------------------------------------------
+
+const TOR_SEARCH_ENGINES = {
+  duckduckgo: {
+    name: "DuckDuckGo (Tor)",
+    label: "DuckDuckGo（通常WebをTor内で検索）",
+    url: "https://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion/?q={searchTerms}",
+    alias: "@tor-ddg",
+  },
+  ahmia: {
+    name: "Ahmia (Tor)",
+    label: "Ahmia（.onion検索・違法コンテンツを除外）",
+    url: "http://juhanurmihxlp77nkq76byazcldy2hlmovfu2epvl5ankdibsot4csyd.onion/search/?q={searchTerms}",
+    alias: "@tor-ahmia",
+  },
+  torch: {
+    name: "Torch (Tor)",
+    label: "Torch（.onion検索・除外なし）",
+    url: "http://torchdeedp3i2jigzjdmfpn5ttjhthh5wbmda2rr3jvqjg5p77c54dqd.onion/search?query={searchTerms}",
+    alias: "@tor-torch",
+  },
+  haystak: {
+    name: "Haystak (Tor)",
+    label: "Haystak（.onion検索・大きなインデックス）",
+    url: "http://haystak5njsmn2hqkewecpaxetahtwhsbsa64jom2k22z5afxhnpxfid.onion/?q={searchTerms}",
+    alias: "@tor-haystak",
+  },
+  onionsearchengine: {
+    name: "Onion Search Engine (Tor)",
+    label: "Onion Search Engine（.onion検索）",
+    url: "http://37djtvjcpiprohcrlyvlhfil45kdlfizsyvilqskgvdrafn5mocz4cid.onion/search.php?search={searchTerms}",
+    alias: "@tor-onion",
+  },
+};
+
+function torSearchEngineId() {
+  const id = getStringPref(PREF_SEARCH_ENGINE, "duckduckgo");
+  return TOR_SEARCH_ENGINES[id] ? id : "duckduckgo";
+}
+
+function loadSearchService() {
+  const mod = ChromeUtils.importESModule(
+    "moz-src:///toolkit/components/search/SearchService.sys.mjs"
+  );
+  return mod.SearchService;
+}
+
+let torSearchApplied = false;
+
+async function applyTorSearchEngine() {
+  const definition = TOR_SEARCH_ENGINES[torSearchEngineId()];
+  const searchService = loadSearchService();
+  await searchService.init();
+  let engine = searchService.getEngineByName(definition.name);
+  if (!engine) {
+    engine = await searchService.addUserEngine({
+      name: definition.name,
+      url: definition.url,
+      alias: definition.alias,
+    });
+  }
+  if (!getStringPref(PREF_SAVED_PRIVATE_SEARCH, "")) {
+    const current = await searchService.getDefaultPrivate();
+    Services.prefs.setStringPref(
+      PREF_SAVED_PRIVATE_SEARCH,
+      current && current.name !== definition.name
+        ? current.name
+        : "__tiefox_none__"
+    );
+  }
+  // setDefaultPrivate はこの2つが有効でないと通常既定を書き換える
+  // ため、適用前に必ず有効化する (branding 既定でも有効)。
+  Services.prefs.setBoolPref("browser.search.separatePrivateDefault", true);
+  Services.prefs.setBoolPref(
+    "browser.search.separatePrivateDefault.ui.enabled",
+    true
+  );
+  await searchService.setDefaultPrivate(
+    engine,
+    searchService.CHANGE_REASON.USER
+  );
+  torSearchApplied = true;
+  return engine;
+}
+
+async function restoreTorSearchEngine() {
+  const saved = getStringPref(PREF_SAVED_PRIVATE_SEARCH, "");
+  torSearchApplied = false;
+  if (!saved) {
+    return;
+  }
+  try {
+    Services.prefs.clearUserPref(PREF_SAVED_PRIVATE_SEARCH);
+  } catch {}
+  if (saved === "__tiefox_none__") {
+    return;
+  }
+  const searchService = loadSearchService();
+  await searchService.init();
+  const engine = searchService.getEngineByName(saved);
+  if (engine) {
+    await searchService.setDefaultPrivate(
+      engine,
+      searchService.CHANGE_REASON.USER
+    );
+  }
+}
+
+// 初回のみの選択。キャンセルしたら Torウィンドウを開かず、
+// 次回また聞く (選ばずに検索が通常エンジンへ行く形にしない)。
+function promptTorSearchEngine(win) {
+  const ids = Object.keys(TOR_SEARCH_ENGINES);
+  const labels = ids.map(id => TOR_SEARCH_ENGINES[id].label);
+  const selected = { value: Math.max(0, ids.indexOf(torSearchEngineId())) };
+  const ok = Services.prompt.select(
+    win,
+    "Torウィンドウの検索エンジン",
+    "Torウィンドウのアドレスバー検索で使うエンジンを選んでください。" +
+      "初回だけ聞きます。後から設定（Torウィンドウ）の「Tor内の検索エンジン」で変更できます。",
+    labels,
+    selected
+  );
+  return ok ? ids[selected.value] : null;
 }
 
 // ---------------------------------------------------------------------
@@ -1538,6 +1683,13 @@ export const TieFoxTor = {
     if (getStringPref(PREF_SAVED_RESTRICTIONS, "")) {
       restoreRestrictions();
     }
+    if (getStringPref(PREF_SAVED_PRIVATE_SEARCH, "")) {
+      // Crash while a Tor window was open: put the private default
+      // search engine back.
+      restoreTorSearchEngine().catch(e =>
+        console.error("TieFox Tor: search engine restore failed", e)
+      );
+    }
     Services.obs.addObserver(
       {
         QueryInterface: ChromeUtils.generateQI(["nsIObserver"]),
@@ -1593,6 +1745,8 @@ export const TieFoxTor = {
       bridgeEnabled: getBoolPref(PREF_BRIDGE_ENABLED, false),
       bridgeLines: getStringPref(PREF_BRIDGE_LINES, ""),
       onionLocation: getBoolPref(PREF_ONION_LOCATION, false),
+      searchEngine: torSearchEngineId(),
+      searchEngineChosen: getBoolPref(PREF_SEARCH_ENGINE_CHOSEN, false),
       installedVersion: getStringPref(PREF_INSTALLED_VERSION, ""),
       pinnedVersion: PINNED_TOR.version,
       platform: platformKey(),
@@ -1690,6 +1844,22 @@ export const TieFoxTor = {
     return { ok: true, count: valid.length };
   },
 
+  // Change the Tor-window search engine (settings UI). Marks the
+  // first-run choice as made; applies immediately if a Tor window
+  // is open.
+  async setSearchEngine(id) {
+    if (!TOR_SEARCH_ENGINES[id]) {
+      return { ok: false, reason: "unknown-engine" };
+    }
+    Services.prefs.setStringPref(PREF_SEARCH_ENGINE, id);
+    Services.prefs.setBoolPref(PREF_SEARCH_ENGINE_CHOSEN, true);
+    if (torWindows().length) {
+      await applyTorSearchEngine();
+    }
+    notifyState();
+    return { ok: true, searchEngine: id };
+  },
+
   // Open a Tor window. Never opens an unprotected window: without
   // consent it opens the settings section instead; if Tor cannot be
   // started, or the container/private attributes cannot be verified
@@ -1700,6 +1870,14 @@ export const TieFoxTor = {
         win.openTrustedLinkIn("about:tiefox-settings#tor", "tab");
       } catch {}
       return { ok: false, reason: "consent-required" };
+    }
+    if (!getBoolPref(PREF_SEARCH_ENGINE_CHOSEN, false)) {
+      const chosen = promptTorSearchEngine(win);
+      if (!chosen) {
+        return { ok: false, reason: "search-engine-not-chosen" };
+      }
+      Services.prefs.setStringPref(PREF_SEARCH_ENGINE, chosen);
+      Services.prefs.setBoolPref(PREF_SEARCH_ENGINE_CHOSEN, true);
     }
     const containerId = ensureContainer();
     if (!containerId) {
@@ -1764,14 +1942,37 @@ export const TieFoxTor = {
       );
       return { ok: false, reason: started.reason || "start-failed" };
     }
+    try {
+      await applyTorSearchEngine();
+    } catch (e) {
+      console.error("TieFox Tor: failed to apply search engine", e);
+      if (!torWindows().length) {
+        restoreRestrictions();
+        restoreTorSearchEngine().catch(() => {});
+      }
+      Services.prompt.alert(
+        win,
+        "Torウィンドウ",
+        "Tor内の検索エンジンを設定できなかったため、Torウィンドウを開きませんでした。"
+      );
+      return { ok: false, reason: "search-engine-unavailable" };
+    }
     let torWin;
     try {
       torWin = win.OpenBrowserWindow({ private: true });
     } catch (e) {
       console.error("TieFox Tor: failed to open window", e);
+      if (!torWindows().length) {
+        restoreRestrictions();
+        restoreTorSearchEngine().catch(() => {});
+      }
       return { ok: false, reason: "open-failed" };
     }
     if (!torWin) {
+      if (!torWindows().length) {
+        restoreRestrictions();
+        restoreTorSearchEngine().catch(() => {});
+      }
       return { ok: false, reason: "window-unavailable" };
     }
     torWin.__tiefoxTorWindow = true;
@@ -1781,6 +1982,7 @@ export const TieFoxTor = {
         const anyLeft = torWindows().some(w => w !== torWin);
         if (!anyLeft) {
           restoreRestrictions();
+          restoreTorSearchEngine().catch(() => {});
           // Brave stops its Tor client with the Tor window; do the same.
           stopTorInternal().catch(() => {});
         }
@@ -1849,6 +2051,7 @@ export const TieFoxTor = {
     }
     if (windows.length) {
       restoreRestrictions();
+      restoreTorSearchEngine().catch(() => {});
       stopTorInternal().catch(() => {});
     }
     return windows.length;
@@ -1857,6 +2060,7 @@ export const TieFoxTor = {
 
 // Pure helpers exposed for tests.
 export const TieFoxTorInternals = {
+  TOR_SEARCH_ENGINES,
   validateBridgeLines,
   parseCircuitStatus,
   parseTarEntries,

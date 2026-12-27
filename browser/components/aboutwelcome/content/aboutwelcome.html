@@ -51,7 +51,12 @@
         <label class="choice">
           <input type="checkbox" id="consentUpdates" checked />
           <span><strong>拡張機能の更新確認</strong>
-          <small>入れた拡張機能とシステムアドオンの更新確認（拡張機能のID等が更新先へ送られます）と、動画再生用のメディア部品（Widevine等）の取得を許可します。</small></span>
+          <small>入れた拡張機能とシステムアドオンの更新確認（拡張機能のID等が更新先へ送られます）を許可します。動画再生用のメディア部品は下の別の同意で扱います。</small></span>
+        </label>
+        <label class="choice">
+          <input type="checkbox" id="consentWidevine" />
+          <span><strong>動画再生用メディア部品のダウンロード（Widevine等）</strong>
+          <small>NetflixやSpotifyなどの保護された動画・音楽の再生に必要な部品（GoogleのWidevine CDMとOpenH264）を、MozillaのGMP更新サービス経由でダウンロードします。オンにするまで取得しません。オフの間は保護コンテンツを再生できません。あとから設定でも切り替えられます（オフにすると取得済みの部品は削除されます）。</small></span>
         </label>
         <label class="choice">
           <input type="checkbox" id="consentSuggest" />
@@ -68,7 +73,7 @@
 
       <section class="step" data-step="2" hidden>
         <h2 tabindex="-1">検索エンジン</h2>
-        <p>アドレスバーで検索するときに使うエンジンを選んでください。</p>
+        <p>アドレスバーで検索するときに使うエンジンを選んでください。YahooとBingはTieFoxには入れていません。</p>
         <div id="engineList" role="radiogroup" aria-label="検索エンジン"></div>
         <p class="small">あとから設定の「検索」でいつでも変えられます。</p>
       </section>
