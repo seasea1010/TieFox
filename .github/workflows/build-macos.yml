@@ -45,7 +45,7 @@ jobs:
           ls -lh obj-tiefox-macos/dist/bin/distribution/extensions/
       - name: Bundle Tieblock Origin (standard blocker, interim distribution)
         env:
-          TIEBLOCK_REF: 8664efe9ac25e18fbde99111378d814a389a9292
+          TIEBLOCK_REF: d4fbd758a9c905481b50c96c1fa1b89485e44eae
         run: |
           # Interim wiring until the built-in (system) add-on + TieFox
           # signing root land (see Tieblock-Origin docs/TIEFOX-INTEGRATION.md
