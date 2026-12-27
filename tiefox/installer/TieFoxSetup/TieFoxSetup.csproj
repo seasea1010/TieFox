@@ -16,6 +16,7 @@
     <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
     <EnableMsixTooling>true</EnableMsixTooling>
     <ApplicationIcon>tiefox.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <Version Condition="'$(Version)'==''">0.1.0</Version>
     <FileVersion>$(Version).0</FileVersion>
     <Product>TieFox Setup</Product>
