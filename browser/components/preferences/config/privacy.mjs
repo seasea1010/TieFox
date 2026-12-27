@@ -392,6 +392,17 @@ Preferences.addAll([
   { id: "privacy.donottrackheader.enabled", type: "bool" },
   { id: "privacy.globalprivacycontrol.functionality.enabled", type: "bool" },
   { id: "privacy.globalprivacycontrol.enabled", type: "bool" },
+  { id: "tiefox.tieshields.enabled", type: "bool" },
+  { id: "privacy.query_stripping.enabled", type: "bool" },
+  { id: "privacy.query_stripping.enabled.pbmode", type: "bool" },
+  {
+    id: "network.http.referer.disallowCrossSiteRelaxingDefault.top_navigation",
+    type: "bool",
+  },
+  {
+    id: "privacy.trackingprotection.content.protection.enabled",
+    type: "bool",
+  },
   {
     id: "browser.preferences.config_warning.donottrackheader.dismissed",
     type: "bool",
@@ -534,6 +545,21 @@ if (SECURITY_PRIVACY_STATUS_CARD_ENABLED) {
 }
 
 SettingGroupManager.registerGroups({
+  tieshields: {
+    l10nId: "tieshields-group",
+    headingLevel: 2,
+    items: [
+      { id: "tieshieldsEnabled", l10nId: "tieshields-enabled" },
+      { id: "tieshieldsGpc", l10nId: "tieshields-gpc" },
+      {
+        id: "tieshieldsQueryStripping",
+        l10nId: "tieshields-query-stripping",
+      },
+      { id: "tieshieldsHttpsStrict", l10nId: "tieshields-https-strict" },
+      { id: "tieshieldsReferrerCap", l10nId: "tieshields-referrer-cap" },
+      { id: "tieshieldsNativeEngine", l10nId: "tieshields-native-engine" },
+    ],
+  },
   httpsOnly: {
     l10nId: "httpsonly-group",
     supportPage: "https-only-prefs",
@@ -2335,6 +2361,43 @@ Preferences.addSetting({
 Preferences.addSetting({
   id: "httpsOnlyEnabled",
   pref: "dom.security.https_only_mode",
+});
+Preferences.addSetting({
+  id: "tieshieldsEnabled",
+  pref: "tiefox.tieshields.enabled",
+});
+Preferences.addSetting({
+  id: "tieshieldsGpc",
+  pref: "privacy.globalprivacycontrol.enabled",
+});
+Preferences.addSetting({
+  id: "tieshieldsQueryStrippingEnabled",
+  pref: "privacy.query_stripping.enabled",
+});
+Preferences.addSetting({
+  id: "tieshieldsQueryStrippingPbmode",
+  pref: "privacy.query_stripping.enabled.pbmode",
+});
+Preferences.addSetting({
+  id: "tieshieldsQueryStripping",
+  deps: ["tieshieldsQueryStrippingEnabled", "tieshieldsQueryStrippingPbmode"],
+  get: (_value, deps) => deps.tieshieldsQueryStrippingEnabled.value,
+  set: (value, deps) => {
+    deps.tieshieldsQueryStrippingEnabled.value = value;
+    deps.tieshieldsQueryStrippingPbmode.value = value;
+  },
+});
+Preferences.addSetting({
+  id: "tieshieldsHttpsStrict",
+  pref: "dom.security.https_only_mode",
+});
+Preferences.addSetting({
+  id: "tieshieldsReferrerCap",
+  pref: "network.http.referer.disallowCrossSiteRelaxingDefault.top_navigation",
+});
+Preferences.addSetting({
+  id: "tieshieldsNativeEngine",
+  pref: "privacy.trackingprotection.content.protection.enabled",
 });
 Preferences.addSetting({
   id: "httpsOnlyEnabledPBM",

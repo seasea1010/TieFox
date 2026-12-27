@@ -419,3 +419,11 @@
 #document-pip-return-to-opener-button {
   list-style-image: url("chrome://global/skin/media/picture-in-picture-closed.svg");
 }
+
+#tieshields-button {
+  list-style-image: url("chrome://browser/skin/tieshields.svg");
+}
+
+#tieshields-button[data-tieshields-off] > .toolbarbutton-icon {
+  opacity: 0.45;
+}

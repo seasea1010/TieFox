@@ -617,6 +617,7 @@ var gPrivacyPane = {
     initSettingGroup("nonTechnicalPrivacy2");
     initSettingGroup("securityPrivacyStatus");
     initSettingGroup("securityPrivacyWarnings");
+    initSettingGroup("tieshields");
     initSettingGroup("httpsOnly");
     initSettingGroup("browsingProtection");
     initSettingGroup("cookiesAndSiteData");

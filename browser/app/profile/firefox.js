@@ -3642,3 +3642,58 @@ pref("distribution.mozillaonline.ignore", true);
 #ifdef XP_MACOSX
   pref("browser.macAppMenu.setAsDefaultShown", false);
 #endif
+
+// TieShields (Phase 1). See browser/components/tieshields/README.md.
+// Master switch for the TieShields panel/widget and per-site store.
+pref("tiefox.tieshields.enabled", true);
+// Per-site TieShields settings, JSON managed by TieShieldsStore.
+pref("tiefox.tieshields.siteSettings", "");
+// Global Privacy Control on by default (functionality and private
+// browsing halves are already enabled above).
+pref("privacy.globalprivacycontrol.enabled", true);
+// Strip known tracking query parameters on navigation, not only on
+// share. The parameter list is the Brave query-filter list (MPL-2.0,
+// brave/adblock-lists); campaign parameters such as utm_* are
+// intentionally kept. Remote Settings may later replace the list.
+pref("privacy.query_stripping.enabled", true);
+pref("privacy.query_stripping.enabled.pbmode", true);
+pref("privacy.query_stripping.strip_list", "__hsfp __hssc __hstc __s _bhlid _branch_match_id _branch_referrer _gl _hsenc _openstat at_recipient_id at_recipient_list bbeml bsft_clkid bsft_uid dclid et_rid fb_action_ids fb_comment_id fbclid gclid guce_referrer guce_referrer_sig hsCtaTracking irclickid mc_eid ml_subscriber ml_subscriber_hash msclkid mtm_cid oft_c oft_ck oft_d oft_id oft_ids oft_k oft_lk oft_sk oly_anon_id oly_enc_id pk_cid rb_clickid s_cid sc_customer sc_eh sc_uid sfmc_activityid sfmc_id sms_click sms_source sms_uph srsltid ss_email_id syclid ttclid twclid unicorn_click_id vero_conv vero_id vgo_ee wbraid wickedid yclid ymclid ysclid");
+// HTTPS-First upgrade by default; HTTPS-Only (strict) stays opt-in
+// from the TieShields panel/settings.
+pref("dom.security.https_first", true);
+pref("dom.security.https_first_pbm", true);
+// Cap referrer relaxing also for top-level navigations, matching
+// the strict-origin-when-cross-origin ceiling.
+pref("network.http.referer.disallowCrossSiteRelaxingDefault", true);
+pref("network.http.referer.disallowCrossSiteRelaxingDefault.top_navigation", true);
+pref("network.http.referer.disallowCrossSiteRelaxingDefault.pbmode", true);
+// Enhanced Tracking Protection strict category by default
+// (tracking content, query stripping, fingerprinting protection,
+// bounce tracking protection). Cookie behaviour stays
+// partition-foreign (5) as set above.
+pref("browser.contentblocking.category", "strict");
+// The category pref alone does not flip the underlying prefs, so set
+// the defaults that browser.contentblocking.features.strict
+// describes; otherwise the settings UI would claim strict while
+// tracking protection stayed off in normal windows.
+pref("privacy.trackingprotection.enabled", true);
+pref("privacy.trackingprotection.pbmode.enabled", true);
+pref("privacy.trackingprotection.socialtracking.enabled", true);
+pref("privacy.trackingprotection.emailtracking.enabled", true);
+pref("privacy.trackingprotection.emailtracking.pbmode.enabled", true);
+pref("privacy.trackingprotection.consentmanager.skip.enabled", false);
+pref("privacy.trackingprotection.consentmanager.skip.pbmode.enabled", false);
+pref("privacy.annotate_channels.strict_list.enabled", true);
+pref("privacy.fingerprintingProtection", true);
+pref("privacy.fingerprintingProtection.pbmode", true);
+pref("privacy.bounceTrackingProtection.mode", 1);
+pref("privacy.trackingprotection.allow_list.baseline.enabled", true);
+pref("privacy.trackingprotection.allow_list.convenience.enabled", false);
+// Native adblock-rust engine (ContentClassifier): off by default
+// because Tieblock Origin is the primary blocker and running both
+// double-filters. Engine selection is pre-filled with the real
+// ESR 153 feature names so the panel/settings toggle is one flip.
+pref("privacy.trackingprotection.content.protection.enabled", false);
+pref("privacy.trackingprotection.content.protection.engines", "trackers,social-trackers,fingerprinters,cryptominers,email-trackers,minor-exceptions,major-exceptions");
+pref("privacy.trackingprotection.content.protection.engines.pbmode", "trackers,trackers-content,social-trackers,fingerprinters,cryptominers,email-trackers,minor-exceptions,major-exceptions");
+pref("privacy.trackingprotection.content.annotation.enabled", false);

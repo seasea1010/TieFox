@@ -1,0 +1,352 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/**
+ * TieShieldsStore is the single source of truth for TieShields state.
+ *
+ * The TieShields panel, the privacy settings UI and (in a later phase)
+ * Tieblock Origin all read and write site state through this module;
+ * none of them keeps a private copy. Tieblock talks to the browser
+ * through the message schema documented in README.md in this
+ * directory; `applyExternalUpdate` is the browser-side entry point
+ * for that schema and validates every field before it touches state.
+ *
+ * Storage: one JSON string pref, so the whole model is inspectable in
+ * about:config and survives profile backup like any other pref.
+ * Keys are registrable domains (eTLD+1); subdomains inherit the
+ * setting of their registrable domain, matching how the content
+ * blocking allow list and cookie permissions are scoped.
+ *
+ * Model (version 1):
+ * {
+ *   version: 1,
+ *   sites: {
+ *     "example.com": {
+ *       enabled: true|false,          // master per-site switch
+ *       preset: "standard"|"aggressive"|"off",
+ *       cookies: "default"|"block-third"|"block-all"|"allow-all",
+ *       https: "default"|"upgrade"|"strict"|"dont-upgrade",
+ *       pausedUntil: 0,               // epoch ms, 0 = not paused
+ *       updatedAt: 0,                 // epoch ms of last write
+ *       source: "panel"|"settings"|"tieblock"
+ *     }
+ *   }
+ * }
+ *
+ * Global defaults live in ordinary prefs (see firefox.js), not in
+ * this JSON, so the existing Gecko mechanisms that read those prefs
+ * (ETP, query stripping, GPC, HTTPS-First, referrer policy, the
+ * ContentClassifier/adblock-rust engine) stay the enforcement layer.
+ */
+
+const PREF_SITE_SETTINGS = "tiefox.tieshields.siteSettings";
+const PREF_ENABLED = "tiefox.tieshields.enabled";
+export const TIESHIELDS_CHANGED_TOPIC = "tiefox-tieshields-changed";
+
+const PRESETS = new Set(["standard", "aggressive", "off"]);
+const COOKIE_MODES = new Set([
+  "default",
+  "block-third",
+  "block-all",
+  "allow-all",
+]);
+const HTTPS_MODES = new Set(["default", "upgrade", "strict", "dont-upgrade"]);
+const SOURCES = new Set(["panel", "settings", "tieblock"]);
+
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, {
+  ContentBlockingAllowList:
+    "resource://gre/modules/ContentBlockingAllowList.sys.mjs",
+});
+
+function sanitizeSiteEntry(raw) {
+  if (!raw || typeof raw != "object") {
+    return null;
+  }
+  let entry = {
+    enabled: raw.enabled !== false,
+    preset: PRESETS.has(raw.preset) ? raw.preset : "standard",
+    cookies: COOKIE_MODES.has(raw.cookies) ? raw.cookies : "default",
+    https: HTTPS_MODES.has(raw.https) ? raw.https : "default",
+    pausedUntil:
+      Number.isFinite(raw.pausedUntil) && raw.pausedUntil > 0
+        ? Math.floor(raw.pausedUntil)
+        : 0,
+    updatedAt:
+      Number.isFinite(raw.updatedAt) && raw.updatedAt > 0
+        ? Math.floor(raw.updatedAt)
+        : 0,
+    source: SOURCES.has(raw.source) ? raw.source : "panel",
+  };
+  if (entry.preset == "off") {
+    entry.enabled = false;
+  }
+  return entry;
+}
+
+export const TieShieldsStore = {
+  _cache: null,
+
+  get globalEnabled() {
+    return Services.prefs.getBoolPref(PREF_ENABLED, true);
+  },
+
+  set globalEnabled(value) {
+    Services.prefs.setBoolPref(PREF_ENABLED, !!value);
+    this._notify(null);
+  },
+
+  _load() {
+    if (this._cache) {
+      return this._cache;
+    }
+    let parsed = null;
+    try {
+      parsed = JSON.parse(
+        Services.prefs.getStringPref(PREF_SITE_SETTINGS, "")
+      );
+    } catch (e) {
+      parsed = null;
+    }
+    let sites = {};
+    if (parsed && parsed.version == 1 && parsed.sites) {
+      for (let [host, raw] of Object.entries(parsed.sites)) {
+        let entry = sanitizeSiteEntry(raw);
+        // Host keys are written by us or validated on external update;
+        // still refuse anything that is not a plain hostname.
+        if (entry && /^[a-z0-9.-]+$/i.test(host)) {
+          sites[host.toLowerCase()] = entry;
+        }
+      }
+    }
+    this._cache = { version: 1, sites };
+    return this._cache;
+  },
+
+  _save() {
+    Services.prefs.setStringPref(
+      PREF_SITE_SETTINGS,
+      JSON.stringify(this._cache)
+    );
+  },
+
+  _notify(site) {
+    Services.obs.notifyObservers(null, TIESHIELDS_CHANGED_TOPIC, site || "");
+  },
+
+  /**
+   * Registrable domain (eTLD+1) for a host or URI, or null for
+   * about:/file:/IP-literal style hosts we do not key settings by.
+   * IP literals key by themselves so a LAN device can still be
+   * excepted.
+   */
+  siteKeyForHost(host) {
+    if (!host) {
+      return null;
+    }
+    host = host.toLowerCase().replace(/\.$/, "");
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(":")) {
+      return host;
+    }
+    try {
+      let etld = Cc["@mozilla.org/network/effective-tld-service;1"].getService(
+        Ci.nsIEffectiveTLDService
+      );
+      return etld.getBaseDomainFromHost(host, 0);
+    } catch (e) {
+      return host;
+    }
+  },
+
+  siteKeyForURI(uri) {
+    if (!uri || !/^https?$/.test(uri.scheme)) {
+      return null;
+    }
+    return this.siteKeyForHost(uri.host);
+  },
+
+  /** Effective entry for a site key, with defaults filled in. */
+  getForSite(site) {
+    let stored = site ? this._load().sites[site] : null;
+    let entry = sanitizeSiteEntry(stored) || sanitizeSiteEntry({});
+    entry.site = site;
+    entry.isDefault = !stored;
+    entry.paused = entry.pausedUntil > Date.now();
+    entry.effectiveEnabled =
+      this.globalEnabled && entry.enabled && !entry.paused;
+    return entry;
+  },
+
+  getForURI(uri) {
+    return this.getForSite(this.siteKeyForURI(uri));
+  },
+
+  /**
+   * Merge a partial update into a site's entry. Returns the new
+   * effective entry, or null when the site key is unusable.
+   */
+  setForSite(site, update, source = "panel") {
+    if (!site || !/^[a-z0-9.:-]+$/i.test(site)) {
+      return null;
+    }
+    site = site.toLowerCase();
+    let data = this._load();
+    let merged = sanitizeSiteEntry({
+      ...(data.sites[site] || {}),
+      ...(update || {}),
+      updatedAt: Date.now(),
+      source: SOURCES.has(source) ? source : "panel",
+    });
+    // A site back at pure defaults leaves no trace in the store.
+    let isDefault =
+      merged.enabled &&
+      merged.preset == "standard" &&
+      merged.cookies == "default" &&
+      merged.https == "default" &&
+      !merged.pausedUntil;
+    if (isDefault) {
+      delete data.sites[site];
+    } else {
+      data.sites[site] = merged;
+    }
+    this._save();
+    this._notify(site);
+    return this.getForSite(site);
+  },
+
+  clearSite(site) {
+    let data = this._load();
+    if (site && data.sites[site]) {
+      delete data.sites[site];
+      this._save();
+      this._notify(site);
+    }
+  },
+
+  listSites() {
+    return Object.keys(this._load().sites)
+      .sort()
+      .map(site => this.getForSite(site));
+  },
+
+  /**
+   * Apply a site's entry to the real Gecko mechanisms for the
+   * document currently loaded in `browser`:
+   *  - shields off / paused  -> content blocking allow list
+   *    (the same permission the protections panel toggle uses)
+   *  - cookie mode           -> "cookie" site permission
+   *  - https dont-upgrade    -> "https-only-load-insecure" permission
+   * Modes that Gecko cannot express per site (aggressive preset,
+   * per-site strict HTTPS) are recorded in the store and consumed
+   * by Tieblock / the native engine layer; they are not faked here.
+   */
+  applyToBrowser(browser) {
+    if (!browser?.currentURI) {
+      return null;
+    }
+    let entry = this.getForURI(browser.currentURI);
+    if (!entry.site) {
+      return entry;
+    }
+    try {
+      if (lazy.ContentBlockingAllowList.canHandle(browser)) {
+        if (entry.effectiveEnabled) {
+          lazy.ContentBlockingAllowList.remove(browser);
+        } else {
+          lazy.ContentBlockingAllowList.add(browser);
+        }
+      }
+    } catch (e) {
+      console.error("TieShields: allow list apply failed", e);
+    }
+    let principal = browser.contentPrincipal;
+    if (principal?.isContentPrincipal) {
+      try {
+        if (entry.cookies == "block-all") {
+          Services.perms.addFromPrincipal(
+            principal,
+            "cookie",
+            Services.perms.DENY_ACTION
+          );
+        } else if (entry.cookies == "allow-all") {
+          Services.perms.addFromPrincipal(
+            principal,
+            "cookie",
+            Services.perms.ALLOW_ACTION
+          );
+        } else if (entry.cookies == "default") {
+          Services.perms.removeFromPrincipal(principal, "cookie");
+        }
+        // "block-third" is the global default behaviour
+        // (cookieBehavior=5, partition foreign); there is no
+        // per-site permission that tightens only third parties,
+        // so it intentionally leaves the permission untouched.
+        if (entry.https == "dont-upgrade") {
+          Services.perms.addFromPrincipal(
+            principal,
+            "https-only-load-insecure",
+            Services.perms.ALLOW_ACTION
+          );
+        } else if (entry.https == "default" || entry.https == "upgrade") {
+          Services.perms.removeFromPrincipal(
+            principal,
+            "https-only-load-insecure"
+          );
+        }
+      } catch (e) {
+        console.error("TieShields: site permission apply failed", e);
+      }
+    }
+    return entry;
+  },
+
+  /** Snapshot in the Tieblock wire format (see README.md). */
+  exportForTieblock() {
+    return {
+      type: "tiefox.tieshields.state",
+      version: 1,
+      globalEnabled: this.globalEnabled,
+      sites: this.listSites().map(
+        ({ site, enabled, preset, cookies, https, pausedUntil }) => ({
+          site,
+          enabled,
+          preset,
+          cookies,
+          https,
+          pausedUntil,
+        })
+      ),
+    };
+  },
+
+  /**
+   * Entry point for Tieblock -> browser updates. The caller is
+   * responsible for checking sender.id against the Tieblock
+   * extension id before calling this (Firefox does not enforce
+   * externally_connectable ids); this function validates the
+   * payload itself and rejects anything outside the schema.
+   */
+  applyExternalUpdate(message) {
+    if (
+      !message ||
+      message.type != "tiefox.tieshields.update" ||
+      message.version != 1 ||
+      typeof message.site != "string"
+    ) {
+      return { ok: false, error: "bad-schema" };
+    }
+    let site = this.siteKeyForHost(message.site);
+    if (!site || site != message.site.toLowerCase()) {
+      return { ok: false, error: "bad-site" };
+    }
+    let update = {};
+    for (let key of ["enabled", "preset", "cookies", "https", "pausedUntil"]) {
+      if (key in message) {
+        update[key] = message[key];
+      }
+    }
+    let entry = this.setForSite(site, update, "tieblock");
+    return entry ? { ok: true, entry } : { ok: false, error: "rejected" };
+  },
+};

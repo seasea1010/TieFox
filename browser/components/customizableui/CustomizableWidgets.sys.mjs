@@ -20,6 +20,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   SessionStore: "resource:///modules/sessionstore/SessionStore.sys.mjs",
   SharingUtils: "resource:///modules/SharingUtils.sys.mjs",
   ShortcutUtils: "resource://gre/modules/ShortcutUtils.sys.mjs",
+  TieShieldsWidget:
+    "moz-src:///browser/components/tieshields/TieShieldsPanel.sys.mjs",
 });
 
 const kPrefCustomizationDebug = "browser.uiCustomization.debug";
@@ -799,4 +801,8 @@ if (Services.prefs.getBoolPref("browser.tabs.groups.alternateMenu", false)) {
     viewId: "toolbar-tabGroupsListView",
     l10nId: "toolbar-button-tab-groups",
   });
+}
+
+if (Services.prefs.getBoolPref("tiefox.tieshields.enabled", true)) {
+  CustomizableWidgets.push(lazy.TieShieldsWidget);
 }
