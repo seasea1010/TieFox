@@ -41,14 +41,22 @@ jobs:
           curl.exe -fL --retry 3 -o dxc.tar.zst "https://firefox-ci-tc.services.mozilla.com/api/queue/v1/task/TPs8fZjKQXyU-bwiUxl8LA/artifacts/public/build/dxc-x86_64-pc-windows-msvc.tar.zst"
           curl.exe -fL --retry 3 -o sdk.tar.zst "https://firefox-ci-tc.services.mozilla.com/api/queue/v1/task/EpBAF1WWRZ2HakeFsSQptg/artifacts/public/build/winappsdk-x86_64-pc-windows-msvc.tar.zst"
           curl.exe -fL --retry 3 -o windows-crate.tar.gz https://crates.io/api/v1/crates/windows/0.62.2/download
-          tar -xzf windows-crate.tar.gz -C mozbuild
           New-Item -ItemType Directory -Force mozbuild | Out-Null
+          tar -xzf windows-crate.tar.gz -C mozbuild
           tar --zstd -xf dxc.tar.zst -C mozbuild
           tar --zstd -xf sdk.tar.zst -C mozbuild
           New-Item -ItemType Directory -Force $HOME/.mozbuild | Out-Null
           Copy-Item -Recurse -Force mozbuild/dxc-x86_64-pc-windows-msvc $HOME/.mozbuild/
           Copy-Item -Recurse -Force mozbuild/winappsdk-x86_64-pc-windows-msvc $HOME/.mozbuild/
           Get-ChildItem mozbuild -Recurse -Depth 2 | Select-Object FullName; Get-ChildItem mozbuild -Recurse -Filter dxcompiler.dll | Select-Object FullName; Get-ChildItem mozbuild -Recurse -Filter Microsoft.WindowsAppRuntime.dll | Select-Object FullName
+          # configure (build/moz.configure/windows-toolchain.configure) only
+          # finds dxc via bootstrap_path("dxc-x86_64-pc-windows-msvc") under
+          # MOZBUILD_STATE_PATH (= $PWD/mozbuild here), i.e. exactly this
+          # path; anywhere else and WebGPU is silently disabled with just a
+          # configure warning. Fail here instead.
+          if (-not (Test-Path 'mozbuild/dxc-x86_64-pc-windows-msvc/dxcompiler.dll')) { Write-Output '::error::dxcompiler.dll not at mozbuild/dxc-x86_64-pc-windows-msvc/dxcompiler.dll; configure would silently disable WebGPU'; exit 1 }
+          if (-not (Test-Path 'mozbuild/winappsdk-x86_64-pc-windows-msvc')) { Write-Output '::error::winappsdk dir missing under mozbuild'; exit 1 }
+          Get-Item 'mozbuild/dxc-x86_64-pc-windows-msvc/dxcompiler.dll' | Select-Object FullName, Length
       - name: Fetch Japanese l10n
         shell: bash
         run: |
@@ -59,23 +67,69 @@ jobs:
       - name: Fetch wasi sysroot (RLBox sandboxing)
         shell: bash
         run: |
-          # Pinned toolchain task (sysroot-wasm32-wasi-clang-19); without
+          # Pinned toolchain task sysroot-wasm32-wasi-clang-21
+          # (Ok7X5fkVThygrnJkkMuTFw, built on mozilla-esr153); without
           # this, configure needs --without-wasm-sandboxed-libraries and
           # graphite/ogg/hunspell/expat/woff2/soundtouch run unsandboxed.
-          curl -fL --retry 3 -o wasi-sysroot.tar.zst "https://firefox-ci-tc.services.mozilla.com/api/queue/v1/task/NqFKaXVEQc2qzYuKK0UIWQ/artifacts/public/build/sysroot-wasm32-wasi.tar.zst"
+          # clang-21 matches this tree's default local clang (win64-clang
+          # alias) and the sysroot-wasm32-wasi alias; do not pin the
+          # clang-19 sysroot here.
+          curl -fL --retry 3 -o wasi-sysroot.tar.zst "https://firefox-ci-tc.services.mozilla.com/api/queue/v1/task/Ok7X5fkVThygrnJkkMuTFw/artifacts/public/build/sysroot-wasm32-wasi.tar.zst"
           mkdir -p mozbuild/wasi-sysroot-extract
           tar --zstd -xf wasi-sysroot.tar.zst -C mozbuild/wasi-sysroot-extract
           inc=$(find mozbuild/wasi-sysroot-extract -type d -path '*/include/wasm32-wasi' | head -1)
           test -n "$inc" || { echo "::error::wasi sysroot layout not recognised"; find mozbuild/wasi-sysroot-extract -maxdepth 3; exit 1; }
           sysroot=$(dirname "$(dirname "$inc")")
+          test -d "$sysroot/lib/wasm32-wasi" || { echo "::error::wasi sysroot has no lib/wasm32-wasi"; find "$sysroot" -maxdepth 2; exit 1; }
           echo "WASI_SYSROOT_PATH=$PWD/$sysroot" >> "$GITHUB_ENV"
-          ls "$sysroot/include/wasm32-wasi" | head
+          ls "$sysroot/include/wasm32-wasi" | head; ls "$sysroot/lib/wasm32-wasi" | head
+      - name: Preflight wasm compiler (RLBox) and dxc placement
+        shell: bash
+        run: |
+          # Mirror configure's wasm compiler choice (toolkit/moz.configure:
+          # compiler("C", wasm, other_compiler=c_compiler)): the clang
+          # sibling of the target clang-cl, searched in
+          # $MOZBUILD_STATE_PATH/clang/bin first, then PATH. Compile+link
+          # C and C++ wasm programs against the pinned sysroot now, so a
+          # compiler/sysroot mismatch fails in minutes with a clear log
+          # instead of at configure (or worse, silently unsandboxed).
+          if [ -x mozbuild/clang/bin/clang-cl.exe ]; then CLANG=mozbuild/clang/bin/clang.exe; else CLANG="/c/Program Files/LLVM/bin/clang.exe"; fi
+          CLANGXX="${CLANG%clang.exe}clang++.exe"
+          echo "wasm C compiler candidate: $CLANG"
+          "$CLANG" --version
+          SYSROOT_WIN=$(cygpath -w "$WASI_SYSROOT_PATH" 2>/dev/null || echo "$WASI_SYSROOT_PATH")
+          printf '#include <string.h>\nint main(void) { return 0; }\n' > /tmp/wasm-smoke.c
+          printf '#include <cstring>\nint main() { return 0; }\n' > /tmp/wasm-smoke.cpp
+          "$CLANG" --target=wasm32-wasi --sysroot="$SYSROOT_WIN" /tmp/wasm-smoke.c -o /tmp/wasm-smoke-c.wasm
+          "$CLANGXX" --target=wasm32-wasi --sysroot="$SYSROOT_WIN" /tmp/wasm-smoke.cpp -o /tmp/wasm-smoke-cxx.wasm
+          ls -lh /tmp/wasm-smoke-c.wasm /tmp/wasm-smoke-cxx.wasm mozbuild/dxc-x86_64-pc-windows-msvc/dxcompiler.dll
       - name: Build
         shell: bash
         run: |
           export PATH="/c/Program Files/7-Zip:/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
           export MOZCONFIG=$PWD/tiefox/mozconfig.windows MOZBUILD_STATE_PATH=$PWD/mozbuild MOZ_WINDOWS_APP_SDK_DIR=$PWD/mozbuild/winappsdk-x86_64-pc-windows-msvc MOZ_WINDOWS_RS_DIR=$PWD/mozbuild/windows-0.62.2
-          grep -q "with-wasi-sysroot" tiefox/mozconfig.windows || printf 'ac_add_options --with-wasi-sysroot=%s\nac_add_options --with-l10n-base=%s/l10n\nac_add_options --enable-ui-locale=ja\n' "$WASI_SYSROOT_PATH" "$PWD" >> tiefox/mozconfig.windows
+          grep -q "with-wasi-sysroot" tiefox/mozconfig.windows || printf 'ac_add_options --with-wasi-sysroot=%s\n' "$WASI_SYSROOT_PATH" >> tiefox/mozconfig.windows
+          grep -q "with-l10n-base" tiefox/mozconfig.windows || printf 'ac_add_options --with-l10n-base=%s/l10n\nac_add_options --enable-ui-locale=ja\n' "$PWD" >> tiefox/mozconfig.windows
+          time ./mach configure
+          python3 - <<'PYEOF'
+          import json, sys
+          substs = json.load(open("obj-tiefox-win64/config.status.json"))["substs"]
+          for k in ("MOZ_DXCOMPILER", "MOZ_DXC_DLL_PATH", "MOZ_USING_WASM_SANDBOXING",
+                    "MOZ_WASM_SANDBOXING_GRAPHITE", "MOZ_WASM_SANDBOXING_OGG",
+                    "MOZ_WASM_SANDBOXING_HUNSPELL", "MOZ_WASM_SANDBOXING_EXPAT",
+                    "MOZ_WASM_SANDBOXING_WOFF2", "MOZ_WASM_SANDBOXING_SOUNDTOUCH",
+                    "WASM_CC", "WASM_CXX", "WASI_SYSROOT"):
+              print(k, "=", substs.get(k))
+          # configure.py sanitizes True to "1" and False to "".
+          required = ("MOZ_DXCOMPILER", "MOZ_USING_WASM_SANDBOXING",
+                      "MOZ_WASM_SANDBOXING_GRAPHITE", "MOZ_WASM_SANDBOXING_OGG",
+                      "MOZ_WASM_SANDBOXING_HUNSPELL", "MOZ_WASM_SANDBOXING_EXPAT",
+                      "MOZ_WASM_SANDBOXING_WOFF2", "MOZ_WASM_SANDBOXING_SOUNDTOUCH")
+          missing = [k for k in required if substs.get(k) != "1"]
+          if missing or not substs.get("MOZ_DXC_DLL_PATH") or not substs.get("WASM_CC"):
+              print("::error::WebGPU/RLBox not enabled by configure:", missing)
+              sys.exit(1)
+          PYEOF
           time ./mach build
           sccache --show-stats || true
       - name: Bundle uBlock Origin (Firefox edition)
@@ -128,6 +182,8 @@ jobs:
         run: |
           export PATH="/c/Program Files/7-Zip:/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
           for x in uBlock0@raymondhill.net.xpi tieblock-origin@seasea1010.github.io.xpi cookie-switcher@seasea1010.github.io.xpi; do test -f "obj-tiefox-win64/dist/bin/distribution/extensions/$x" || { echo "::error::bundled extension missing before package: $x"; exit 1; }; done
+          test -f obj-tiefox-win64/dist/bin/dxcompiler.dll || { echo "::error::dxcompiler.dll missing from dist/bin; WebGPU would ship broken"; exit 1; }
+          ls -lh obj-tiefox-win64/dist/bin/dxcompiler.dll
           time ./mach package
           VER=$(cat browser/config/version.txt); count=$(ls obj-tiefox-win64/dist/*.exe | wc -l); test "$count" = 1 || { echo "::error::expected exactly one installer exe, found $count"; ls -lh obj-tiefox-win64/dist/*.exe; exit 1; }; mv obj-tiefox-win64/dist/*.exe "obj-tiefox-win64/dist/TieFox-Setup-$VER.exe"; for f in obj-tiefox-win64/dist/*.zip; do [ -e "$f" ] && mv "$f" "obj-tiefox-win64/dist/TieFox-$VER-win64.zip"; done; ls -lh obj-tiefox-win64/dist/TieFox-*
           # Unsigned builds ship SHA-256 sums so downloads (and the
