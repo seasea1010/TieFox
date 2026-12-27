@@ -6,24 +6,27 @@ permissions:
 jobs:
   phase1-a:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 1
-      - name: Apply Phase 1-A patch (idempotent)
+      - name: Apply patch on latest main and push (retry on parallel pushes, no build)
         run: |
-          set -euxo pipefail
-          python3 tiefox/tools/phase1_a_patch.py
-      - name: Commit and push main (no build dispatch)
-        run: |
-          set -euxo pipefail
+          set -uxo pipefail
           git config user.name "seasea1010"
           git config user.email "seasea1010@users.noreply.github.com"
-          git add -A
-          if git diff --cached --quiet; then echo "no changes (already applied)"; exit 0; fi
-          git diff --cached --stat
-          git commit -q -m "TieFox Phase 1-A: branding hardening, Mozilla URL replacement, Firefox-compatible UA"
-          git push origin main
-          echo "PHASE1-A DONE"
+          for attempt in 1 2 3 4 5; do
+            git fetch origin main
+            git reset --hard origin/main
+            python3 tiefox/tools/phase1_a_patch.py || exit 1
+            git add -A
+            if git diff --cached --quiet; then echo "no changes (already applied)"; exit 0; fi
+            git diff --cached --stat
+            git commit -q -m "TieFox Phase 1-A: branding hardening, Mozilla URL replacement, Firefox-compatible UA"
+            if git push origin main; then echo "PHASE1-A DONE attempt $attempt"; exit 0; fi
+            echo "push rejected (parallel push), retrying"
+            sleep 10
+          done
+          echo "PHASE1-A FAILED after retries"; exit 1
