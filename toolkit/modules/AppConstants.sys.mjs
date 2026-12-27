@@ -216,7 +216,12 @@ export var AppConstants = Object.freeze({
 #ifdef MOZ_THUNDERBIRD
     [ "https://thunderbird-settings.thunderbird.net/v1" ],
 #else
-    [ "https://firefox.settings.services.mozilla.com/v1", "https://firefox.settings.services.mozilla.com/v2" ],
+    // TieFox: the dummy URL is the pre-consent Remote Settings server.
+    // It must be listed here, otherwise release builds ignore the
+    // services.settings.server pref and fall back to Mozilla's server
+    // before the user has consented in about:welcome. The consent step
+    // switches the pref to the real URL below.
+    [ "https://firefox.settings.services.mozilla.com/v1", "https://firefox.settings.services.mozilla.com/v2", "data:,#remote-settings-dummy/v1" ],
 #endif
 
   REMOTE_SETTINGS_VERIFY_SIGNATURE:

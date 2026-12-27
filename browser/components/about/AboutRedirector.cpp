@@ -238,12 +238,10 @@ AboutRedirector::NewChannel(nsIURI* aURI, nsILoadInfo* aLoadInfo,
       nsAutoCString url;
 
       if (path.EqualsLiteral("welcome")) {
-        NimbusFeatures::RecordExposureEvent("aboutwelcome"_ns, true);
-        if (NimbusFeatures::GetBool("aboutwelcome"_ns, "enabled"_ns, true)) {
-          url.AssignASCII(ABOUT_WELCOME_CHROME_URL);
-        } else {
-          url.AssignASCII(ABOUT_HOME_URL);
-        }
+        // TieFox: the welcome page is the consent gate and must always
+        // render. Do not gate it on Nimbus/experiment state (experiments
+        // are disabled by default) or on any built-in extension.
+        url.AssignASCII(ABOUT_WELCOME_CHROME_URL);
       }
 
       // fall back to the specified url in the map

@@ -30,3 +30,198 @@ pref("app.update.badgeWaitTime", 0);
 // Number of usages of the web console.
 // If this is less than 5, then pasting code into the web console is disabled
 pref("devtools.selfxss.count", 5);
+
+// ===========================================================================
+// TieFox Phase 1 (担当B): プライバシー既定 + デブロート + 同意ゲート
+// ---------------------------------------------------------------------------
+// 方針:
+// - 初回起動で、ユーザーがウェルカムページ (about:welcome) で同意するまで
+//   バックグラウンド通信をしないことを目指す。テレメトリ / Studies /
+//   Normandy / Nimbus / スポンサー / AI / プロモ類は既定で切る。
+// - 安全系リスト (Remote Settings / Safe Browsing) と拡張機能更新は、
+//   同意ゲートで許可されたときにだけ AboutWelcomeParent がユーザー pref
+//   として有効化する。同意しなければ切れたまま使える。
+// - ここは「既定値」でありロックではない。設定画面から変更できるものは
+//   変更できる (テレメトリ送信先など、送る理由がないものは空にする)。
+// - ローカル翻訳は ML 基盤を使うため、browser.ml.enable 自体は切らず、
+//   AI 機能だけを browser.ai.control.* で blocked にする。
+// ===========================================================================
+
+// --- ウェルカム / 同意ゲート ---
+pref("startup.homepage_welcome_url", "about:welcome");
+pref("startup.homepage_welcome_url.additional", "");
+pref("startup.homepage_override_url", "");
+pref("browser.aboutwelcome.enabled", true);
+// Nimbus の準備待ちでウェルカムを止めない (実験基盤自体を使わない)。
+pref("browser.aboutwelcome.experimentsGate.enabled", false);
+pref("tiefox.welcome.completed", false);
+pref("tiefox.consent.version", 0);
+pref("tiefox.consent.securityLists", false);
+pref("tiefox.consent.updates", false);
+pref("tiefox.consent.searchSuggest", false);
+pref("tiefox.consent.crashReports", false);
+// 更新案内先は TieFox 公式サイトへ (Mozilla の nightly ページではない)。
+pref("app.update.url.manual", "https://tiefox.pages.dev/");
+pref("app.update.url.details", "https://tiefox.pages.dev/");
+
+// --- テレメトリ / データ送信 (Mozilla へ送る理由がない) ---
+pref("toolkit.telemetry.enabled", false);
+pref("toolkit.telemetry.unified", false);
+pref("toolkit.telemetry.archive.enabled", false);
+pref("toolkit.telemetry.bhrPing.enabled", false);
+pref("toolkit.telemetry.firstShutdownPing.enabled", false);
+pref("toolkit.telemetry.newProfilePing.enabled", false);
+pref("toolkit.telemetry.shutdownPingSender.enabled", false);
+pref("toolkit.telemetry.shutdownPingSender.enabledFirstSession", false);
+pref("toolkit.telemetry.updatePing.enabled", false);
+pref("toolkit.telemetry.user_characteristics_ping.opt-out", true);
+pref("toolkit.telemetry.server", "");
+pref("toolkit.coverage.enabled", false);
+pref("datareporting.policy.dataSubmissionEnabled", false);
+pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
+pref("datareporting.healthreport.uploadEnabled", false);
+pref("datareporting.usage.uploadEnabled", false);
+pref("browser.newtabpage.activity-stream.telemetry", false);
+pref("browser.newtabpage.activity-stream.feeds.telemetry", false);
+pref("browser.newtabpage.activity-stream.telemetry.privatePing.enabled", false);
+pref("browser.search.serpEventTelemetryCategorization.enabled", false);
+pref("identity.fxaccounts.telemetry.clientAssociationPing.enabled", false);
+
+// --- Normandy / Studies / Nimbus (遠隔実験・遠隔設定変更) ---
+pref("app.normandy.enabled", false);
+pref("app.normandy.api_url", "");
+pref("app.normandy.first_run", false);
+pref("app.shield.optoutstudies.enabled", false);
+pref("nimbus.rollouts.enabled", false);
+pref("nimbus.telemetry.targetingContextEnabled", false);
+
+// --- スポンサー / おすすめ / Pocket 残骸 / Suggest 広告 ---
+pref("browser.newtabpage.activity-stream.showSponsored", false);
+pref("browser.newtabpage.activity-stream.showSponsoredTopSites", false);
+pref("browser.newtabpage.activity-stream.showSponsoredCheckboxes", false);
+pref("browser.newtabpage.activity-stream.feeds.section.topstories", false);
+pref("browser.newtabpage.activity-stream.feeds.system.topstories", false);
+pref("browser.newtabpage.activity-stream.discoverystream.enabled", false);
+pref("browser.newtabpage.activity-stream.discoverystream.spocs-endpoint", "");
+pref("browser.newtabpage.activity-stream.discoverystream.merino-provider.endpoint", "");
+pref("browser.newtabpage.activity-stream.showWeather", false);
+pref("browser.urlbar.suggest.quicksuggest.sponsored", false);
+pref("browser.urlbar.suggest.quicksuggest.nonsponsored", false);
+pref("browser.urlbar.quicksuggest.enabled", false);
+pref("browser.urlbar.quicksuggest.online.enabled", false);
+pref("browser.urlbar.sponsoredTopSites", false);
+pref("browser.discovery.enabled", false);
+pref("extensions.htmlaboutaddons.recommendations.enabled", false);
+pref("extensions.pocket.enabled", false);
+
+// --- AI 機能 (既定 blocked、ローカル翻訳だけ生かす) ---
+pref("browser.ai.control.default", "blocked");
+pref("browser.ai.control.sidebarChatbot", "blocked");
+pref("browser.ai.control.linkPreviewKeyPoints", "blocked");
+pref("browser.ai.control.pdfjsAltText", "blocked");
+pref("browser.ai.control.smartTabGroups", "blocked");
+pref("browser.ai.control.smartWindow", "blocked");
+pref("browser.ai.control.translations", "enabled");
+pref("browser.ml.chat.enabled", false);
+pref("browser.ml.chat.sidebar", false);
+pref("browser.ml.chat.menu", false);
+pref("browser.ml.linkPreview.enabled", false);
+pref("browser.ml.pageAssist.enabled", false);
+pref("browser.smartwindow.enabled", false);
+pref("browser.tabs.groups.smart.enabled", false);
+pref("browser.tabs.groups.smart.userEnabled", false);
+pref("browser.translations.enable", true);
+pref("browser.translations.automaticallyPopup", false);
+
+// --- プロモ / ASRouter / What's New / 既定ブラウザ常駐確認 ---
+pref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons", false);
+pref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features", false);
+pref("browser.uitour.enabled", false);
+pref("default-browser-agent.enabled", false);
+pref("browser.vpn_promo.enabled", false);
+pref("browser.promo.focus.enabled", false);
+pref("browser.promo.pin.enabled", false);
+pref("browser.promo.cookiebanners.enabled", false);
+pref("browser.contentblocking.report.monitor.enabled", false);
+pref("browser.contentblocking.report.lockwise.enabled", false);
+pref("browser.contentblocking.report.hide_vpn_banner", true);
+pref("browser.ipProtection.enabled", false);
+pref("browser.ipProtection.autoStartEnabled", false);
+pref("identity.fxaccounts.toolbar.enabled", false);
+// 既定ブラウザ設定はウェルカムのステップで聞く。起動のたびには聞かない。
+pref("browser.shell.checkDefaultBrowser", false);
+pref("browser.shell.skipDefaultBrowserCheckOnFirstRun", true);
+
+// --- 同意前は止める安全系・更新系 (同意ゲートで有効化) ---
+// Remote Settings は同意前はダミー先にして実通信させない。
+pref("services.settings.server", "data:,#remote-settings-dummy/v1");
+pref("services.settings.poll_interval", 31536000);
+pref("browser.safebrowsing.malware.enabled", false);
+pref("browser.safebrowsing.phishing.enabled", false);
+pref("browser.safebrowsing.downloads.enabled", true);
+pref("browser.safebrowsing.downloads.remote.enabled", false);
+pref("browser.safebrowsing.provider.google4.dataSharing.enabled", false);
+pref("extensions.update.enabled", false);
+pref("extensions.systemAddon.update.enabled", false);
+pref("extensions.getAddons.cache.enabled", false);
+pref("app.update.checkInstallTime", false);
+pref("browser.search.update", false);
+pref("browser.region.update.enabled", false);
+pref("browser.region.network.scan", false);
+
+// --- 検索サジェスト / 投機的接続 / 先読み (入力や閲覧先を先に送らない) ---
+pref("browser.search.suggest.enabled", false);
+pref("browser.search.suggest.enabled.private", false);
+pref("browser.urlbar.suggest.searches", false);
+pref("browser.urlbar.speculativeConnect.enabled", false);
+pref("browser.places.speculativeConnect.enabled", false);
+pref("network.prefetch-next", false);
+pref("network.dns.disablePrefetch", true);
+pref("network.http.speculative-parallel-limit", 0);
+pref("browser.newtab.preload", false);
+
+// --- 接続性チェック / キャプティブポータル / プッシュ ---
+pref("network.captive-portal-service.enabled", false);
+pref("network.connectivity-service.enabled", false);
+pref("captivedetect.canonicalURL", "");
+pref("dom.push.connection.enabled", false);
+
+// --- クラッシュレポート (既定 OFF、同意した場合のみ手動送信可) ---
+pref("breakpad.reportURL", "");
+pref("browser.tabs.crashReporting.sendReport", false);
+pref("browser.tabs.crashReporting.includeURL", false);
+pref("browser.crashReports.unsubmittedCheck.enabled", false);
+pref("browser.crashReports.unsubmittedCheck.autoSubmit2", false);
+
+// --- 追跡防止の既定 (厳格寄り、設定で変更可) ---
+pref("browser.contentblocking.category", "strict");
+pref("privacy.trackingprotection.enabled", true);
+pref("privacy.trackingprotection.pbmode.enabled", true);
+pref("privacy.trackingprotection.cryptomining.enabled", true);
+pref("privacy.trackingprotection.fingerprinting.enabled", true);
+pref("privacy.trackingprotection.socialtracking.enabled", true);
+pref("network.cookie.cookieBehavior", 5);
+pref("network.cookie.cookieBehavior.pbmode", 5);
+pref("privacy.globalprivacycontrol.enabled", true);
+pref("privacy.globalprivacycontrol.pbmode.enabled", true);
+pref("privacy.query_stripping.enabled", true);
+pref("privacy.query_stripping.strip_on_share.enabled", true);
+pref("dom.security.https_first", true);
+
+// --- パスワード / フォーム (残すが既定オフ) ---
+pref("signon.rememberSignons", false);
+pref("signon.autofillForms", false);
+pref("extensions.formautofill.addresses.enabled", false);
+pref("extensions.formautofill.creditCards.enabled", false);
+
+// --- Sync (機能は残す、既定は未接続・宣伝なし) ---
+pref("identity.fxaccounts.enabled", true);
+
+// --- 追加の初回通信止め (同意ゲートで有効化するものを含む) ---
+pref("toolkit.telemetry.dap_enabled", false);
+pref("browser.messaging-system.whatsNewPanel.enabled", false);
+// メディア部品 (Widevine / OpenH264) の取得は更新同意の対象にする。
+pref("media.gmp-provider.enabled", false);
+pref("app.update.langpack.enabled", false);
+// DoH は勝手に有効化しない (設定から明示的に有効化できる)。
+pref("network.trr.mode", 5);

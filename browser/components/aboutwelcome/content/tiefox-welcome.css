@@ -1,0 +1,232 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/* TieFox welcome: flat, no gradients, light/dark follows the OS theme. */
+
+:root {
+  --bg: #f4f4f5;
+  --card: #ffffff;
+  --text: #1c1c1e;
+  --muted: #5c5c60;
+  --border: #d8d8dc;
+  --accent: #b4232a;
+  --accent-text: #ffffff;
+  --choice-bg: #fafafa;
+  --notice-bg: #fdf3e3;
+  --notice-border: #e3c98a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #17171a;
+    --card: #222227;
+    --text: #f2f2f4;
+    --muted: #a8a8b0;
+    --border: #3a3a42;
+    --accent: #d6454d;
+    --accent-text: #ffffff;
+    --choice-bg: #28282f;
+    --notice-bg: #33291a;
+    --notice-border: #6b5836;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 32px 16px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, "Segoe UI", "Hiragino Kaku Gothic ProN",
+    "Yu Gothic UI", Meiryo, sans-serif;
+  line-height: 1.6;
+}
+
+.card {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 32px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+header {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+}
+
+.tai {
+  flex: none;
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+}
+
+h1 {
+  margin: 0 0 6px;
+  font-size: 28px;
+}
+
+h2 {
+  margin: 0 0 10px;
+  font-size: 20px;
+}
+
+.sub,
+.small {
+  color: var(--muted);
+}
+
+.small {
+  font-size: 13px;
+}
+
+.steps {
+  display: flex;
+  gap: 8px;
+  margin: 24px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border);
+}
+
+.steps li.done {
+  background: var(--accent);
+}
+
+.notice {
+  padding: 10px 14px;
+  border: 1px solid var(--notice-border);
+  border-radius: 8px;
+  background: var(--notice-bg);
+  font-size: 14px;
+}
+
+.step {
+  min-height: 280px;
+  padding-top: 12px;
+}
+
+.credit {
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 8px;
+  background: var(--choice-bg);
+}
+
+.credit p {
+  margin: 4px 0;
+}
+
+.choice {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin: 10px 0;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--choice-bg);
+  cursor: pointer;
+}
+
+.choice input {
+  margin-top: 5px;
+  accent-color: var(--accent);
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.choice small {
+  display: block;
+  color: var(--muted);
+}
+
+.choice.disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.summary {
+  padding-left: 20px;
+}
+
+footer {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.spacer {
+  flex: 1;
+}
+
+button {
+  padding: 10px 22px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+button:hover {
+  border-color: var(--muted);
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+button.secondary {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+button.ghost {
+  border-color: transparent;
+  color: var(--muted);
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+code {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.92em;
+}
+
+@media (max-width: 560px) {
+  .card {
+    padding: 20px;
+  }
+
+  header {
+    flex-direction: column;
+    text-align: center;
+  }
+}

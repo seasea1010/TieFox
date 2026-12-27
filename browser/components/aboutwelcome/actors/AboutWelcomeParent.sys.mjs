@@ -20,6 +20,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   FxAccounts: "resource://gre/modules/FxAccounts.sys.mjs",
   LangPackMatcher: "resource://gre/modules/LangPackMatcher.sys.mjs",
   NimbusFeatures: "resource://nimbus/ExperimentAPI.sys.mjs",
+  SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
   ShellService: "moz-src:///browser/components/shell/ShellService.sys.mjs",
   SpecialMessageActions:
     "resource://messaging-system/lib/SpecialMessageActions.sys.mjs",
@@ -144,6 +145,195 @@ async function waitForNimbusForAboutWelcome() {
   return nimbusReadyPromise;
 }
 
+
+// ---------------------------------------------------------------------------
+// TieFox welcome (about:welcome) actions.
+//
+// The welcome page is a self-contained static page: it does not use the
+// React bundle, Nimbus/ASRouter, or any built-in extension. All privileged
+// work goes through the "AWPage:TIEFOX_ACTION" message handled here.
+// Background services stay off (see browser/branding/tiefox/pref) until
+// the user turns them on in the consent step.
+// ---------------------------------------------------------------------------
+
+const TIEFOX_CUSTOM_ENGINES = {
+  "Brave Search": {
+    name: "Brave Search",
+    url: "https://search.brave.com/search?q={searchTerms}",
+    alias: "@brave",
+  },
+  Ecosia: {
+    name: "Ecosia",
+    url: "https://www.ecosia.org/search?q={searchTerms}",
+    alias: "@ecosia",
+  },
+};
+
+function tiefoxSetBool(name, value) {
+  Services.prefs.setBoolPref(name, !!value);
+}
+
+async function handleTieFoxAction(data, browser) {
+  try {
+    switch (data?.action) {
+      case "getState": {
+        let defaultEngine = null;
+        try {
+          defaultEngine = (await lazy.SearchService.getDefault())?.name ?? null;
+        } catch {}
+        return {
+          ok: true,
+          completed: Services.prefs.getBoolPref(
+            "tiefox.welcome.completed",
+            false
+          ),
+          consentVersion: Services.prefs.getIntPref(
+            "tiefox.consent.version",
+            0
+          ),
+          defaultEngine,
+          consent: {
+            securityLists: Services.prefs.getBoolPref(
+              "tiefox.consent.securityLists",
+              false
+            ),
+            updates: Services.prefs.getBoolPref(
+              "tiefox.consent.updates",
+              false
+            ),
+            searchSuggest: Services.prefs.getBoolPref(
+              "tiefox.consent.searchSuggest",
+              false
+            ),
+            crashReports: Services.prefs.getBoolPref(
+              "tiefox.consent.crashReports",
+              false
+            ),
+          },
+          isDefaultBrowser: AboutWelcomeParent.isDefaultBrowser(),
+        };
+      }
+      case "consent": {
+        const securityLists = !!data.securityLists;
+        const updates = !!data.updates;
+        const searchSuggest = !!data.searchSuggest;
+        const crashReports = !!data.crashReports;
+        Services.prefs.setIntPref("tiefox.consent.version", 1);
+        tiefoxSetBool("tiefox.consent.securityLists", securityLists);
+        tiefoxSetBool("tiefox.consent.updates", updates);
+        tiefoxSetBool("tiefox.consent.searchSuggest", searchSuggest);
+        tiefoxSetBool("tiefox.consent.crashReports", crashReports);
+        // Telemetry stays off no matter what was chosen.
+        tiefoxSetBool("toolkit.telemetry.unified", false);
+        tiefoxSetBool("datareporting.policy.dataSubmissionEnabled", false);
+        tiefoxSetBool("datareporting.healthreport.uploadEnabled", false);
+        // Safe Browsing + Remote Settings security lists.
+        if (securityLists) {
+          Services.prefs.setStringPref(
+            "services.settings.server",
+            "https://firefox.settings.services.mozilla.com/v1"
+          );
+          Services.prefs.setIntPref("services.settings.poll_interval", 86400);
+        } else {
+          Services.prefs.setStringPref(
+            "services.settings.server",
+            "data:,#remote-settings-dummy/v1"
+          );
+          Services.prefs.setIntPref(
+            "services.settings.poll_interval",
+            31536000
+          );
+        }
+        tiefoxSetBool("browser.safebrowsing.malware.enabled", securityLists);
+        tiefoxSetBool("browser.safebrowsing.phishing.enabled", securityLists);
+        tiefoxSetBool(
+          "browser.safebrowsing.downloads.remote.enabled",
+          securityLists
+        );
+        // Extension / system add-on update checks.
+        tiefoxSetBool("extensions.update.enabled", updates);
+        tiefoxSetBool("extensions.systemAddon.update.enabled", updates);
+        tiefoxSetBool("extensions.getAddons.cache.enabled", updates);
+        tiefoxSetBool("media.gmp-provider.enabled", updates);
+        tiefoxSetBool("app.update.langpack.enabled", updates);
+        // Search suggestions send typed text to the search engine.
+        tiefoxSetBool("browser.search.suggest.enabled", searchSuggest);
+        tiefoxSetBool("browser.urlbar.suggest.searches", searchSuggest);
+        // Crash reports: manual sending only, never automatic.
+        tiefoxSetBool(
+          "browser.tabs.crashReporting.sendReport",
+          crashReports
+        );
+        tiefoxSetBool(
+          "browser.crashReports.unsubmittedCheck.enabled",
+          crashReports
+        );
+        tiefoxSetBool(
+          "browser.crashReports.unsubmittedCheck.autoSubmit2",
+          false
+        );
+        return { ok: true };
+      }
+      case "search": {
+        const name = String(data.engine || "");
+        await lazy.SearchService.init();
+        let engine = lazy.SearchService.getEngineByName(name);
+        if (!engine && TIEFOX_CUSTOM_ENGINES[name]) {
+          engine = await lazy.SearchService.addUserEngine(
+            TIEFOX_CUSTOM_ENGINES[name]
+          );
+        }
+        if (!engine) {
+          return { ok: false, error: "unknown-engine" };
+        }
+        await lazy.SearchService.setDefault(
+          engine,
+          lazy.SearchService.CHANGE_REASON.USER
+        );
+        return { ok: true, engine: engine.name };
+      }
+      case "sync": {
+        if (data.choice === "firefox") {
+          await lazy.SpecialMessageActions.handleAction(
+            {
+              type: "SHOW_FIREFOX_ACCOUNTS",
+              data: { entrypoint: "tiefox-welcome", where: "tab" },
+            },
+            browser
+          );
+        }
+        // "none" (and the not-yet-available Google Sync) need no action:
+        // Sync simply stays unconnected.
+        return { ok: true };
+      }
+      case "import": {
+        await lazy.SpecialMessageActions.handleAction(
+          { type: "SHOW_MIGRATION_WIZARD" },
+          browser
+        );
+        return { ok: true };
+      }
+      case "defaultBrowser": {
+        await lazy.SpecialMessageActions.handleAction(
+          { type: "SET_DEFAULT_BROWSER" },
+          browser
+        );
+        return { ok: true, isDefaultBrowser: AboutWelcomeParent.isDefaultBrowser() };
+      }
+      case "finish": {
+        tiefoxSetBool("tiefox.welcome.completed", true);
+        tiefoxSetBool(DID_SEE_ABOUT_WELCOME_PREF, true);
+        return { ok: true };
+      }
+      default:
+        return { ok: false, error: "unknown-action" };
+    }
+  } catch (e) {
+    lazy.log.debug(`TieFox welcome action failed: ${e}`);
+    return { ok: false, error: String(e?.message || e) };
+  }
+}
+
 class AboutWelcomeObserver {
   constructor() {
     Services.obs.addObserver(this, "quit-application");
@@ -223,6 +413,14 @@ export class AboutWelcomeParent extends JSWindowActorParent {
     }
     this.RegionHomeObserver?.stop();
 
+    if (
+      !Services.prefs.getBoolPref(
+        "datareporting.policy.dataSubmissionEnabled",
+        false
+      )
+    ) {
+      return;
+    }
     lazy.Telemetry.sendTelemetry({
       event: "SESSION_END",
       event_context: {
@@ -251,6 +449,8 @@ export class AboutWelcomeParent extends JSWindowActorParent {
           lazy.log.debug(`Fails to set ${DID_SEE_ABOUT_WELCOME_PREF}.`);
         }
         break;
+      case "AWPage:TIEFOX_ACTION":
+        return handleTieFoxAction(data, browser);
       case "AWPage:SPECIAL_ACTION":
         return lazy.SpecialMessageActions.handleAction(data, browser);
       case "AWPage:FXA_METRICS_FLOW_URI":

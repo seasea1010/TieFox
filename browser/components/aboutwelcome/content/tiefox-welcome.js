@@ -1,0 +1,288 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+// TieFox welcome (about:welcome).
+// Self-contained: no React bundle, no Nimbus/ASRouter, no built-in
+// extension, and no network access from this page. Privileged work
+// (prefs, search engine, migration wizard, default browser) goes
+// through the AboutWelcome JSWindowActor via AWSendToParent, which
+// AboutWelcomeChild exports into this page.
+
+"use strict";
+
+const ENGINES = [
+  { name: "Google", note: "いちばん定番の検索エンジン" },
+  { name: "DuckDuckGo", note: "追跡しないことを掲げる検索エンジン" },
+  { name: "Brave Search", note: "Braveの独立インデックス検索" },
+  { name: "Bing", note: "Microsoftの検索エンジン" },
+  { name: "Ecosia", note: "収益で植林する検索エンジン" },
+];
+
+const STEP_LABELS = [
+  "はじめに",
+  "通信の同意",
+  "検索",
+  "同期",
+  "引っ越し",
+  "既定ブラウザ",
+  "完了",
+];
+
+const state = {
+  step: 0,
+  engine: "DuckDuckGo",
+  sync: "none",
+  imported: false,
+  madeDefault: false,
+  actorAvailable: typeof window.AWSendToParent === "function",
+  previouslyCompleted: false,
+  busy: false,
+};
+
+function el(id) {
+  return document.getElementById(id);
+}
+
+function showNotice(message) {
+  const notice = el("notice");
+  if (!message) {
+    notice.hidden = true;
+    notice.textContent = "";
+    return;
+  }
+  notice.hidden = false;
+  notice.textContent = message;
+}
+
+async function send(action, data) {
+  if (!state.actorAvailable) {
+    showNotice(
+      "この画面から設定を保存できませんでした。設定画面から同じ内容を変更できます。"
+    );
+    return { ok: false, error: "actor-unavailable" };
+  }
+  try {
+    const result = await window.AWSendToParent("TIEFOX_ACTION", {
+      action,
+      ...data,
+    });
+    if (result && result.ok === false) {
+      showNotice(
+        "保存に失敗しました（" +
+          (result.error || "不明なエラー") +
+          "）。設定画面から変更できます。"
+      );
+    } else {
+      showNotice("");
+    }
+    return result || { ok: true };
+  } catch (e) {
+    showNotice("保存に失敗しました。設定画面から変更できます。");
+    return { ok: false, error: String(e) };
+  }
+}
+
+function buildEngineList() {
+  const list = el("engineList");
+  for (const engine of ENGINES) {
+    const label = document.createElement("label");
+    label.className = "choice";
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = "engine";
+    input.value = engine.name;
+    input.checked = engine.name === state.engine;
+    input.addEventListener("change", () => {
+      state.engine = engine.name;
+    });
+    const span = document.createElement("span");
+    const strong = document.createElement("strong");
+    strong.textContent = engine.name;
+    const small = document.createElement("small");
+    small.textContent = engine.note;
+    span.append(strong, small);
+    label.append(input, span);
+    list.append(label);
+  }
+}
+
+function buildDots() {
+  const dots = el("stepDots");
+  STEP_LABELS.forEach((label, i) => {
+    const li = document.createElement("li");
+    li.title = label;
+    li.dataset.index = String(i);
+    dots.append(li);
+  });
+}
+
+function render() {
+  document.querySelectorAll(".step").forEach(section => {
+    section.hidden = Number(section.dataset.step) !== state.step;
+  });
+  document.querySelectorAll("#stepDots li").forEach(li => {
+    li.classList.toggle("done", Number(li.dataset.index) <= state.step);
+  });
+  el("backButton").hidden = state.step === 0;
+  el("skipButton").hidden = state.step === STEP_LABELS.length - 1;
+  el("nextButton").textContent =
+    state.step === 0
+      ? "始める"
+      : state.step === STEP_LABELS.length - 1
+        ? "TieFoxを使う"
+        : "次へ";
+  if (state.step === STEP_LABELS.length - 1) {
+    renderSummary();
+  }
+}
+
+function consentChoices() {
+  return {
+    securityLists: el("consentSecurity").checked,
+    updates: el("consentUpdates").checked,
+    searchSuggest: el("consentSuggest").checked,
+    crashReports: el("consentCrash").checked,
+  };
+}
+
+function renderSummary() {
+  const consent = consentChoices();
+  const items = [
+    "安全系リストの更新：" + (consent.securityLists ? "オン" : "オフ"),
+    "拡張機能の更新確認：" + (consent.updates ? "オン" : "オフ"),
+    "検索サジェスト：" + (consent.searchSuggest ? "オン" : "オフ"),
+    "検索エンジン：" + state.engine,
+    "同期：" + (state.sync === "firefox" ? "Firefox Sync" : "使わない"),
+    "インポート：" + (state.imported ? "画面を開きました" : "しない"),
+    "既定のブラウザ：" + (state.madeDefault ? "TieFoxに設定" : "変更なし"),
+  ];
+  const summary = el("summary");
+  summary.textContent = "";
+  for (const item of items) {
+    const li = document.createElement("li");
+    li.textContent = item;
+    summary.append(li);
+  }
+}
+
+async function applyStep(step) {
+  if (step === 1) {
+    await send("consent", consentChoices());
+  } else if (step === 2) {
+    await send("search", { engine: state.engine });
+  } else if (step === 3) {
+    state.sync =
+      document.querySelector('input[name="sync"]:checked')?.value || "none";
+    await send("sync", { choice: state.sync });
+  }
+}
+
+async function finish() {
+  await send("finish", {});
+  window.location.href = "about:home";
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+  buildDots();
+  buildEngineList();
+  render();
+
+  if (!state.actorAvailable) {
+    showNotice(
+      "この画面から設定を保存できませんでした。設定画面から同じ内容を変更できます。"
+    );
+  } else {
+    const result = await send("getState", {});
+    if (result?.ok) {
+      state.previouslyCompleted = !!result.completed;
+      if (result.completed && result.consent) {
+        el("consentSecurity").checked = !!result.consent.securityLists;
+        el("consentUpdates").checked = !!result.consent.updates;
+        el("consentSuggest").checked = !!result.consent.searchSuggest;
+        el("consentCrash").checked = !!result.consent.crashReports;
+      }
+      if (result.defaultEngine) {
+        const known = ENGINES.some(e => e.name === result.defaultEngine);
+        if (known) {
+          state.engine = result.defaultEngine;
+          document
+            .querySelectorAll('input[name="engine"]')
+            .forEach(
+              input => (input.checked = input.value === state.engine)
+            );
+        }
+      }
+      if (result.isDefaultBrowser) {
+        el("defaultText").textContent =
+          "TieFoxはすでに既定のブラウザになっています。";
+        el("defaultButton").disabled = true;
+        state.madeDefault = true;
+      }
+    }
+  }
+
+  el("nextButton").addEventListener("click", async () => {
+    if (state.busy) {
+      return;
+    }
+    state.busy = true;
+    el("nextButton").disabled = true;
+    try {
+      if (state.step === STEP_LABELS.length - 1) {
+        await finish();
+        return;
+      }
+      await applyStep(state.step);
+      state.step += 1;
+      render();
+      document
+        .querySelector('.step[data-step="' + state.step + '"] h2')
+        ?.focus?.();
+    } finally {
+      state.busy = false;
+      el("nextButton").disabled = false;
+    }
+  });
+
+  el("backButton").addEventListener("click", () => {
+    state.step = Math.max(0, state.step - 1);
+    render();
+  });
+
+  el("skipButton").addEventListener("click", async () => {
+    if (state.previouslyCompleted) {
+      // Re-opening about:welcome later: skipping must not overwrite
+      // the choices the user already made.
+      await finish();
+      return;
+    }
+    // Skipping keeps every background service off. That is a valid
+    // choice, and it is recorded so first-run does not nag again.
+    await send("consent", {
+      securityLists: false,
+      updates: false,
+      searchSuggest: false,
+      crashReports: false,
+    });
+    await finish();
+  });
+
+  el("importButton").addEventListener("click", async () => {
+    const result = await send("import", {});
+    if (result?.ok) {
+      state.imported = true;
+      showNotice("インポート画面を開きました。終わったらこのタブに戻ってください。");
+    }
+  });
+
+  el("defaultButton").addEventListener("click", async () => {
+    const result = await send("defaultBrowser", {});
+    if (result?.ok) {
+      state.madeDefault = true;
+      el("defaultText").textContent = result.isDefaultBrowser
+        ? "TieFoxが既定のブラウザになりました。"
+        : "既定ブラウザの設定を開きました。OSの画面でTieFoxを選んでください。";
+    }
+  });
+});
