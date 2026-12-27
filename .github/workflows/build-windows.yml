@@ -62,7 +62,7 @@ jobs:
         run: |
           export PATH="/c/Program Files/7-Zip:/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
           time ./mach package
-          ls -lh obj-tiefox-win64/dist/*.zip obj-tiefox-win64/dist/install/sea/*.exe 2>/dev/null || ls -lh obj-tiefox-win64/dist/
+          ls -lh obj-tiefox-win64/dist/*.zip obj-tiefox-win64/dist/*.exe 2>/dev/null || ls -lh obj-tiefox-win64/dist/
           sccache --show-stats || true
       - name: Upload artifact
         uses: actions/upload-artifact@v7
@@ -70,5 +70,5 @@ jobs:
           name: TieFox-windows-x64
           path: |
             obj-tiefox-win64/dist/*.zip
-            obj-tiefox-win64/dist/install/sea/*.exe
+            obj-tiefox-win64/dist/*.exe
           if-no-files-found: error
