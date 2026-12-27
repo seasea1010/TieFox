@@ -18,11 +18,11 @@ jobs:
       MOZCONFIG: ${{ github.workspace }}/tiefox/mozconfig.macos
       MOZBUILD_STATE_PATH: ${{ github.workspace }}/mozbuild
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 1
       - name: sccache
-        uses: mozilla-actions/sccache-action@v0.0.9
+        uses: mozilla-actions/sccache-action@v0.0.11
       - name: Bootstrap
         run: time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop' || true
       - name: Build
@@ -34,7 +34,7 @@ jobs:
           time ./mach package
           ls -lh obj-tiefox-macos/dist/*.dmg obj-tiefox-macos/dist/*.tar.* 2>/dev/null || ls -lh obj-tiefox-macos/dist/
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: TieFox-macos-arm64
           path: |
