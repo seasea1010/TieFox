@@ -36,6 +36,11 @@ jobs:
         run: |
           export PATH="$(brew --prefix llvm)/bin:$PATH" MOZCONFIG=$PWD/tiefox/mozconfig.macos MOZBUILD_STATE_PATH=$PWD/mozbuild; printf 'ac_add_options --disable-bootstrap\nac_add_options --without-wasm-sandboxed-libraries\nac_add_options --with-l10n-base=$PWD/l10n\nac_add_options --enable-ui-locale=ja\n' >> tiefox/mozconfig.macos; time ./mach build
           sccache --show-stats || true
+      - name: Bundle uBlock Origin (Firefox edition)
+        run: |
+          mkdir -p obj-tiefox-macos/dist/bin/distribution/extensions
+          curl -L --retry 3 -o obj-tiefox-macos/dist/bin/distribution/extensions/uBlock0@raymondhill.net.xpi https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi
+          ls -lh obj-tiefox-macos/dist/bin/distribution/extensions/
       - name: Package
         run: |
           export PATH="$(brew --prefix llvm)/bin:$PATH" MOZCONFIG=$PWD/tiefox/mozconfig.macos MOZBUILD_STATE_PATH=$PWD/mozbuild; time ./mach package
