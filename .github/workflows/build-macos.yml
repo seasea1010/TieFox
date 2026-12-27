@@ -76,12 +76,11 @@ jobs:
       - name: Package
         run: |
           export PATH="$(brew --prefix llvm)/bin:$PATH" MOZCONFIG=$PWD/tiefox/mozconfig.macos MOZBUILD_STATE_PATH=$PWD/mozbuild; time ./mach package
-          ls -lh obj-tiefox-macos/dist/*.dmg obj-tiefox-macos/dist/*.tar.* 2>/dev/null || ls -lh obj-tiefox-macos/dist/
+          VER=$(cat browser/config/version.txt); for f in obj-tiefox-macos/dist/*.dmg; do [ -e "$f" ] && mv "$f" "obj-tiefox-macos/dist/TieFox-$VER.dmg"; done; ls -lh obj-tiefox-macos/dist/TieFox-*.dmg
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
           name: TieFox-macos-arm64
           path: |
-            obj-tiefox-macos/dist/*.dmg
-            obj-tiefox-macos/dist/*.tar.*
+            obj-tiefox-macos/dist/TieFox-*.dmg
           if-no-files-found: error
