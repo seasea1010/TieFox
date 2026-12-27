@@ -60,6 +60,10 @@ pref("tiefox.tor.bridge.enabled", false);
 pref("tiefox.tor.bridge.lines", "");
 pref("tiefox.tor.onionLocation", false);
 pref("tiefox.tor.installedVersion", "");
+// TieFox: Sync choice from about:welcome. "none" (default, Sync
+// stays unconnected) or "firefox". Google Sync is a future
+// switchable alternative; see the welcome Sync step.
+pref("tiefox.sync.choice", "none");
 // If enabled, install origin permission verification happens after addons are downloaded.
 pref("extensions.postDownloadThirdPartyPrompt", true);
 
