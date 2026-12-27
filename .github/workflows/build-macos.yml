@@ -57,6 +57,7 @@ jobs:
           rm -rf tieblock-src
           git clone https://github.com/seasea1010/Tieblock-Origin.git tieblock-src
           git -C tieblock-src checkout "$TIEBLOCK_REF"
+          python3 tieblock-src/tools/validate-tieblock.py
           make -C tieblock-src firefox
           mkdir -p obj-tiefox-macos/dist/bin/distribution/extensions
           cp tieblock-src/dist/build/tieblock.firefox.xpi "obj-tiefox-macos/dist/bin/distribution/extensions/tieblock-origin@seasea1010.github.io.xpi"
