@@ -143,6 +143,7 @@ EXTRA_JS_MODULES += [
     "TieFoxEasterEggs.sys.mjs",
     "TieFoxInit.sys.mjs",
     "TieFoxSiteRestriction.sys.mjs",
+    "TieFoxTor.sys.mjs",
     "TieFoxUserChrome.sys.mjs",
     "TransientPrefs.sys.mjs",
     "UpdatePolicyEnforcer.sys.mjs",

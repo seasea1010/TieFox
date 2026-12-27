@@ -238,3 +238,10 @@ pref("extensions.update.requireBuiltInCerts", false);
 pref("extensions.experiments.enabled", false);
 pref("tiefox.specialExtensions.enabled", false);
 pref("tiefox.specialExtensions.registry", "");
+
+// --- Torウィンドウ土台 (Phase 1: 既定オフ・同意なし。Torバイナリ取得も接続もしない) ---
+pref("tiefox.tor.enabled", false);
+pref("tiefox.tor.consent", false);
+pref("tiefox.tor.socksHost", "127.0.0.1");
+pref("tiefox.tor.socksPort", 9050);
+pref("tiefox.tor.containerId", 0);
