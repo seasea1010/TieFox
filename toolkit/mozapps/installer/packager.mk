@@ -183,7 +183,9 @@ hg-bundle:
 	$(MKDIR) -p $(DIST)/$(PKG_SRCPACK_PATH)
 	$(CREATE_HG_BUNDLE_CMD)
 
-ALL_LOCALES = $(if $(filter en-US,$(LOCALES)),$(LOCALES),$(LOCALES) en-US)
+# TieFox: direct non-en-US build has no MOZ_CHROME_MULTILOCALE and
+# no en-US chrome in dist; package only the built locale (AB_CD).
+ALL_LOCALES = $(if $(LOCALES),$(if $(filter en-US,$(LOCALES)),$(LOCALES),$(LOCALES) en-US),$(AB_CD))
 
 # Firefox uses @RESPATH@.
 # Fennec uses @BINPATH@ and doesn't have the @RESPATH@ variable defined.
