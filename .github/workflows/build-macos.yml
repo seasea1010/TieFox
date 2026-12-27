@@ -23,6 +23,8 @@ jobs:
           fetch-depth: 1
       - name: sccache
         uses: mozilla-actions/sccache-action@v0.0.11
+      - name: Install LLVM (lld)
+        run: brew install llvm
       - name: Bootstrap
         run: time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop' || true
       - name: Fetch Japanese l10n
