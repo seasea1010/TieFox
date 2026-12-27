@@ -24,7 +24,7 @@
 
 # The installer's certificate name and issuer expected by the stub installer
 !define CertNameDownload   "seasea1010"
-!define CertIssuerDownload ""
+!define CertIssuerDownload "seasea1010"
 
 # Dialog units are used so the UI displays correctly with the system's DPI
 # settings.
