@@ -13,7 +13,7 @@
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
-    <EnableMsixTooling>false</EnableMsixTooling>
+    <EnableMsixTooling>true</EnableMsixTooling>
     <ApplicationIcon>tiefox.ico</ApplicationIcon>
     <Version Condition="'$(Version)'==''">0.1.0</Version>
     <FileVersion>$(Version).0</FileVersion>
