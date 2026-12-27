@@ -21,14 +21,14 @@ jobs:
       - name: Disable autocrlf
         shell: pwsh
         run: git config --global core.autocrlf false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 1
       - name: Install MozillaBuild
         shell: pwsh
         run: choco install -y mozillabuild --version 4.0.2; choco install -y nasm llvm wixtoolset 7zip; Copy-Item 'C:/Program Files/7-Zip/7z.exe' 'C:/Program Files/7-Zip/7zz.exe'
       - name: sccache
-        uses: mozilla-actions/sccache-action@v0.0.9
+        uses: mozilla-actions/sccache-action@v0.0.11
       - name: Bootstrap
         shell: bash
         run: |
@@ -65,7 +65,7 @@ jobs:
           ls -lh obj-tiefox-win64/dist/*.zip obj-tiefox-win64/dist/install/sea/*.exe 2>/dev/null || ls -lh obj-tiefox-win64/dist/
           sccache --show-stats || true
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: TieFox-windows-x64
           path: |
