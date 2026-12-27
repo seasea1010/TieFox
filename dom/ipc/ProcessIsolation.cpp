@@ -443,6 +443,20 @@ static IsolationBehavior IsolationBehaviorForURI(nsIURI* aURI, bool aIsSubframe,
     return IsolationBehavior::Parent;
   }
 
+  if (scheme == "ftp"_ns || scheme == "ftps"_ns) {
+    // TieFox FTP loads the privileged about:tiefox-ftp listing page
+    // (the typed ftp:// URI stays as originalURI); isolate it like
+    // that about: page so it runs in the parent process, where the
+    // socket transport service is available.
+    nsCOMPtr<nsIURI> aboutURI;
+    if (NS_FAILED(NS_NewURI(getter_AddRefs(aboutURI),
+                            "about:tiefox-ftp"_ns))) {
+      return IsolationBehavior::Error;
+    }
+    return IsolationBehaviorForURI(aboutURI, aIsSubframe,
+                                   aForChannelCreationURI, aIsWorker);
+  }
+
   if (IsTieFoxInternalScheme(scheme)) {
     // TieFox internal schemes load about: documents; isolate them
     // exactly like the equivalent about: URI.

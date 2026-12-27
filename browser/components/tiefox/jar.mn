@@ -15,3 +15,6 @@ browser.jar:
     content/browser/tiefox/versions.js   (content/versions.js)
     content/browser/tiefox/diagnostics.html (content/diagnostics.html)
     content/browser/tiefox/diagnostics.js   (content/diagnostics.js)
+    content/browser/tiefox/ftp.html     (content/ftp.html)
+    content/browser/tiefox/ftp.css      (content/ftp.css)
+    content/browser/tiefox/ftp.js       (content/ftp.js)

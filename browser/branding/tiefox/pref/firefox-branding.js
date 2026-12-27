@@ -300,3 +300,11 @@ pref("app.feedback.baseURL", "https://tiefox.pages.dev/wiki/faq.html");
 pref("datareporting.policy.firstRunURL", "https://tiefox.pages.dev/wiki/license.html");
 pref("datareporting.healthreport.infoURL", "https://tiefox.pages.dev/wiki/license.html");
 pref("extensions.systemAddon.update.url", "");
+
+// --- FTP / FTPS (Firefox 88 で消えた FTP の再実装) ---
+// 平文 FTP はページ側で警告を出す。パスワードは保存しない。
+pref("tiefox.ftp.enabled", true);
+pref("tiefox.ftp.anonymousPassword", "tiefox@");
+pref("tiefox.ftp.connectTimeoutSec", 30);
+pref("tiefox.ftp.readTimeoutSec", 60);
+pref("tiefox.ftp.maxListingBytes", 4194304);

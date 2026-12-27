@@ -6,3 +6,5 @@ head = ''
 firefox-appdir = "browser"
 
 ["test_tiefox_schemes.js"]
+
+["test_tiefox_ftp.js"]
