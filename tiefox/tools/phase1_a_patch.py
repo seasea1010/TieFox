@@ -85,14 +85,16 @@ write(p, t)
 
 # --- 5. Japanese brand strings + jar.mn locale parameterisation ---
 ja = "browser/branding/tiefox/locales/ja"
-write(ja + "/brand.ftl",
-      "-brand-shorter-name = TieFox\n-brand-short-name = TieFox\n"
-      "-brand-shortcut-name = TieFox\n-brand-full-name = TieFox\n"
-      "-brand-product-name = TieFox\n-vendor-short-name = seasea1010\n"
-      'trademarkInfo = { "TieFoxはMozillaとは関係ありません。'
-      'Mozillaのオープンソースコードを基にしています。" }\n')
-write(ja + "/brand.properties",
-      "brandShorterName=TieFox\nbrandShortName=TieFox\nbrandFullName=TieFox\n")
+if not (ROOT / ja / "brand.ftl").exists():
+    write(ja + "/brand.ftl",
+        "-brand-shorter-name = TieFox\n-brand-short-name = TieFox\n"
+        "-brand-shortcut-name = TieFox\n-brand-full-name = TieFox\n"
+        "-brand-product-name = TieFox\n-vendor-short-name = seasea1010\n"
+        'trademarkInfo = { "TieFoxはMozillaとは関係ありません。'
+        'Mozillaのオープンソースコードを基にしています。" }\n')
+if not (ROOT / ja / "brand.properties").exists():
+    write(ja + "/brand.properties",
+        "brandShorterName=TieFox\nbrandShortName=TieFox\nbrandFullName=TieFox\n")
 p = "browser/branding/tiefox/locales/jar.mn"; t = read(p)
 t = t.replace("(en-US/**/*.ftl)", "(@AB_CD@/**/*.ftl)")
 t = t.replace("(en-US/brand.properties)", "(@AB_CD@/brand.properties)")
@@ -100,59 +102,58 @@ t = t.replace("# Unofficial branding only exists in en-US\n",
               "# TieFox branding exists in en-US and ja\n")
 write(p, t)
 
-# --- 6. Default prefs (branding pref file) ---
-write("browser/branding/tiefox/pref/firefox-branding.js", '''/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
-
-// TieFox default prefs (Phase 0.1 + Phase 1-A): no Mozilla phone-home,
-// support/update URLs point at the TieFox site, Firefox-compatible UA.
-pref("startup.homepage_override_url", "");
-pref("startup.homepage_welcome_url", "");
-pref("startup.homepage_welcome_url.additional", "");
-pref("browser.startup.homepage", "about:home");
-pref("app.update.url", "https://tiefox.pages.dev/update.xml");
-pref("app.update.url.manual", "https://tiefox.pages.dev/download/");
-pref("app.update.url.details", "https://tiefox.pages.dev/download/");
-pref("app.update.auto", false);
-pref("app.update.interval", 86400);
-pref("app.support.baseURL", "https://tiefox.pages.dev/support/");
-pref("app.feedback.baseURL", "https://tiefox.pages.dev/feedback/");
-pref("general.useragent.compatMode.firefox", true);
-pref("datareporting.healthreport.uploadEnabled", false);
-pref("datareporting.policy.dataSubmissionEnabled", false);
-pref("datareporting.policy.firstRunURL", "https://tiefox.pages.dev/privacy/");
-pref("datareporting.healthreport.infoURL", "https://tiefox.pages.dev/privacy/");
-pref("toolkit.telemetry.enabled", false);
-pref("toolkit.telemetry.unified", false);
-pref("toolkit.telemetry.archive.enabled", false);
-pref("toolkit.telemetry.server", "");
-pref("browser.ping-centre.telemetry", false);
-pref("app.normandy.enabled", false);
-pref("app.normandy.api_url", "");
-pref("app.shield.optoutstudies.enabled", false);
-pref("extensions.pocket.enabled", false);
-pref("extensions.systemAddon.update.enabled", false);
-pref("browser.newtabpage.activity-stream.showSponsored", false);
-pref("browser.newtabpage.activity-stream.showSponsoredTopSites", false);
-pref("browser.newtabpage.activity-stream.feeds.section.topstories", false);
-pref("browser.urlbar.suggest.quicksuggest.sponsored", false);
-pref("browser.topsites.contile.endpoint", "");
-pref("browser.partnerlink.attributionURL", "");
-pref("browser.newtabpage.activity-stream.unifiedAds.endpoint", "");
-pref("browser.search.update", false);
-pref("browser.region.update.enabled", false);
-pref("extensions.getAddons.cache.enabled", false);
-pref("extensions.htmlaboutaddons.recommendations.enabled", false);
-pref("browser.discovery.enabled", false);
-pref("browser.uitour.enabled", false);
-pref("browser.messaging-system.whatsNewPanel.enabled", false);
-pref("network.captive-portal-service.enabled", false);
-pref("network.connectivity-service.enabled", false);
-pref("signon.rememberSignons", false);
-pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
-pref("devtools.selfxss.count", 5);
-''')
+# --- 6. Default prefs: append only missing ones (担当B privacy prefs
+# already in this file must be preserved; existing values win) ---
+p = "browser/branding/tiefox/pref/firefox-branding.js"; t = read(p)
+my_prefs = [
+    ("browser.startup.homepage", '"about:home"'),
+    ("app.update.url", '"https://tiefox.pages.dev/update.xml"'),
+    ("app.update.url.manual", '"https://tiefox.pages.dev/download/"'),
+    ("app.update.url.details", '"https://tiefox.pages.dev/download/"'),
+    ("app.update.auto", "false"),
+    ("app.support.baseURL", '"https://tiefox.pages.dev/support/"'),
+    ("app.feedback.baseURL", '"https://tiefox.pages.dev/feedback/"'),
+    ("general.useragent.compatMode.firefox", "true"),
+    ("datareporting.healthreport.uploadEnabled", "false"),
+    ("datareporting.policy.dataSubmissionEnabled", "false"),
+    ("datareporting.policy.firstRunURL", '"https://tiefox.pages.dev/privacy/"'),
+    ("datareporting.healthreport.infoURL", '"https://tiefox.pages.dev/privacy/"'),
+    ("toolkit.telemetry.enabled", "false"),
+    ("toolkit.telemetry.unified", "false"),
+    ("toolkit.telemetry.archive.enabled", "false"),
+    ("toolkit.telemetry.server", '""'),
+    ("browser.ping-centre.telemetry", "false"),
+    ("app.normandy.enabled", "false"),
+    ("app.normandy.api_url", '""'),
+    ("app.shield.optoutstudies.enabled", "false"),
+    ("extensions.pocket.enabled", "false"),
+    ("extensions.systemAddon.update.enabled", "false"),
+    ("browser.newtabpage.activity-stream.showSponsored", "false"),
+    ("browser.newtabpage.activity-stream.showSponsoredTopSites", "false"),
+    ("browser.newtabpage.activity-stream.feeds.section.topstories", "false"),
+    ("browser.urlbar.suggest.quicksuggest.sponsored", "false"),
+    ("browser.topsites.contile.endpoint", '""'),
+    ("browser.partnerlink.attributionURL", '""'),
+    ("browser.newtabpage.activity-stream.unifiedAds.endpoint", '""'),
+    ("browser.search.update", "false"),
+    ("browser.region.update.enabled", "false"),
+    ("extensions.getAddons.cache.enabled", "false"),
+    ("extensions.htmlaboutaddons.recommendations.enabled", "false"),
+    ("browser.discovery.enabled", "false"),
+    ("browser.uitour.enabled", "false"),
+    ("browser.messaging-system.whatsNewPanel.enabled", "false"),
+    ("network.captive-portal-service.enabled", "false"),
+    ("network.connectivity-service.enabled", "false"),
+    ("signon.rememberSignons", "false"),
+    ("toolkit.legacyUserProfileCustomizations.stylesheets", "true"),
+]
+missing = [(n, v) for n, v in my_prefs if f'pref("{n}"' not in t]
+if missing:
+    t = t.rstrip("\n") + "\n\n// TieFox Phase 1-A: update/support URLs, UA compat, password/userChrome defaults\n"
+    for n, v in missing:
+        t += f'pref("{n}", {v});\n'
+    print("branding prefs appended:", [n for n, _ in missing])
+write(p, t)
 
 # --- 7. firefox.js: user-facing Mozilla URLs -> tiefox.pages.dev ---
 # (edited directly because defaults/preferences load order would let
@@ -250,27 +251,9 @@ t = t.replace("with TieShields protection and the Tieblock Origin\ncontent block
               "with TieShields protection. The Tieblock Origin content\nblocker will be built in (Phase 1).")
 write(p, t)
 
-# --- 13. Build workflows: ja brand not overwritten, installer-only artifact ---
-for p, obj, ext, setup in (
-        (".github/workflows/build-windows.yml", "obj-tiefox-win64", "exe", "TieFox-Setup-$VER.exe"),
-        (".github/workflows/build-macos.yml", "obj-tiefox-macos", "dmg", "TieFox-$VER.dmg")):
-    t = read(p)
-    # do not clobber in-tree ja brand strings with en-US copies
-    if "[ -f browser/branding/tiefox/locales/ja/brand.ftl ]" not in t:
-        t = t.replace("cp -r browser/branding/tiefox/locales/en-US browser/branding/tiefox/locales/ja",
-                      "[ -f browser/branding/tiefox/locales/ja/brand.ftl ] || cp -r browser/branding/tiefox/locales/en-US browser/branding/tiefox/locales/ja")
-    # rename package output to the TieFox installer name
-    rename = ('VER=$(cat browser/config/version.txt); '
-              f'for f in {obj}/dist/*.{ext}; do [ -e "$f" ] && mv "$f" "{obj}/dist/{setup}"; done; '
-              f'ls -lh {obj}/dist/TieFox-*.{ext}')
-    if "TieFox-$VER" not in t and "TieFox-Setup-$VER" not in t:
-        t = re.sub(r"ls -lh " + re.escape(obj) + r"/dist/\*\.(?:zip|dmg)[^\n]*",
-                   rename.replace("\\", "\\\\"), t, count=1)
-    # artifact: installer only
-    t = t.replace(f"{obj}/dist/*.{ext}\n", f"{obj}/dist/TieFox-*.{ext}\n")
-    t = re.sub(r"\s+" + re.escape(obj) + r"/dist/\*\.tar\.\*\n", "\n", t)
-    write(p, t)
-    print(p, "TieFox-Setup/TieFox-$VER present:", "TieFox-" in read(p))
+# --- 13. Build workflow edits (installer-only artifact, ja guard) are
+# applied separately via the OAuth contents API: the Actions GITHUB_TOKEN
+# is not allowed to create/update workflow files.
 
 print("CHANGED:", len(changed))
 for c in changed:
