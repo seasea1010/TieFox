@@ -47,7 +47,11 @@ jobs:
       - name: Publish WinUI 3 setup (single file, self-contained)
         shell: pwsh
         run: |
-          dotnet publish tiefox/installer/TieFoxSetup/TieFoxSetup.csproj -c Release -r win-x64 --self-contained true -p:Version=$env:VERSION -p:PublishSingleFile=true -o publish
+          dotnet publish tiefox/installer/TieFoxSetup/TieFoxSetup.csproj -c Release -r win-x64 --self-contained true -p:Version=$env:VERSION -p:PublishSingleFile=true -o publish 2>&1 | Tee-Object publish.log
+          if ($LASTEXITCODE -ne 0) {
+            Get-Content publish.log -Tail 60 | ForEach-Object { Write-Host "::error::$($_.Replace('%','%25'))" }
+            throw "dotnet publish failed: $LASTEXITCODE"
+          }
           Get-ChildItem publish | Select-Object Name, Length
       - name: Rename and self-test
         shell: pwsh

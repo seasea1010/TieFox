@@ -1,5 +1,5 @@
 <!-- Tai, the TieFox shield fox. Flat original artwork for TieFox; not Mozilla artwork. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="50" height="40" viewBox="0 0 128 128" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" width="50" height="40" viewBox="14 22 100 80" fill="none">
 <path d="M64 4 L112 18 L112 60 C112 90 92 112 64 124 C36 112 16 90 16 60 L16 18 Z" fill="#8a0000"/>
 <path d="M64 12 L104 24 L104 60 C104 85 88 104 64 115 C40 104 24 85 24 60 L24 24 Z" fill="none" stroke="#ffffff" stroke-opacity="0.45" stroke-width="2"/>
 <polygon points="34.3,22.5 56.1,36.5 37.4,52.1" fill="#e86a17"/>
