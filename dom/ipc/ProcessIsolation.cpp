@@ -270,10 +270,10 @@ static bool IsTieFoxInternalScheme(const nsACString& aScheme) {
 
 static nsCString TieFoxAliasTarget(const nsACString& aName) {
   if (aName == "about"_ns) return "tiefox-about"_ns;
-  if (aName == "system-info"_ns || aName == "sysinfo"_ns ||
-      aName == "version"_ns) {
+  if (aName == "system-info"_ns || aName == "sysinfo"_ns) {
     return "si"_ns;
   }
+  if (aName == "version"_ns) return "versions"_ns;
   if (aName == "error"_ns || aName == "internal-error"_ns) {
     return "tiefox-error"_ns;
   }

@@ -26,6 +26,7 @@ const KNOWN = new Set([
   "support",
   "tiefox-about",
   "tiefox-error",
+  "versions",
 ]);
 const OPTS = { moduleExists: name => KNOWN.has(name) };
 
@@ -42,6 +43,16 @@ add_task(function test_identity_mapping() {
   }
   Assert.equal(resolveInternalSpec("tide://about", OPTS).aboutSpec, "about:tiefox-about");
   Assert.equal(resolveInternalSpec("tiefox://si", OPTS).aboutSpec, "about:si");
+  for (const scheme of INTERNAL_SCHEMES) {
+    Assert.equal(
+      resolveInternalSpec(scheme + "://versions", OPTS).aboutSpec,
+      "about:versions"
+    );
+  }
+  Assert.equal(
+    resolveInternalSpec("tiefox://version", OPTS).aboutSpec,
+    "about:versions"
+  );
   Assert.equal(resolveInternalSpec("tiefox://", OPTS).aboutSpec, "about:tiefox-about");
   Assert.equal(resolveInternalSpec("tiefox:settings", OPTS).aboutSpec, "about:settings");
 });
@@ -101,7 +112,7 @@ add_task(function test_handlers_registered() {
       scheme + " must not be loadable by web content"
     );
   }
-  for (const page of ["si", "tiefox-about", "tiefox-error"]) {
+  for (const page of ["si", "tiefox-about", "tiefox-error", "versions"]) {
     const module = Cc[
       "@mozilla.org/network/protocol/about;1?what=" + page
     ].getService(Ci.nsIAboutModule);

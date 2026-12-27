@@ -1,0 +1,133 @@
+<!doctype html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src chrome:; object-src 'none'; base-uri 'none'"
+    />
+    <title>バージョン情報 - TieFox</title>
+    <link rel="icon" type="image/png" href="chrome://branding/content/icon32.png" />
+    <link rel="stylesheet" href="chrome://browser/content/tiefox/tiefox.css" />
+    <link rel="stylesheet" href="chrome://browser/content/tiefox/versions.css" />
+    <script defer src="chrome://browser/content/tiefox/versions.js"></script>
+  </head>
+  <body>
+    <main class="tf-versions">
+      <!-- Layout follows chrome://version (Chromium
+           components/webui/version/resources/about_version.html):
+           logo block with company/copyright, then a label/value
+           table. Values are filled in by versions.js from local
+           sources only; nothing is sent anywhere. -->
+      <div id="logo">
+        <img alt="TieFox" src="chrome://branding/content/icon128.png" />
+        <div id="company">TieFox</div>
+        <div id="copyright"></div>
+      </div>
+
+      <table id="inner" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td class="label" id="application-label">TieFox</td>
+          <td class="version">
+            <span id="copy-content"><span id="version">取得中…</span></span>
+            <button
+              id="copy-to-clipboard"
+              class="copy-button"
+              type="button"
+              aria-label="バージョン文字列をコピー"
+              title="バージョン文字列をコピー"
+            ></button>
+          </td>
+        </tr>
+        <tr>
+          <td class="label">リビジョン</td>
+          <td class="version" id="revision">取得中…</td>
+        </tr>
+        <tr>
+          <td class="label">OS</td>
+          <td class="version" id="os">取得中…</td>
+        </tr>
+        <tr>
+          <td class="label">JavaScript</td>
+          <td class="version" id="js-engine">取得中…</td>
+        </tr>
+        <tr>
+          <td class="label">ユーザーエージェント</td>
+          <td class="version" id="useragent">取得中…</td>
+        </tr>
+        <tr>
+          <td class="label">コマンドライン</td>
+          <td class="version" id="command-line">取得中…</td>
+        </tr>
+        <tr>
+          <td class="label">実行ファイルのパス</td>
+          <td class="version" id="executable-path">取得中…</td>
+        </tr>
+        <tr>
+          <td class="label">プロファイルのパス</td>
+          <td class="version" id="profile-path">取得中…</td>
+        </tr>
+        <tr id="linker-section" hidden>
+          <td class="label">Linker</td>
+          <td class="version" id="linker">取得中…</td>
+        </tr>
+        <tr id="variations-source-section">
+          <td class="label">実験の取得元</td>
+          <td class="version" id="variations-source">取得中…</td>
+        </tr>
+        <tr id="variations-seed-section">
+          <td class="label">実験シード</td>
+          <td class="version" id="variations-seed">取得中…</td>
+        </tr>
+        <tr id="variations-cmd-section">
+          <td class="label">コマンドライン形式の実験</td>
+          <td class="version-wide" id="variations-cmd">取得中…</td>
+          <td>
+            <button
+              id="copy-variations-to-clipboard"
+              class="copy-button"
+              type="button"
+              aria-label="実験文字列をコピー"
+              title="実験文字列をコピー"
+            ></button>
+          </td>
+        </tr>
+        <tr id="variations-section">
+          <td class="label">有効な実験</td>
+          <td class="version" id="variations-list">取得中…</td>
+          <td>
+            <button
+              id="copy-active-variations-to-clipboard"
+              class="copy-button"
+              type="button"
+              aria-label="有効な実験をコピー"
+              title="有効な実験をコピー"
+            ></button>
+          </td>
+        </tr>
+        <tr id="sanitizer-section" hidden>
+          <td class="label">Sanitizer</td>
+          <td class="version" id="sanitizer"></td>
+        </tr>
+      </table>
+
+      <div class="tf-actions">
+        <button id="copy-all" type="button" class="primary">
+          全項目をコピー
+        </button>
+        <button id="refresh" type="button">再取得</button>
+      </div>
+      <p class="tf-note">
+        このページの情報はこの端末の中だけで取得・表示します。外部へ送信はしません。
+        コピーした内容にはプロファイルのパス等が含まれるので、共有する前に中身を確認してください。
+        より詳しい診断情報は <a href="tiefox://si">tiefox://si</a> と
+        <a href="tiefox://support">tiefox://support</a> にあります。
+      </p>
+      <div id="messages" role="alert" aria-live="polite" aria-relevant="additions"></div>
+    </main>
+  </body>
+</html>

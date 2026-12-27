@@ -10,7 +10,7 @@
  * as about:settings, tiefox://config the same as about:config, and so
  * on for every registered about: module, plus a small set of friendly
  * aliases (tiefox://extensions -> about:addons) and TieFox's own pages
- * (tiefox://about, tiefox://si).
+ * (tiefox://about, tiefox://si, tiefox://versions).
  *
  * The document URI stays in the spelling the user typed (the channel's
  * originalURI), while the result principal is the equivalent about:
@@ -34,7 +34,7 @@ export const INTERNAL_ALIASES = {
   about: "tiefox-about",
   "system-info": "si",
   sysinfo: "si",
-  version: "si",
+  version: "versions",
   error: "tiefox-error",
   "internal-error": "tiefox-error",
   extensions: "addons",
@@ -250,6 +250,7 @@ export class LumoProtocolHandler extends InternalProtocolHandler {
 
 const OWN_PAGES = {
   si: "chrome://browser/content/tiefox/si.html",
+  versions: "chrome://browser/content/tiefox/versions.html",
   "tiefox-about": "chrome://browser/content/tiefox/about.html",
   "tiefox-error": "chrome://browser/content/tiefox/error.html",
 };
@@ -298,4 +299,8 @@ export class AboutTieFoxAboutModule extends TieFoxAboutModule {
 
 export class AboutTieFoxErrorModule extends TieFoxAboutModule {
   page = "tiefox-error";
+}
+
+export class AboutVersionsModule extends TieFoxAboutModule {
+  page = "versions";
 }

@@ -1,0 +1,134 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/*
+ * tiefox://versions. Mirrors the chrome://version layout (logo block
+ * on top, label/value table below) using the shared TieFox internal
+ * page colors from tiefox.css, so it tracks light/dark and the OS
+ * accent like the other internal pages.
+ */
+
+main.tf-versions {
+  max-width: 860px;
+}
+
+#logo {
+  margin-bottom: 28px;
+}
+
+#logo img {
+  width: 72px;
+  height: 72px;
+  display: block;
+  margin-bottom: 12px;
+}
+
+#company {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+#copyright {
+  color: var(--tf-on-surface-variant);
+  font-size: 13px;
+  margin-top: 2px;
+}
+
+table#inner {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--tf-surface);
+  border: 1px solid var(--tf-outline);
+  border-radius: var(--tf-radius);
+  /* Keep the rounded corners while the table itself stays a table. */
+  overflow: hidden;
+}
+
+table#inner td {
+  text-align: start;
+  vertical-align: top;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--tf-outline);
+  overflow-wrap: anywhere;
+}
+
+table#inner tr:last-child td {
+  border-bottom: none;
+}
+
+table#inner td.label {
+  font-weight: 600;
+  color: var(--tf-on-surface-variant);
+  width: 220px;
+  min-width: 150px;
+  white-space: nowrap;
+}
+
+table#inner td.version,
+table#inner td.version-wide {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.92em;
+  width: 100%;
+}
+
+table#inner td.version-wide {
+  word-break: break-all;
+}
+
+#variations-list {
+  white-space: pre-line;
+}
+
+.copy-button {
+  /* Copy glyph drawn with borders, no emoji/icon font. */
+  position: relative;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
+  vertical-align: middle;
+  margin-inline-start: 8px;
+  flex: none;
+}
+
+.copy-button::before,
+.copy-button::after {
+  content: "";
+  position: absolute;
+  width: 11px;
+  height: 13px;
+  border: 1.6px solid currentColor;
+  border-radius: 2px;
+  background: var(--tf-surface);
+}
+
+.copy-button::before {
+  inset-inline-start: 11px;
+  top: 5px;
+  opacity: 0.55;
+}
+
+.copy-button::after {
+  inset-inline-start: 6px;
+  top: 10px;
+}
+
+#messages {
+  min-height: 1.4em;
+  color: var(--tf-on-surface-variant);
+  font-size: 13.5px;
+  margin-top: 10px;
+}
+
+@media (max-width: 640px) {
+  table#inner td.label {
+    width: 38%;
+    min-width: 105px;
+    white-space: normal;
+  }
+
+  table#inner td {
+    padding: 9px 10px;
+  }
+}

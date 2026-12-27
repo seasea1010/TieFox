@@ -10,3 +10,6 @@ browser.jar:
     content/browser/tiefox/about.js     (content/about.js)
     content/browser/tiefox/error.html   (content/error.html)
     content/browser/tiefox/error.js     (content/error.js)
+    content/browser/tiefox/versions.html (content/versions.html)
+    content/browser/tiefox/versions.css  (content/versions.css)
+    content/browser/tiefox/versions.js   (content/versions.js)
