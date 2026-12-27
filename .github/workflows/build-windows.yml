@@ -96,6 +96,17 @@ jobs:
           mkdir -p obj-tiefox-win64/dist/bin/distribution/extensions
           cp tieblock-src/dist/build/tieblock.firefox.xpi "obj-tiefox-win64/dist/bin/distribution/extensions/tieblock-origin@seasea1010.github.io.xpi"
           ls -lh obj-tiefox-win64/dist/bin/distribution/extensions/
+      - name: Bundle Cookie Switcher (standard extension)
+        shell: bash
+        run: |
+          # Cookie Switcher v1.2.0 (cookie-switcher@seasea1010.github.io):
+          # prebuilt unsigned XPI committed under tiefox/extensions/.
+          # TieFox enables permanent unsigned-XPI install (Phase 1), so
+          # distribution/extensions placement auto-installs it as a
+          # regular extension (disableable/removable, unlike Tieblock).
+          mkdir -p obj-tiefox-win64/dist/bin/distribution/extensions
+          cp "tiefox/extensions/cookie-switcher@seasea1010.github.io.xpi" obj-tiefox-win64/dist/bin/distribution/extensions/
+          ls -lh obj-tiefox-win64/dist/bin/distribution/extensions/
       - name: Package
         shell: bash
         run: |
