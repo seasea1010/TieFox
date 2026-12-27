@@ -18,3 +18,10 @@ if (!domain) {
 }
 document.getElementById("blocked-domain").textContent =
   domain || "（ドメイン不明）";
+// The fallback pref is one-shot; do not leave the host lying around.
+try {
+  Services.prefs.clearUserPref("tiefox.siteRestriction.lastBlockedHost");
+} catch {}
+document.getElementById("open-settings").addEventListener("click", () => {
+  location.href = "about:tiefox-settings";
+});

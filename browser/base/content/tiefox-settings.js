@@ -29,18 +29,31 @@ $("restriction-save").addEventListener("click", () => {
     $("restriction-domains").value
   );
   $("restriction-error").textContent = invalid.length
-    ? "ドメインとして読めなかったため保存しませんでした: " + invalid.join(", ")
+    ? "ドメインとして読めなかったため保存しませんでした: " +
+      invalid.join(", ") +
+      "（入力欄に残してあります。直して再保存してください）"
     : "";
-  refreshRestriction();
+  if (!invalid.length) {
+    $("restriction-domains").value = domains.join("\n");
+  }
   $("restriction-status").textContent =
     `保存しました（${domains.length} 件を制限中）`;
 });
 
 // --- userChrome.css editor ---
 let editingKind = "userChrome";
+let cssDirty = false;
 
 async function loadCss(kind) {
+  if (
+    cssDirty &&
+    kind !== editingKind &&
+    !window.confirm("未保存の変更があります。破棄して切り替えますか？")
+  ) {
+    return;
+  }
   editingKind = kind;
+  cssDirty = false;
   $("userchrome-editor").value = await TieFoxUserChrome.read(kind);
   $("userchrome-path").textContent =
     kind === "userContent"
@@ -65,13 +78,17 @@ $("userchrome-enabled").addEventListener("change", event => {
 });
 $("edit-userchrome").addEventListener("click", () => loadCss("userChrome"));
 $("edit-usercontent").addEventListener("click", () => loadCss("userContent"));
-$("userchrome-editor").addEventListener("input", updateWarnings);
+$("userchrome-editor").addEventListener("input", () => {
+  cssDirty = true;
+  updateWarnings();
+});
 $("userchrome-save").addEventListener("click", async () => {
   try {
     const path = await TieFoxUserChrome.write(
       $("userchrome-editor").value,
       editingKind
     );
+    cssDirty = false;
     $("userchrome-status").textContent =
       `保存しました: ${path}（次回起動時から反映）`;
   } catch (e) {
@@ -88,9 +105,8 @@ $("settings-search").addEventListener("input", event => {
     section.hidden = !!query && !haystack.toLowerCase().includes(query);
   }
   if (query === "fox") {
-    if (TieFoxEasterEggs.unlock("settings-fox", window)) {
-      rainTies();
-    }
+    TieFoxEasterEggs.unlock("settings-fox", window);
+    rainTies();
   }
 });
 

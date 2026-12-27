@@ -61,9 +61,8 @@ export const TieFoxInit = {
           TieFoxEasterEggs.unlock("key-sequence-tai", win);
           buffer = "";
         } else if (buffer.endsWith("muse")) {
-          if (TieFoxEasterEggs.unlock("muse-command", win)) {
-            win.openTrustedLinkIn?.("about:tiefox", "tab");
-          }
+          TieFoxEasterEggs.unlock("muse-command", win);
+          win.openTrustedLinkIn?.("about:tiefox", "tab");
           buffer = "";
         }
       } catch {}

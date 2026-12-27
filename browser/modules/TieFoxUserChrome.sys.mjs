@@ -25,6 +25,22 @@ export function userChromeWarnings(css) {
       "外部URLの参照が含まれています。画像などの読み込みで接続が発生します。"
     );
   }
+  let depth = 0;
+  let unbalanced = false;
+  for (const ch of text.replace(/\/\*[\s\S]*?\*\//g, "")) {
+    if (ch === "{") {
+      depth++;
+    } else if (ch === "}") {
+      depth--;
+      if (depth < 0) {
+        unbalanced = true;
+        break;
+      }
+    }
+  }
+  if (unbalanced || depth !== 0) {
+    warnings.push("波括弧 { } の対応が取れていないようです。保存前に確認してください。");
+  }
   if (/javascript:|expression\s*\(|-moz-binding/i.test(text)) {
     warnings.push(
       "スクリプト実行につながる記述が含まれています。信頼できるCSSだけを使ってください。"
@@ -89,6 +105,13 @@ export const TieFoxUserChrome = {
     await globalThis.IOUtils.makeDirectory(this.chromeDir(), {
       ignoreExisting: true,
     });
+    // Keep a one-generation backup so a bad edit is recoverable.
+    try {
+      const existing = await globalThis.IOUtils.readUTF8(path);
+      if (existing && existing !== String(css || "")) {
+        await globalThis.IOUtils.writeUTF8(path + ".bak", existing);
+      }
+    } catch {}
     await globalThis.IOUtils.writeUTF8(path, String(css || ""));
     return path;
   },

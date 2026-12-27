@@ -91,4 +91,23 @@ tai.addEventListener("click", () => {
   }
 });
 
+// Key sequences also work on this page itself (chrome-window key
+// handling only sees keys while the browser UI has focus).
+let keyBuffer = "";
+window.addEventListener("keydown", event => {
+  if (event.ctrlKey || event.metaKey || event.altKey) {
+    keyBuffer = "";
+    return;
+  }
+  if (!/^[a-z]$/i.test(event.key)) {
+    return;
+  }
+  keyBuffer = (keyBuffer + event.key.toLowerCase()).slice(-8);
+  if (keyBuffer.endsWith("tai")) {
+    TieFoxEasterEggs.unlock("key-sequence-tai", window);
+    keyBuffer = "";
+    render();
+  }
+});
+
 render();

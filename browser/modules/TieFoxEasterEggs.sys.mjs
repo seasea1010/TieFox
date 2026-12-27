@@ -93,11 +93,27 @@ export const TieFoxEasterEggs = {
     return { unlocked, total, percent: total ? Math.round((unlocked / total) * 100) : 0 };
   },
 
-  // Returns true when this call newly unlocked the egg (toast shown).
+  _isPrivateWindow(win) {
+    try {
+      return !!win?.docShell
+        ?.QueryInterface(globalThis.Ci.nsILoadContext)
+        ?.usePrivateBrowsing;
+    } catch {
+      return false;
+    }
+  },
+
+  // Returns true when the toast was shown. Achievements triggered from
+  // a private window are shown but never persisted, so private browsing
+  // leaves no trace in the profile.
   unlock(id, win = null) {
     const egg = byId.get(id);
     if (!egg || !this.isEnabled()) {
       return false;
+    }
+    if (this._isPrivateWindow(win)) {
+      this.showToast(egg, win);
+      return true;
     }
     const unlocked = this.unlockedIds();
     if (unlocked.includes(id)) {
@@ -136,7 +152,19 @@ export const TieFoxEasterEggs = {
   },
 
   _targetWindow(win) {
-    if (win?.document?.documentElement) {
+    const isXulDialog =
+      win?.document?.documentElement?.localName === "window";
+    if (win?.document?.documentElement && !isXulDialog) {
+      return win;
+    }
+    if (isXulDialog) {
+      try {
+        const browserWin =
+          globalThis.Services?.wm?.getMostRecentWindow("navigator:browser");
+        if (browserWin) {
+          return browserWin;
+        }
+      } catch {}
       return win;
     }
     try {
@@ -147,6 +175,14 @@ export const TieFoxEasterEggs = {
   },
 
   showToast(egg, win = null, { simulated = false } = {}) {
+    try {
+      return this._showToastInner(egg, win, { simulated });
+    } catch {
+      return false; // a toast failure must never break the trigger path
+    }
+  },
+
+  _showToastInner(egg, win = null, { simulated = false } = {}) {
     const target = this._targetWindow(win);
     if (!target) {
       return false;
@@ -154,6 +190,7 @@ export const TieFoxEasterEggs = {
     const doc = target.document;
     const XHTML = "http://www.w3.org/1999/xhtml";
     const el = doc.createElementNS(XHTML, "div");
+    el.setAttribute("data-tiefox-toast", "true");
     el.setAttribute("role", "status");
     el.setAttribute("aria-live", "polite");
     // Self-drawn shield-fox mark: simple shapes, no copied assets.
@@ -174,9 +211,10 @@ export const TieFoxEasterEggs = {
     el.children[1].children[0].textContent = heading + (simulated ? "（シミュレーション）" : "");
     el.children[1].children[1].textContent = egg.name;
     el.title = egg.desc || "";
+    const stackIndex = doc.querySelectorAll("[data-tiefox-toast]").length;
     Object.assign(el.style, {
       position: "fixed",
-      top: "12px",
+      top: 12 + stackIndex * 76 + "px",
       right: "12px",
       zIndex: "2147483647",
       display: "flex",
@@ -215,6 +253,7 @@ export const TieFoxEasterEggs = {
         return;
       }
       const ctx = new AudioCtor();
+      ctx.resume?.().catch(() => {});
       const notes = [880, 1318.5];
       notes.forEach((freq, i) => {
         const osc = ctx.createOscillator();

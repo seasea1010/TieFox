@@ -46,8 +46,12 @@ export function normalizeDomain(input) {
     return null;
   }
   const labels = value.split(".");
-  if (labels.length < 2) {
-    return null;
+  // IPv4 literals are allowed as exact hosts.
+  if (
+    labels.length === 4 &&
+    labels.every(l => /^\d{1,3}$/.test(l) && Number(l) <= 255)
+  ) {
+    return value;
   }
   for (const label of labels) {
     if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(label) || label.length > 63) {
@@ -55,8 +59,9 @@ export function normalizeDomain(input) {
     }
   }
   if (/^\d+$/.test(labels[labels.length - 1])) {
-    return null; // bare IP addresses are not domains; reject to avoid surprises
+    return null; // numeric TLD / malformed IP
   }
+  // Single-label intranet names (e.g. "nas") are allowed.
   return value;
 }
 
@@ -128,7 +133,9 @@ export const TieFoxSiteRestriction = {
     }
     this._initialized = true;
     loadDomains();
-    globalThis.Services.prefs.addObserver(PREF_DOMAINS, () => loadDomains());
+    globalThis.Services.prefs.addObserver(PREF_DOMAINS, {
+      observe: () => loadDomains(),
+    });
     globalThis.Services.obs.addObserver(this, "http-on-modify-request");
   },
 
@@ -147,7 +154,10 @@ export const TieFoxSiteRestriction = {
       return;
     }
     const uri = channel.URI;
-    if (!uri || (uri.scheme !== "http" && uri.scheme !== "https")) {
+    if (
+      !uri ||
+      !["http", "https", "ws", "wss"].includes(uri.scheme)
+    ) {
       return;
     }
     const host = uri.asciiHost || uri.host;

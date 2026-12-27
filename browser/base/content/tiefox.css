@@ -111,3 +111,5 @@ table.debug th, table.debug td {
   background: var(--tf-bg); margin: 16px 0;
 }
 .small { font-size: 13px; color: var(--tf-muted); }
+.center { text-align: center; }
+#tai-sunglasses[hidden] { display: none; }
