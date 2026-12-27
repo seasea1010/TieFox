@@ -156,6 +156,10 @@ function getProducts() {
 }
 
 Preferences.addSetting({
+  id: "tiefoxMoreFromMozillaDisclaimer",
+});
+
+Preferences.addSetting({
   id: "moreFromMozillaProductGrid",
 });
 
@@ -257,6 +261,20 @@ SettingGroupManager.registerGroups({
   moreFromMozillaProducts: {
     card: "never",
     items: [
+      {
+        // TieFox: these are Mozilla services, not TieFox/seasea1010.
+        // (The legacy moreFromMozilla.inc.xhtml copy is not what the
+        // settings-redesign pane renders, so the note lives here too.)
+        id: "tiefoxMoreFromMozillaDisclaimer",
+        control: "moz-message-bar",
+        controlAttrs: {
+          type: "info",
+          role: "status",
+          message:
+            "これらはMozillaのサービスです。TieFox／seasea1010とは関係ありません。" +
+            " (These are Mozilla services and are not affiliated with TieFox / seasea1010.)",
+        },
+      },
       {
         id: "moreFromMozillaProductGrid",
         control: "div",

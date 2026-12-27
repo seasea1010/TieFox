@@ -23,27 +23,42 @@ jobs:
           fetch-depth: 1
       - name: sccache
         uses: mozilla-actions/sccache-action@v0.0.11
-      - name: Install LLVM (lld)
-        run: brew install llvm
+      - name: Install LLVM (lld) and zstd
+        run: brew install llvm zstd
       - name: Bootstrap
-        run: time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop' || true
+        run: time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop' || echo "::warning::mach bootstrap failed; continuing with preinstalled tools, missing pieces will fail configure"
       - name: Fetch Japanese l10n
         run: |
           git clone --filter=blob:none --sparse https://github.com/mozilla-l10n/firefox-l10n.git l10n
           cd l10n && git sparse-checkout set ja && git checkout 7098ff573b1c7bd1983e7fbb8ac33f18717a923f
           cd .. && mkdir -p browser/branding/tiefox/locales/ja && cp -rn browser/branding/tiefox/locales/en-US/. browser/branding/tiefox/locales/ja/
           python3 tiefox/l10n-ja-overrides/apply.py l10n
-      - name: Install lld
-        run: brew install llvm
+      - name: Fetch wasi sysroot (RLBox sandboxing)
+        run: |
+          # Pinned toolchain task (sysroot-wasm32-wasi-clang-19); without
+          # this, configure needs --without-wasm-sandboxed-libraries and
+          # graphite/ogg/hunspell/expat/woff2/soundtouch run unsandboxed.
+          curl -fL --retry 3 -o wasi-sysroot.tar.zst "https://firefox-ci-tc.services.mozilla.com/api/queue/v1/task/NqFKaXVEQc2qzYuKK0UIWQ/artifacts/public/build/sysroot-wasm32-wasi.tar.zst"
+          mkdir -p mozbuild/wasi-sysroot-extract
+          tar --zstd -xf wasi-sysroot.tar.zst -C mozbuild/wasi-sysroot-extract
+          inc=$(find mozbuild/wasi-sysroot-extract -type d -path '*/include/wasm32-wasi' | head -1)
+          test -n "$inc" || { echo "::error::wasi sysroot layout not recognised"; find mozbuild/wasi-sysroot-extract -maxdepth 3; exit 1; }
+          sysroot=$(dirname "$(dirname "$inc")")
+          echo "WASI_SYSROOT_PATH=$PWD/$sysroot" >> "$GITHUB_ENV"
+          ls "$sysroot/include/wasm32-wasi" | head
       - name: Build
         run: |
-          export PATH="$(brew --prefix llvm)/bin:$PATH" MOZCONFIG=$PWD/tiefox/mozconfig.macos MOZBUILD_STATE_PATH=$PWD/mozbuild; printf 'ac_add_options --disable-bootstrap\nac_add_options --without-wasm-sandboxed-libraries\nac_add_options --with-l10n-base=$PWD/l10n\nac_add_options --enable-ui-locale=ja\n' >> tiefox/mozconfig.macos; time ./mach build
+          export PATH="$(brew --prefix llvm)/bin:$PATH" MOZCONFIG=$PWD/tiefox/mozconfig.macos MOZBUILD_STATE_PATH=$PWD/mozbuild
+          grep -q "with-wasi-sysroot" tiefox/mozconfig.macos || printf 'ac_add_options --with-wasi-sysroot=%s\nac_add_options --with-l10n-base=%s/l10n\nac_add_options --enable-ui-locale=ja\n' "$WASI_SYSROOT_PATH" "$PWD" >> tiefox/mozconfig.macos
+          time ./mach build
           sccache --show-stats || true
       - name: Bundle uBlock Origin (Firefox edition)
         run: |
-          mkdir -p obj-tiefox-macos/dist/bin/distribution/extensions
-          curl -fL --retry 3 -o obj-tiefox-macos/dist/bin/distribution/extensions/uBlock0@raymondhill.net.xpi https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi
-          ls -lh obj-tiefox-macos/dist/bin/distribution/extensions/
+          APP=$(ls -d obj-tiefox-macos/dist/bin/*.app | head -1); test -d "$APP" || { echo "::error::no .app bundle found"; exit 1; }
+          mkdir -p "$APP/Contents/Resources/distribution/extensions"
+          curl -fL --retry 3 -o "$APP/Contents/Resources/distribution/extensions/uBlock0@raymondhill.net.xpi" https://addons.mozilla.org/firefox/downloads/file/5456990/ublock_origin-1.78.2.xpi
+          echo "8e2ab7a53250b3543318fe5bf98c5017333296b5d24d6070add67142818d10fe  $APP/Contents/Resources/distribution/extensions/uBlock0@raymondhill.net.xpi" | shasum -a 256 -c -
+          ls -lh "$APP/Contents/Resources/distribution/extensions/"
       - name: Bundle Tieblock Origin (standard blocker, interim distribution)
         env:
           TIEBLOCK_REF: d4fbd758a9c905481b50c96c1fa1b89485e44eae
@@ -60,9 +75,10 @@ jobs:
           git -C tieblock-src checkout "$TIEBLOCK_REF"
           python3 tieblock-src/tools/validate-tieblock.py
           make -C tieblock-src firefox
-          mkdir -p obj-tiefox-macos/dist/bin/distribution/extensions
-          cp tieblock-src/dist/build/tieblock.firefox.xpi "obj-tiefox-macos/dist/bin/distribution/extensions/tieblock-origin@seasea1010.github.io.xpi"
-          ls -lh obj-tiefox-macos/dist/bin/distribution/extensions/
+          APP=$(ls -d obj-tiefox-macos/dist/bin/*.app | head -1); test -d "$APP" || { echo "::error::no .app bundle found"; exit 1; }
+          mkdir -p "$APP/Contents/Resources/distribution/extensions"
+          cp tieblock-src/dist/build/tieblock.firefox.xpi "$APP/Contents/Resources/distribution/extensions/tieblock-origin@seasea1010.github.io.xpi"
+          ls -lh "$APP/Contents/Resources/distribution/extensions/"
       - name: Bundle Cookie Switcher (standard extension)
         run: |
           # Cookie Switcher v1.2.0 (cookie-switcher@seasea1010.github.io):
@@ -70,13 +86,16 @@ jobs:
           # TieFox enables permanent unsigned-XPI install (Phase 1), so
           # distribution/extensions placement auto-installs it as a
           # regular extension (disableable/removable, unlike Tieblock).
-          mkdir -p obj-tiefox-macos/dist/bin/distribution/extensions
-          cp "tiefox/extensions/cookie-switcher@seasea1010.github.io.xpi" obj-tiefox-macos/dist/bin/distribution/extensions/
-          ls -lh obj-tiefox-macos/dist/bin/distribution/extensions/
+          APP=$(ls -d obj-tiefox-macos/dist/bin/*.app | head -1); test -d "$APP" || { echo "::error::no .app bundle found"; exit 1; }
+          mkdir -p "$APP/Contents/Resources/distribution/extensions"
+          cp "tiefox/extensions/cookie-switcher@seasea1010.github.io.xpi" "$APP/Contents/Resources/distribution/extensions/"
+          ls -lh "$APP/Contents/Resources/distribution/extensions/"
       - name: Package
         run: |
-          export PATH="$(brew --prefix llvm)/bin:$PATH" MOZCONFIG=$PWD/tiefox/mozconfig.macos MOZBUILD_STATE_PATH=$PWD/mozbuild; time ./mach package
-          VER=$(cat browser/config/version.txt); for f in obj-tiefox-macos/dist/*.dmg; do [ -e "$f" ] && mv "$f" "obj-tiefox-macos/dist/TieFox-$VER.dmg"; done; ls -lh obj-tiefox-macos/dist/TieFox-*.dmg
+          export PATH="$(brew --prefix llvm)/bin:$PATH" MOZCONFIG=$PWD/tiefox/mozconfig.macos MOZBUILD_STATE_PATH=$PWD/mozbuild
+          APP=$(ls -d obj-tiefox-macos/dist/bin/*.app | head -1); for x in uBlock0@raymondhill.net.xpi tieblock-origin@seasea1010.github.io.xpi cookie-switcher@seasea1010.github.io.xpi; do test -f "$APP/Contents/Resources/distribution/extensions/$x" || { echo "::error::bundled extension missing before package: $x"; exit 1; }; done
+          time ./mach package
+          VER=$(cat browser/config/version.txt); count=$(ls obj-tiefox-macos/dist/*.dmg | wc -l); test "$count" = 1 || { echo "::error::expected exactly one dmg, found $count"; ls -lh obj-tiefox-macos/dist/*.dmg; exit 1; }; mv obj-tiefox-macos/dist/*.dmg "obj-tiefox-macos/dist/TieFox-$VER.dmg"; ls -lh obj-tiefox-macos/dist/TieFox-*.dmg
           (cd obj-tiefox-macos/dist && shasum -a 256 TieFox-$VER.dmg > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - name: Upload artifact
         uses: actions/upload-artifact@v7

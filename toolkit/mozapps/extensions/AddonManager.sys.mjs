@@ -1281,7 +1281,10 @@ var AddonManagerInternal = {
         ITEM_ID: aAddon.id,
         ITEM_VERSION: aAddon.version,
         ITEM_STATUS: addonStatus,
-        APP_ID: Services.appinfo.ID,
+        // TieFox: AMO does not know TieFox's application ID and would
+        // return no updates for it; present the Firefox ID in update
+        // checks (same compat stance as the Firefox UA token).
+        APP_ID: "{ec8030f7-c20a-464f-9b0e-13a3a9e97384}",
         APP_VERSION: aAppVersion ? aAppVersion : Services.appinfo.version,
         REQ_VERSION: UPDATE_REQUEST_VERSION,
         APP_OS: Services.appinfo.OS,

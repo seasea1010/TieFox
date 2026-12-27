@@ -391,6 +391,10 @@ class BrowserLanguageRemoteLocalesSetting extends Preferences.AsyncSetting {
 
   #languagesLoaded = false;
 
+  // TieFox: surface langpack-list fetch failures in the UI instead of
+  // only console.error (the picker silently stayed empty).
+  fetchError = false;
+
   setup() {
     this.#multilingualDownloadEnabled.on("change", this.emitChange);
     /** @param {CustomEvent} e */
@@ -439,6 +443,8 @@ class BrowserLanguageRemoteLocalesSetting extends Preferences.AsyncSetting {
       );
     } catch (e) {
       console.error("Failed to fetch remote language packs:", e);
+      this.fetchError = true;
+      this.emitChange();
       return [];
     }
   }
@@ -577,6 +583,21 @@ class BrowserLanguageFallbackSetting extends Preferences.AsyncSetting {
   }
 }
 Preferences.addSetting(BrowserLanguageFallbackSetting);
+
+Preferences.addSetting({
+  id: "browserLanguageFetchErrorMessage",
+  deps: ["browserLanguageRemoteLocales"],
+  visible(deps) {
+    let handler = /** @type {AsyncSettingHandler} */ (
+      deps.browserLanguageRemoteLocales.config
+    );
+    let setting =
+      /** @type {BrowserLanguageRemoteLocalesSetting} */ (
+        /** @type {unknown} */ (handler.asyncSetting)
+      );
+    return !!setting.fetchError;
+  },
+});
 
 Preferences.addSetting({
   id: "browserLanguageMessage",
@@ -739,6 +760,17 @@ Preferences.addSetting({
 Preferences.addSetting({
   id: "websiteLanguageAddLanguage",
   deps: ["websiteLanguagePicker", "acceptLanguages"],
+  // TieFox: grey the + button out until a language that is not already
+  // accepted is picked; it used to look clickable and silently do
+  // nothing when nothing (or an already-listed language) was selected.
+  disabled(deps) {
+    let selected = deps.websiteLanguagePicker.value;
+    if (!selected || selected == "-1") {
+      return true;
+    }
+    let re = /\s*(?:,|$)\s*/;
+    return deps.acceptLanguages.value.split(re).includes(selected);
+  },
   onUserClick(e, deps) {
     let selectedLanguage = deps.websiteLanguagePicker.value;
     if (selectedLanguage == "-1") {
@@ -881,6 +913,15 @@ SettingGroupManager.registerGroups({
       {
         id: "browserLanguageMessage",
         control: "browser-language-restart-message",
+      },
+      {
+        id: "browserLanguageFetchErrorMessage",
+        l10nId: "browser-language-fetch-error",
+        control: "moz-message-bar",
+        controlAttrs: {
+          type: "warning",
+          role: "status",
+        },
       },
     ],
   },

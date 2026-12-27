@@ -9,6 +9,10 @@
 
 const TIMEOUT = 60 * 1000;
 const TOOLKIT_ID = "toolkit@mozilla.org";
+// TieFox: add-ons declare the Firefox application ID in
+// targetApplications; accept it as an alias for TieFox's own ID
+// (mirrors XPIDatabase.sys.mjs).
+const FIREFOX_APP_ID = "{ec8030f7-c20a-464f-9b0e-13a3a9e97384}";
 
 const lazy = {};
 
@@ -452,7 +456,7 @@ function matchesVersions(
 
   let result = false;
   for (let app of aUpdate.targetApplications) {
-    if (app.id == Services.appinfo.ID) {
+    if (app.id == Services.appinfo.ID || app.id == FIREFOX_APP_ID) {
       return (
         Services.vc.compare(aAppVersion, app.minVersion) >= 0 &&
         (aIgnoreMaxVersion ||
@@ -512,7 +516,11 @@ export var AddonUpdateChecker = {
         if (aIgnoreCompatibility) {
           for (let targetApp of update.targetApplications) {
             let id = targetApp.id;
-            if (id == Services.appinfo.ID || id == TOOLKIT_ID) {
+            if (
+              id == Services.appinfo.ID ||
+              id == FIREFOX_APP_ID ||
+              id == TOOLKIT_ID
+            ) {
               return update;
             }
           }

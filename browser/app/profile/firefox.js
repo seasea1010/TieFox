@@ -57,9 +57,9 @@ pref("extensions.getAddons.discovery.api_url", "https://services.addons.mozilla.
 pref("extensions.getAddons.browserMappings.url", "https://services.addons.mozilla.org/api/v5/addons/browser-mappings/?browser=%BROWSER%");
 
 // The URL for the privacy policy related to recommended extensions.
-pref("extensions.recommendations.privacyPolicyUrl", "https://tiefox.pages.dev/privacy/");
+pref("extensions.recommendations.privacyPolicyUrl", "https://tiefox.pages.dev/wiki/license.html");
 // The URL for Firefox Color, recommended on the theme page in about:addons.
-pref("extensions.recommendations.themeRecommendationUrl", "https://tiefox.pages.dev/themes/");
+pref("extensions.recommendations.themeRecommendationUrl", "https://tiefox.pages.dev/");
 
 pref("extensions.update.autoUpdateDefault", true);
 
@@ -254,7 +254,7 @@ pref("lightweightThemes.getMoreURL", "https://addons.mozilla.org/%LOCALE%/firefo
 // UI tour experience.
 pref("browser.uitour.enabled", true);
 pref("browser.uitour.loglevel", "Error");
-pref("browser.uitour.url", "https://tiefox.pages.dev/tour/");
+pref("browser.uitour.url", "https://tiefox.pages.dev/");
 // How long to show a Hearbeat survey (two hours, in seconds)
 pref("browser.uitour.surveyDuration", 7200);
 
@@ -1573,7 +1573,7 @@ pref("toolkit.datacollection.infoURL",
 pref("app.support.baseURL", "https://tiefox.pages.dev/support/");
 
 // base url for web-based feedback pages
-pref("app.feedback.baseURL", "https://tiefox.pages.dev/feedback/");
+pref("app.feedback.baseURL", "https://tiefox.pages.dev/wiki/faq.html");
 
 pref("security.certerrors.permanentOverride", true);
 pref("security.certerrors.mitm.priming.enabled", true);
@@ -3521,11 +3521,11 @@ pref("browser.backup.sqlite.pages_per_step", 50);
 pref("browser.backup.sqlite.step_delay_ms", 50);
 pref("browser.backup.scheduled.idle-threshold-seconds", 15);
 pref("browser.backup.scheduled.minimum-time-between-backups-seconds", 86400);
-pref("browser.backup.template.fallback-download.release", "https://tiefox.pages.dev/download/");
-pref("browser.backup.template.fallback-download.beta", "https://tiefox.pages.dev/download/");
-pref("browser.backup.template.fallback-download.aurora", "https://tiefox.pages.dev/download/");
-pref("browser.backup.template.fallback-download.nightly", "https://tiefox.pages.dev/download/");
-pref("browser.backup.template.fallback-download.esr", "https://tiefox.pages.dev/download/");
+pref("browser.backup.template.fallback-download.release", "https://tiefox.pages.dev/wiki/install.html");
+pref("browser.backup.template.fallback-download.beta", "https://tiefox.pages.dev/wiki/install.html");
+pref("browser.backup.template.fallback-download.aurora", "https://tiefox.pages.dev/wiki/install.html");
+pref("browser.backup.template.fallback-download.nightly", "https://tiefox.pages.dev/wiki/install.html");
+pref("browser.backup.template.fallback-download.esr", "https://tiefox.pages.dev/wiki/install.html");
 pref("browser.backup.errorCode", 0);
 pref("browser.backup.backup-retry-limit", 10);
 pref("browser.backup.disabled-on-idle-backup-retry", false);

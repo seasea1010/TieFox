@@ -61,8 +61,8 @@ pref("tiefox.consent.updates", false);
 pref("tiefox.consent.searchSuggest", false);
 pref("tiefox.consent.crashReports", false);
 // 更新案内先は TieFox 公式サイトへ (Mozilla の nightly ページではない)。
-pref("app.update.url.manual", "https://tiefox.pages.dev/download/");
-pref("app.update.url.details", "https://tiefox.pages.dev/download/");
+pref("app.update.url.manual", "https://tiefox.pages.dev/wiki/install.html");
+pref("app.update.url.details", "https://tiefox.pages.dev/wiki/install.html");
 
 // --- テレメトリ / データ送信 (Mozilla へ送る理由がない) ---
 pref("toolkit.telemetry.enabled", false);
@@ -266,12 +266,37 @@ pref("app.update.enabled", false);
 pref("app.update.service.enabled", false);
 pref("extensions.systemAddon.update.url", "");
 pref("app.support.baseURL", "https://tiefox.pages.dev/support/");
-pref("app.feedback.baseURL", "https://tiefox.pages.dev/feedback/");
+pref("app.feedback.baseURL", "https://tiefox.pages.dev/wiki/faq.html");
 pref("general.useragent.compatMode.firefox", true);
-pref("datareporting.policy.firstRunURL", "https://tiefox.pages.dev/privacy/");
-pref("datareporting.healthreport.infoURL", "https://tiefox.pages.dev/privacy/");
+pref("datareporting.policy.firstRunURL", "https://tiefox.pages.dev/wiki/license.html");
+pref("datareporting.healthreport.infoURL", "https://tiefox.pages.dev/wiki/license.html");
 pref("browser.ping-centre.telemetry", false);
 pref("browser.topsites.contile.endpoint", "");
 pref("browser.partnerlink.attributionURL", "");
 pref("browser.newtabpage.activity-stream.unifiedAds.endpoint", "");
 pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
+
+// --- TieFox Phase 1-M (bugcheck 2026-12-27) ---
+// ASRouter remote providers off: no Mozilla message/CFR/experiment
+// collections are fetched or applied. Local onboarding stays.
+pref("browser.newtabpage.activity-stream.asrouter.providers.message-groups", "{\"id\":\"message-groups\",\"enabled\":false,\"type\":\"remote-settings\",\"collection\":\"message-groups\",\"updateCycleInMs\":3600000}");
+pref("browser.newtabpage.activity-stream.asrouter.providers.cfr", "{\"id\":\"cfr\",\"enabled\":false,\"type\":\"remote-settings\",\"collection\":\"cfr\",\"updateCycleInMs\":3600000}");
+pref("browser.newtabpage.activity-stream.asrouter.providers.messaging-experiments", "{\"id\":\"messaging-experiments\",\"enabled\":false,\"type\":\"remote-experiments\",\"updateCycleInMs\":3600000}");
+pref("browser.newtabpage.activity-stream.asrouter.useRemoteL10n", false);
+pref("messaging-system.askForFeedback", false);
+// Sponsored tiles/ads off (endpoint already blanked above).
+pref("browser.topsites.contile.enabled", false);
+pref("browser.newtabpage.activity-stream.unifiedAds.tiles.enabled", false);
+pref("browser.newtabpage.activity-stream.unifiedAds.spocs.enabled", false);
+pref("browser.newtabpage.activity-stream.unifiedAds.ohttp.enabled", false);
+// Firefox Labs is Nimbus-driven; keep its pane hidden by default.
+pref("browser.preferences.experimental.hidden", true);
+// Data-collection info link: TieFox site, not Mozilla privacy page.
+pref("toolkit.datacollection.infoURL", "https://tiefox.pages.dev/wiki/license.html");
+// Help links stay on tiefox.pages.dev/support/<slug>: the official
+// site serves a slug redirect table (担当Q). Do not point at SUMO.
+pref("app.support.baseURL", "https://tiefox.pages.dev/support/");
+pref("app.feedback.baseURL", "https://tiefox.pages.dev/wiki/faq.html");
+pref("datareporting.policy.firstRunURL", "https://tiefox.pages.dev/wiki/license.html");
+pref("datareporting.healthreport.infoURL", "https://tiefox.pages.dev/wiki/license.html");
+pref("extensions.systemAddon.update.url", "");

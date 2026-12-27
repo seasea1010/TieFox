@@ -274,6 +274,7 @@ static nsCString TieFoxAliasTarget(const nsACString& aName) {
     return "si"_ns;
   }
   if (aName == "version"_ns) return "versions"_ns;
+  if (aName == "diagnostics"_ns) return "tiefox-diagnostics"_ns;
   if (aName == "error"_ns || aName == "internal-error"_ns) {
     return "tiefox-error"_ns;
   }

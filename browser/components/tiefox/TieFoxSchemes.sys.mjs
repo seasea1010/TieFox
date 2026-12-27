@@ -35,6 +35,7 @@ export const INTERNAL_ALIASES = {
   "system-info": "si",
   sysinfo: "si",
   version: "versions",
+  diagnostics: "tiefox-diagnostics",
   error: "tiefox-error",
   "internal-error": "tiefox-error",
   extensions: "addons",
@@ -325,6 +326,7 @@ export class LumoProtocolHandler extends InternalProtocolHandler {
 const OWN_PAGES = {
   si: "chrome://browser/content/tiefox/si.html",
   versions: "chrome://browser/content/tiefox/versions.html",
+  "tiefox-diagnostics": "chrome://browser/content/tiefox/diagnostics.html",
   "tiefox-about": "chrome://browser/content/tiefox/about.html",
   "tiefox-error": "chrome://browser/content/tiefox/error.html",
 };
@@ -377,4 +379,8 @@ export class AboutTieFoxErrorModule extends TieFoxAboutModule {
 
 export class AboutVersionsModule extends TieFoxAboutModule {
   page = "versions";
+}
+
+export class AboutTieFoxDiagnosticsModule extends TieFoxAboutModule {
+  page = "tiefox-diagnostics";
 }

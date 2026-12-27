@@ -3,11 +3,14 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 imply_option("MOZ_PLACES", True)
-imply_option("MOZ_SERVICES_HEALTHREPORT", True)
 imply_option("MOZ_SERVICES_SYNC", True)
 imply_option("MOZ_DEDICATED_PROFILES", True)
 imply_option("MOZ_BLOCK_PROFILE_DOWNGRADE", True)
-imply_option("MOZ_NORMANDY", True)
+# TieFox: MOZ_NORMANDY and MOZ_SERVICES_HEALTHREPORT are deliberately
+# not implied: no remote experiment/recipe control and no health
+# report upload, compiled out rather than pref-disabled. This also
+# keeps MOZ_DATA_REPORTING off (telemetry reporting is already off
+# in the mozconfigs, crashreporter is disabled).
 imply_option("MOZ_PROFILE_MIGRATOR", True)
 
 

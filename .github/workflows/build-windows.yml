@@ -1,8 +1,6 @@
 name: Build Windows
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "0 18 * * 0"  # weekly cache warming (Mon 03:00 JST)
 concurrency:
   group: build-windows-${{ github.ref }}
   cancel-in-progress: false
@@ -33,15 +31,16 @@ jobs:
         shell: bash
         run: |
           export PATH="/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
-          git remote set-url origin https://github.com/mozilla-firefox/firefox.git; time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop' || true
+          git remote set-url origin https://github.com/mozilla-firefox/firefox.git; time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop' || echo "::warning::mach bootstrap failed; continuing with preinstalled tools, missing pieces will fail configure"
       - name: Fetch dxc and WindowsAppSDK toolchains
         shell: pwsh
         run: |
           choco install -y zstandard
-          $base = "https://firefox-ci-tc.services.mozilla.com/api/index/v1/task/gecko.cache.level-3.toolchains.v3"
-          curl.exe -L --retry 3 -o dxc.tar.zst "$base.win64-dxc.latest/artifacts/public/build/dxc-x86_64-pc-windows-msvc.tar.zst"
-          curl.exe -L --retry 3 -o sdk.tar.zst "$base.win64-WindowsAppSDK.latest/artifacts/public/build/winappsdk-x86_64-pc-windows-msvc.tar.zst"
-          curl.exe -L --retry 3 -o windows-crate.tar.gz https://crates.io/api/v1/crates/windows/0.62.2/download
+          # Pinned toolchain tasks (were .latest): dxc TPs8fZjKQXyU-bwiUxl8LA,
+          # WindowsAppSDK EpBAF1WWRZ2HakeFsSQptg. Bump deliberately.
+          curl.exe -fL --retry 3 -o dxc.tar.zst "https://firefox-ci-tc.services.mozilla.com/api/queue/v1/task/TPs8fZjKQXyU-bwiUxl8LA/artifacts/public/build/dxc-x86_64-pc-windows-msvc.tar.zst"
+          curl.exe -fL --retry 3 -o sdk.tar.zst "https://firefox-ci-tc.services.mozilla.com/api/queue/v1/task/EpBAF1WWRZ2HakeFsSQptg/artifacts/public/build/winappsdk-x86_64-pc-windows-msvc.tar.zst"
+          curl.exe -fL --retry 3 -o windows-crate.tar.gz https://crates.io/api/v1/crates/windows/0.62.2/download
           tar -xzf windows-crate.tar.gz -C mozbuild
           New-Item -ItemType Directory -Force mozbuild | Out-Null
           tar --zstd -xf dxc.tar.zst -C mozbuild
@@ -57,18 +56,35 @@ jobs:
           cd l10n && git sparse-checkout set ja && git checkout 7098ff573b1c7bd1983e7fbb8ac33f18717a923f
           cd .. && mkdir -p browser/branding/tiefox/locales/ja && cp -rn browser/branding/tiefox/locales/en-US/. browser/branding/tiefox/locales/ja/
           python3 tiefox/l10n-ja-overrides/apply.py l10n
+      - name: Fetch wasi sysroot (RLBox sandboxing)
+        shell: bash
+        run: |
+          # Pinned toolchain task (sysroot-wasm32-wasi-clang-19); without
+          # this, configure needs --without-wasm-sandboxed-libraries and
+          # graphite/ogg/hunspell/expat/woff2/soundtouch run unsandboxed.
+          curl -fL --retry 3 -o wasi-sysroot.tar.zst "https://firefox-ci-tc.services.mozilla.com/api/queue/v1/task/NqFKaXVEQc2qzYuKK0UIWQ/artifacts/public/build/sysroot-wasm32-wasi.tar.zst"
+          mkdir -p mozbuild/wasi-sysroot-extract
+          tar --zstd -xf wasi-sysroot.tar.zst -C mozbuild/wasi-sysroot-extract
+          inc=$(find mozbuild/wasi-sysroot-extract -type d -path '*/include/wasm32-wasi' | head -1)
+          test -n "$inc" || { echo "::error::wasi sysroot layout not recognised"; find mozbuild/wasi-sysroot-extract -maxdepth 3; exit 1; }
+          sysroot=$(dirname "$(dirname "$inc")")
+          echo "WASI_SYSROOT_PATH=$PWD/$sysroot" >> "$GITHUB_ENV"
+          ls "$sysroot/include/wasm32-wasi" | head
       - name: Build
         shell: bash
         run: |
           export PATH="/c/Program Files/7-Zip:/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
-          grep -rn "Windows App SDK dir not present" build/ toolkit/ 2>/dev/null | head -5; grep -rn "winappsdk" build/moz.configure/ toolkit/moz.configure 2>/dev/null | head -20
-          export MOZCONFIG=$PWD/tiefox/mozconfig.windows MOZBUILD_STATE_PATH=$PWD/mozbuild MOZ_WINDOWS_APP_SDK_DIR=$PWD/mozbuild/winappsdk-x86_64-pc-windows-msvc MOZ_WINDOWS_RS_DIR=$PWD/mozbuild/windows-0.62.2; printf 'ac_add_options --disable-bootstrap\nac_add_options --without-wasm-sandboxed-libraries\nac_add_options --with-l10n-base=$PWD/l10n\nac_add_options --enable-ui-locale=ja\n' >> tiefox/mozconfig.windows; time ./mach build
+          export MOZCONFIG=$PWD/tiefox/mozconfig.windows MOZBUILD_STATE_PATH=$PWD/mozbuild MOZ_WINDOWS_APP_SDK_DIR=$PWD/mozbuild/winappsdk-x86_64-pc-windows-msvc MOZ_WINDOWS_RS_DIR=$PWD/mozbuild/windows-0.62.2
+          grep -q "with-wasi-sysroot" tiefox/mozconfig.windows || printf 'ac_add_options --with-wasi-sysroot=%s\nac_add_options --with-l10n-base=%s/l10n\nac_add_options --enable-ui-locale=ja\n' "$WASI_SYSROOT_PATH" "$PWD" >> tiefox/mozconfig.windows
+          time ./mach build
           sccache --show-stats || true
       - name: Bundle uBlock Origin (Firefox edition)
         shell: bash
         run: |
           mkdir -p obj-tiefox-win64/dist/bin/distribution/extensions
-          curl -fL --retry 3 -o obj-tiefox-win64/dist/bin/distribution/extensions/uBlock0@raymondhill.net.xpi https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi
+          # Pinned uBlock Origin 1.78.2 (AMO file 5456990), hash-checked.
+          curl -fL --retry 3 -o obj-tiefox-win64/dist/bin/distribution/extensions/uBlock0@raymondhill.net.xpi https://addons.mozilla.org/firefox/downloads/file/5456990/ublock_origin-1.78.2.xpi
+          echo "8e2ab7a53250b3543318fe5bf98c5017333296b5d24d6070add67142818d10fe  obj-tiefox-win64/dist/bin/distribution/extensions/uBlock0@raymondhill.net.xpi" | sha256sum -c -
           ls -lh obj-tiefox-win64/dist/bin/distribution/extensions/
       - name: Bundle Tieblock Origin (standard blocker, interim distribution)
         shell: bash
@@ -111,8 +127,9 @@ jobs:
         shell: bash
         run: |
           export PATH="/c/Program Files/7-Zip:/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
+          for x in uBlock0@raymondhill.net.xpi tieblock-origin@seasea1010.github.io.xpi cookie-switcher@seasea1010.github.io.xpi; do test -f "obj-tiefox-win64/dist/bin/distribution/extensions/$x" || { echo "::error::bundled extension missing before package: $x"; exit 1; }; done
           time ./mach package
-          VER=$(cat browser/config/version.txt); for f in obj-tiefox-win64/dist/*.exe; do [ -e "$f" ] && mv "$f" "obj-tiefox-win64/dist/TieFox-Setup-$VER.exe"; done; for f in obj-tiefox-win64/dist/*.zip; do [ -e "$f" ] && mv "$f" "obj-tiefox-win64/dist/TieFox-$VER-win64.zip"; done; ls -lh obj-tiefox-win64/dist/TieFox-*
+          VER=$(cat browser/config/version.txt); count=$(ls obj-tiefox-win64/dist/*.exe | wc -l); test "$count" = 1 || { echo "::error::expected exactly one installer exe, found $count"; ls -lh obj-tiefox-win64/dist/*.exe; exit 1; }; mv obj-tiefox-win64/dist/*.exe "obj-tiefox-win64/dist/TieFox-Setup-$VER.exe"; for f in obj-tiefox-win64/dist/*.zip; do [ -e "$f" ] && mv "$f" "obj-tiefox-win64/dist/TieFox-$VER-win64.zip"; done; ls -lh obj-tiefox-win64/dist/TieFox-*
           # Unsigned builds ship SHA-256 sums so downloads (and the
           # Fluent installer's payload_sha256) can be verified.
           (cd obj-tiefox-win64/dist && sha256sum TieFox-Setup-$VER.exe TieFox-$VER-win64.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)

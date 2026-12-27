@@ -1,0 +1,34 @@
+<!doctype html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src chrome:; object-src 'none'; base-uri 'none'"
+    />
+    <title>診断情報 - TieFox</title>
+    <link rel="icon" type="image/png" href="chrome://branding/content/icon32.png" />
+    <link rel="stylesheet" href="chrome://browser/content/tiefox/tiefox.css" />
+    <script defer src="chrome://browser/content/tiefox/diagnostics.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>TieFox 診断情報</h1>
+      <p>
+        内部ページ（新しいタブ／エラーページ等）が真っ暗になる問題の
+        切り分け用です。アプリ情報・関係する設定・組み込み拡張の状態・
+        ブラウザコンソールの最近のメッセージをそのまま表示します。
+        すべてローカルで読むだけで、どこにも送信しません。
+      </p>
+      <p>
+        <button id="copy" type="button">全部コピー</button>
+        <button id="reload" type="button">再読み込み</button>
+      </p>
+      <pre id="report">取得中…</pre>
+    </main>
+  </body>
+</html>

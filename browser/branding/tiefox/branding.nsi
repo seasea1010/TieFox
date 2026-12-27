@@ -12,15 +12,15 @@
 !define BrandFullName         "TieFox"
 !define CompanyName           "seasea1010"
 !define URLInfoAbout          "https://tiefox.pages.dev"
-!define HelpLink              "https://tiefox.pages.dev/support/"
-!define URLUpdateInfo         "https://tiefox.pages.dev/download/"
+!define HelpLink              "https://tiefox.pages.dev/wiki/faq.html"
+!define URLUpdateInfo         "https://tiefox.pages.dev/wiki/install.html"
 
-!define URLStubDownloadX86 "https://tiefox.pages.dev/download/"
-!define URLStubDownloadAMD64 "https://tiefox.pages.dev/download/"
-!define URLStubDownloadAArch64 "https://tiefox.pages.dev/download/"
-!define URLManualDownload "https://tiefox.pages.dev/download/"
-!define URLSystemRequirements "https://tiefox.pages.dev/system-requirements/"
-!define Channel "unofficial"
+!define URLStubDownloadX86 "https://tiefox.pages.dev/wiki/install.html"
+!define URLStubDownloadAMD64 "https://tiefox.pages.dev/wiki/install.html"
+!define URLStubDownloadAArch64 "https://tiefox.pages.dev/wiki/install.html"
+!define URLManualDownload "https://tiefox.pages.dev/wiki/install.html"
+!define URLSystemRequirements "https://tiefox.pages.dev/wiki/install.html"
+!define Channel "tiefox"
 
 # The installer's certificate name and issuer expected by the stub installer
 !define CertNameDownload   "seasea1010"

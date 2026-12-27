@@ -492,6 +492,10 @@ browser-language-fallback-label =
 browser-language-install-error =
   .message = { -brand-short-name } can’t update your languages right now. Check that you are connected to the internet or try again.
 
+# TieFox: shown when the downloadable language list cannot be fetched
+browser-language-fetch-error =
+    .message = Couldn’t load the list of downloadable languages. Check your connection and reopen this page to try again.
+
 fx-translate-web-pages = { -translations-brand-name }
 
 translate-exceptions =
@@ -761,7 +765,7 @@ update-application-suppress-prompts-heading =
     .label = Notifications
 
 update-application-updates-managed-by-os =
-    .message = Updates are managed by your operating system
+    .message = Automatic updates are not built in yet. Download new versions from tiefox.pages.dev
 
 # Variables:
 # $version (string) - Firefox version

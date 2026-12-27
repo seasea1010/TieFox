@@ -106,13 +106,13 @@ subs = {
     "BrandFullName": "TieFox",
     "CompanyName": "seasea1010",
     "URLInfoAbout": "https://tiefox.pages.dev",
-    "URLUpdateInfo": "https://tiefox.pages.dev/download/",
-    "HelpLink": "https://tiefox.pages.dev/support/",
-    "URLStubDownloadX86": "https://tiefox.pages.dev/download/",
-    "URLStubDownloadAMD64": "https://tiefox.pages.dev/download/",
-    "URLStubDownloadAArch64": "https://tiefox.pages.dev/download/",
-    "URLManualDownload": "https://tiefox.pages.dev/download/",
-    "URLSystemRequirements": "https://tiefox.pages.dev/system-requirements/",
+    "URLUpdateInfo": "https://tiefox.pages.dev/wiki/install.html",
+    "HelpLink": "https://tiefox.pages.dev/wiki/faq.html",
+    "URLStubDownloadX86": "https://tiefox.pages.dev/wiki/install.html",
+    "URLStubDownloadAMD64": "https://tiefox.pages.dev/wiki/install.html",
+    "URLStubDownloadAArch64": "https://tiefox.pages.dev/wiki/install.html",
+    "URLManualDownload": "https://tiefox.pages.dev/wiki/install.html",
+    "URLSystemRequirements": "https://tiefox.pages.dev/wiki/install.html",
 }
 for k, v in subs.items():
     t, n = re.subn(r'(!define\s+' + k + r'\s+)"[^"]*"', r'\1"' + v + '"', t)
@@ -170,16 +170,16 @@ p = "browser/branding/tiefox/pref/firefox-branding.js"; t = read(p)
 my_prefs = [
     ("browser.startup.homepage", '"about:home"'),
     ("app.update.url", '""'),  # no updater yet; see tiefox/docs/UPDATE-AND-SIGNING.md
-    ("app.update.url.manual", '"https://tiefox.pages.dev/download/"'),
-    ("app.update.url.details", '"https://tiefox.pages.dev/download/"'),
+    ("app.update.url.manual", '"https://tiefox.pages.dev/wiki/install.html"'),
+    ("app.update.url.details", '"https://tiefox.pages.dev/wiki/install.html"'),
     ("app.update.auto", "false"),
     ("app.support.baseURL", '"https://tiefox.pages.dev/support/"'),
-    ("app.feedback.baseURL", '"https://tiefox.pages.dev/feedback/"'),
+    ("app.feedback.baseURL", '"https://tiefox.pages.dev/wiki/faq.html"'),
     ("general.useragent.compatMode.firefox", "true"),
     ("datareporting.healthreport.uploadEnabled", "false"),
     ("datareporting.policy.dataSubmissionEnabled", "false"),
-    ("datareporting.policy.firstRunURL", '"https://tiefox.pages.dev/privacy/"'),
-    ("datareporting.healthreport.infoURL", '"https://tiefox.pages.dev/privacy/"'),
+    ("datareporting.policy.firstRunURL", '"https://tiefox.pages.dev/wiki/license.html"'),
+    ("datareporting.healthreport.infoURL", '"https://tiefox.pages.dev/wiki/license.html"'),
     ("toolkit.telemetry.enabled", "false"),
     ("toolkit.telemetry.unified", "false"),
     ("toolkit.telemetry.archive.enabled", "false"),
@@ -224,22 +224,23 @@ if missing:
 write(p, t)
 
 # --- 7. firefox.js: user-facing Mozilla URLs -> tiefox.pages.dev ---
-# (edited directly because defaults/preferences load order would let
-#  firefox.js override the branding pref file for the same pref names.
+# (edited directly as well as in the branding pref file: the branding
+#  pref file is loaded after firefox.js and wins for the same names,
+#  so both copies are kept in sync here.
 #  Functional Mozilla service endpoints -- AMO, Sync accounts, extension
 #  update checks, Monitor/Relay/VPN -- intentionally stay: they are
 #  Mozilla services, covered by the "More from" disclaimer.)
 p = "browser/app/profile/firefox.js"; t = read(p)
 url_prefs = {
     "app.support.baseURL": "https://tiefox.pages.dev/support/",
-    "app.feedback.baseURL": "https://tiefox.pages.dev/feedback/",
+    "app.feedback.baseURL": "https://tiefox.pages.dev/wiki/faq.html",
     "identity.sendtabpromo.url": "https://tiefox.pages.dev/support/send-tab",
     "identity.sendtab.deviceissues.url": "https://tiefox.pages.dev/support/send-tab",
     "identity.mobilepromo.android": "https://tiefox.pages.dev/",
     "identity.mobilepromo.ios": "https://tiefox.pages.dev/",
-    "browser.uitour.url": "https://tiefox.pages.dev/tour/",
-    "extensions.recommendations.privacyPolicyUrl": "https://tiefox.pages.dev/privacy/",
-    "extensions.recommendations.themeRecommendationUrl": "https://tiefox.pages.dev/themes/",
+    "browser.uitour.url": "https://tiefox.pages.dev/",
+    "extensions.recommendations.privacyPolicyUrl": "https://tiefox.pages.dev/wiki/license.html",
+    "extensions.recommendations.themeRecommendationUrl": "https://tiefox.pages.dev/",
     "browser.geolocation.warning.infoURL": "https://tiefox.pages.dev/support/geolocation/",
     "browser.xr.warning.infoURL": "https://tiefox.pages.dev/support/xr/",
     "browser.lna.warning.infoURL": "https://tiefox.pages.dev/support/local-network-permissions/",
@@ -260,7 +261,7 @@ for name, url in url_prefs.items():
     assert n >= 1, f"firefox.js: pref {name} not found"
     print("firefox.js", name, "replaced", n)
 t, n = re.subn(r'(pref\("browser\.backup\.template\.fallback-download\.[a-z]+",\s*)"[^"]*"',
-               r'\1"https://tiefox.pages.dev/download/"', t)
+               r'\1"https://tiefox.pages.dev/wiki/install.html"', t)
 assert n >= 1, "firefox.js: backup fallback-download prefs not found"
 print("firefox.js backup fallback-download replaced", n)
 write(p, t)
@@ -272,9 +273,9 @@ p = "browser/base/content/aboutDialog.xhtml"; t = read(p)
 t = t.replace("https://www.mozilla.org/about/legal/terms/firefox/",
               "https://tiefox.pages.dev/terms/")
 t = re.sub(r"https://www\.mozilla\.org/privacy/firefox/\?[^\" ]*",
-           "https://tiefox.pages.dev/privacy/", t)
+           "https://tiefox.pages.dev/wiki/license.html", t)
 assert "https://tiefox.pages.dev/terms/" in t, "aboutDialog terms link missing"
-assert "https://tiefox.pages.dev/privacy/" in t, "aboutDialog privacy link missing"
+assert "https://tiefox.pages.dev/wiki/license.html" in t, "aboutDialog privacy link missing"
 write(p, t)
 
 # --- 9. "More from Mozilla" disclaimer ---

@@ -5766,5 +5766,12 @@
   "ja": "{ -brand-short-name } をご利用いただきありがとうございます。非営利団体が支援する唯一の主要ブラウザーです。皆さまの支援により、インターネットをすべての人にとって安全で使いやすいものにする取り組みを続けています。",
   "reason": "不自然な直訳",
   "before": "{ -brand-short-name } をご使用いただきありがとうございます。非営利で支持された唯一のメジャーブラウザーです。あなたのご支援により、私たちはインターネットを安全ですべての人々がアクセスできるようにすることができます。"
+ },
+ {
+  "file": "browser/browser/preferences/preferences.ftl",
+  "key": "update-application-updates-managed-by-os.message",
+  "ja": "自動更新はまだ組み込まれていません。新しいバージョンは tiefox.pages.dev からダウンロードしてください。",
+  "reason": "TieFoxはupdater無効で「OSが管理」は嘘のため正直な文言に",
+  "before": "更新はオペレーティングシステムによって管理されています"
  }
 ]

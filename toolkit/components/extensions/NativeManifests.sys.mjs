@@ -38,6 +38,27 @@ export var NativeManifests = {
           Services.dirsvc.get("XREUserNativeManifests", Ci.nsIFile).path,
           Services.dirsvc.get("XRESysNativeManifests", Ci.nsIFile).path,
         ];
+        // TieFox: native hosts register manifests under Mozilla/Firefox
+        // paths; TieFox's vendor/app dirs would never see them on
+        // macOS/Linux (Windows already shares the Mozilla registry).
+        // Fall back to the Firefox locations, TieFox dirs first.
+        if (platform == "macosx") {
+          dirs.push(
+            PathUtils.join(
+              PathUtils.homeDir,
+              "Library",
+              "Application Support",
+              "Mozilla"
+            ),
+            "/Library/Application Support/Mozilla"
+          );
+        } else if (platform == "linux") {
+          dirs.push(
+            PathUtils.join(PathUtils.homeDir, ".mozilla"),
+            "/usr/lib/mozilla",
+            "/usr/lib64/mozilla"
+          );
+        }
         this._lookup = (type, name, context) =>
           this._tryPaths(type, name, dirs, context);
       } else {
