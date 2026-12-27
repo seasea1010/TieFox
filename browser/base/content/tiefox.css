@@ -42,7 +42,7 @@ section.card {
   margin: 0 0 18px;
 }
 section.card p { color: var(--tf-muted); margin: 4px 0 12px; }
-textarea, input[type="search"], input[type="text"] {
+textarea, input[type="search"], input[type="text"], input[type="number"], select {
   width: 100%;
   background: var(--tf-bg);
   color: var(--tf-fg);
@@ -113,3 +113,7 @@ table.debug th, table.debug td {
 .small { font-size: 13px; color: var(--tf-muted); }
 .center { text-align: center; }
 #tai-sunglasses[hidden] { display: none; }
+
+
+input[type="number"], select { width: auto; padding: 6px 8px; }
+pre.circuits { white-space: pre-wrap; word-break: break-all; font-size: 13px; }

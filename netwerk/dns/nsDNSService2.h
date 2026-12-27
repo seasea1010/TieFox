@@ -78,6 +78,7 @@ class nsDNSService final : public mozilla::net::DNSServiceBase,
                           nsIDNSService::DNSFlags flags);
 
   nsresult PreprocessHostname(bool aLocalDomain, const nsACString& aInput,
+                              const mozilla::OriginAttributes& aOriginAttributes,
                               nsACString& aACE);
 
   bool IsLocalDomain(const nsACString& aHostname) const MOZ_REQUIRES(mLock);

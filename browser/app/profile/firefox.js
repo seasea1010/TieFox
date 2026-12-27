@@ -44,6 +44,22 @@ pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
 pref("tiefox.eastereggs.enabled", true);
 pref("tiefox.eastereggs.sound", true);
 pref("tiefox.eastereggs.unlocked", "[]");
+// TieFox: Tor window. Off by default; nothing is downloaded and no Tor
+// connection is made until the user consents and enables it in
+// about:tiefox-settings (see tiefox/docs/tor-window.md). The SOCKS and
+// control endpoints are loopback-only by design.
+pref("tiefox.tor.enabled", false);
+pref("tiefox.tor.consent", false);
+pref("tiefox.tor.mode", "managed");
+pref("tiefox.tor.socksHost", "127.0.0.1");
+pref("tiefox.tor.socksPort", 9050);
+pref("tiefox.tor.controlPort", 9051);
+pref("tiefox.tor.controlCookiePath", "");
+pref("tiefox.tor.containerId", 0);
+pref("tiefox.tor.bridge.enabled", false);
+pref("tiefox.tor.bridge.lines", "");
+pref("tiefox.tor.onionLocation", false);
+pref("tiefox.tor.installedVersion", "");
 // If enabled, install origin permission verification happens after addons are downloaded.
 pref("extensions.postDownloadThirdPartyPrompt", true);
 

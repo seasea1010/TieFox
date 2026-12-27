@@ -11,6 +11,7 @@
 import { TieFoxSiteRestriction } from "resource:///modules/TieFoxSiteRestriction.sys.mjs";
 import { TieFoxUserChrome } from "resource:///modules/TieFoxUserChrome.sys.mjs";
 import { TieFoxEasterEggs } from "resource:///modules/TieFoxEasterEggs.sys.mjs";
+import { TieFoxTor } from "resource:///modules/TieFoxTor.sys.mjs";
 
 let initialized = false;
 
@@ -28,9 +29,22 @@ export const TieFoxInit = {
     } catch (e) {
       console.error("TieFox site restriction failed to initialize", e);
     }
+    try {
+      // Registers the fail-closed Tor proxy filter and crash-recovery
+      // for leak-reduction prefs. Downloads nothing and connects to
+      // nothing: Tor stays off until explicit consent + enablement.
+      TieFoxTor.init();
+    } catch (e) {
+      console.error("TieFox Tor failed to initialize", e);
+    }
   },
 
   initWindow(win) {
+    try {
+      TieFoxTor.initWindow(win);
+    } catch (e) {
+      console.error("TieFox Tor window wiring failed", e);
+    }
     if (!win || win.__tiefoxEggKeysInstalled) {
       return;
     }

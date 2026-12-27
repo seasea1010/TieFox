@@ -1,8 +1,9 @@
-# TieFox Torウィンドウ設計（Phase 1 土台）
+# TieFox Torウィンドウ設計・実装
 
-作成: 2026-12-27（Phase 1 担当J）。状態: **土台のみ。まだ使える機能ではない。**
-Torバイナリは同梱も取得もしていない。メニュー／ショートカットへの配線も未了。
-この文書と `browser/modules/TieFoxTor.sys.mjs` が Phase 1 の成果物。
+作成: 2026-12-27（Phase 1 担当J、土台）。同日担当Pが Phase 1 で本実装まで実施。
+状態: **実装済みだが実機未確認**（ビルド未実行。動くとはまだ言わない）。
+§3 の Phase 割り当ては当初の計画で、Phase 2〜3 相当も Phase 1 に前倒し済み。
+§8 が現在の実装内容。
 
 ## 1. Brave の Tor ウィンドウ仕様（調査結果）
 
@@ -135,3 +136,84 @@ Brave コードはコピーせず、挙動仕様だけを Gecko 向けに再実�
   出うる。farbling等の指紋ランダム化はTorの均一化と逆方向で、Tor
   ウィンドウでは止める設計が要る。**Tor Browser同等ではない**旨は
   UI配線時に必ず明記する。
+
+
+## 8. Phase 1 本実装メモ（2026-12-27、担当P）
+
+### 実装したもの
+
+- **同意制Torバイナリ取得**: Tor Project公式 Expert Bundle 16.0.4 を
+  dist.torproject.org から取得（Windows x86_64 / Mac aarch64・x86_64）。
+  同意（`tiefox.tor.consent`）＋有効化（`tiefox.tor.enabled`）が両方オンで、
+  さらに取得確認ダイアログ／設定の取得ボタンを押したときだけダウンロードする。
+  SHA-256はコード内固定値と照合し、不一致なら展開も実行もしない。
+  固定値は公式 `sha256sums-signed-build.txt` のPGP署名を Tor Browser
+  Developers 鍵（EF6E 286D DA85 EA2A 4BA7 DE68 4E2C 6E87 9329 8290）で
+  検証してから転記した。GeckoにOpenPGP検証器が無いため、アプリ内では
+  PGP署名自体は検証せず、`.asc` を保存して手動確認できる形にした
+  （理由明示）。自動更新はしない。更新はTieFox更新で固定版を上げ、
+  ユーザーが取得し直す。展開はJS製ustarリーダ（経路脱出・リンク拒否）、
+  失敗時はシステムtarへフォールバック。保存先はプロファイル内
+  `tiefox-tor/`。Linux/Androidの管理モードは後回し（外部Torモードのみ）。
+- **プロセス管理**: 生成torrc（SOCKS/制御ポートは127.0.0.1のみ、
+  Cookie認証、ClientOnly、SafeLogging、GeoIP、ブリッジ）で子プロセス起動。
+  制御ポートでbootstrap 100%まで待ってからウィンドウを開く。
+  最後のTorウィンドウを閉じると停止（SHUTDOWN→kill）。異常終了は
+  状態エラーとしてバッジ／設定に表示し、通信はSOCKS宛て固定のまま
+  fail-closed。外部Torモード（自分で起動したTor、ループバックのみ）も選択可。
+- **UI配線**: ファイルメニュー／アプリメニュー「Torを使う新しい
+  プライベートウィンドウ」、Alt+Shift+N、Torウィンドウ内の紫バッジ
+  （接続状態表示、クリックで回路表示／新規回路）、設定UI
+  （`about:tiefox-settings#tor`: 同意・有効化、方式、ポート、取得/起動/
+  停止/削除、回路表示、新規回路、ブリッジ、Onion-Location）。
+  未同意で開こうとすると設定のTorセクションへ誘導する。
+- **タブ強制**: Torウィンドウ内の新規タブは全部Torコンテナへ強制
+  （addTab系ラップ＋TabOpenガード）。初期タブ等の非コンテナタブは閉じる。
+  コンテナ＋プライベート属性を確認できない場合はウィンドウごと閉じる。
+- **.onion**: `network.dns.blockDotOnion` の全体ブロックは維持。
+  `nsDNSService` でTorコンテナ（同意＋有効化時）だけ例外にし、同時に
+  TorコンテナのDNS照会はローカルリゾルバ／DoHへ出さず
+  `NS_ERROR_UNKNOWN_PROXY_HOST` で止める（全体手動SOCKS時の
+  `DNSForbiddenByActiveProxy` と同じ扱い。名前解決はTor側SOCKSが行う）。
+  通常ウィンドウの.onion DNS漏れは起きない設計。
+- **回路表示／新規回路**: 制御ポート `GETINFO circuit-status` /
+  `SIGNAL NEWNYM`。外部Torモードでは制御ポート＋クッキー
+  （`tiefox.tor.controlCookiePath`）が無いと使えない場合がある。
+- **ブリッジ**: obfs4 / snowflake / meek_lite / webtunnel / conjure /
+  通常ブリッジ。行検証でtorrc注入を拒否し、対応する
+  pluggable transport（lyrebird等）が一式内に無ければ起動を失敗させる。
+  保存時に実行中Torを再起動して反映。
+- **漏れ対策（Torウィンドウ開放中、全体pref・保存して復元）**:
+  WebRTC無効（`media.peerconnection.enabled=false`＋ICE proxy-only/
+  no-host）、位置情報無効（`geo.enabled=false`、
+  `permissions.default.geo=2`）、DNS/リンク先読み・投機接続無効。
+  クラッシュ時の復元用に保存値をprefへ残し、次回起動時に戻す。
+  通常ウィンドウもTor使用中は制限される（安全側）。
+- **Onion-Location**: 既定オフ。オンのときTorコンテナ内だけ確認して開く。
+
+### できない／していないもの（理由）
+
+- **Tor Browser同等の匿名性ではない**（設定UI・バッジ・本書に明記）。
+  letterboxing、フォント/UA/タイムゾーン均一化、セキュリティレベル
+  （JS無効等）は無い。RFP/FPPは全体prefでTorウィンドウ限定にできないため
+  触っていない。farbling（指紋ランダム化）も均一化と逆方向のため
+  Torウィンドウでは有効化しない設計のまま（全体設定には干渉しない）。
+- **拡張機能・システム系通信**（Tieblock等の拡張背景通信、OCSP、
+  Safe Browsing、Remote Settings、フィルタ更新、GMP）はTorコンテナの
+  チャンネルにならないためTorを通らない場合がある。Braveも同じ制限。
+  コンテナ単位で拡張を止めるGecko機構が無いため未対策として明示する。
+- **HTTPS常時アップグレード**は全体pref（https-only mode）をTor開放中に
+  強制すると通常ウィンドウとhttpの.onionを壊すため入れていない。
+- **ダウンロードファイル／外部アプリ起動**は閉じても残る・Torを通らない
+  （プライベートウィンドウ一般の性質）。ブックマーク・全体設定も共有。
+- **PGP署名のアプリ内検証**はOpenPGP実装がGeckoに無いため未実施
+  （上記の固定SHA-256＋`.asc`保存で代替）。
+- Linux/Android管理モード、Tor自動更新は後回し／手動取得し直し。
+
+### 実機確認待ち（ビルド後に必須）
+
+プライベートウィンドウ＋Torコンテナの同時適用、Expert Bundle展開と
+tor起動、bootstrap、通常サイト表示、.onion表示、通常ウィンドウで
+.onionがブロックされること、DNS/WebRTC漏れ、Ctrl+T等のタブ強制、
+バッジ・メニュー・Alt+Shift+N、ブリッジ接続、回路表示・新規回路、
+ウィンドウを閉じたときのTor停止とpref復元、Macでの実行権限・起動。

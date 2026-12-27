@@ -35,6 +35,7 @@
 #include "TRRService.h"
 
 #include "mozilla/ClearOnShutdown.h"
+#include "mozilla/Preferences.h"
 #include "mozilla/net/NeckoCommon.h"
 #include "mozilla/net/ChildDNSService.h"
 #include "mozilla/net/DNSListenerProxy.h"
@@ -968,12 +969,52 @@ already_AddRefed<nsHostResolver> nsDNSService::GetResolverLocked() {
   return do_AddRef(mResolver);
 }
 
-nsresult nsDNSService::PreprocessHostname(bool aLocalDomain,
-                                          const nsACString& aInput,
-                                          nsACString& aACE) {
+// TieFox Tor window: channels in the dedicated Tor container are routed
+// through a loopback SOCKS5 proxy with remote DNS (see
+// browser/modules/TieFoxTor.sys.mjs). For those channels, DNS must be
+// done by Tor, never by the local resolver or DoH, and .onion names are
+// allowed. Everywhere else the global .onion block stays in force, so
+// normal windows cannot leak .onion lookups.
+static bool TieFoxIsTorContainer(const OriginAttributes& aOriginAttributes) {
+  int32_t containerId = 0;
+  Preferences::GetInt("tiefox.tor.containerId", &containerId);
+  if (containerId <= 0 ||
+      aOriginAttributes.mUserContextId != static_cast<uint32_t>(containerId)) {
+    return false;
+  }
+  bool enabled = false;
+  bool consent = false;
+  Preferences::GetBool("tiefox.tor.enabled", &enabled);
+  Preferences::GetBool("tiefox.tor.consent", &consent);
+  return enabled && consent;
+}
+
+static bool TieFoxHostIsIPLiteral(const nsACString& aHostname) {
+  PRNetAddr addr;
+  return PR_StringToNetAddr(PromiseFlatCString(aHostname).get(), &addr) ==
+         PR_SUCCESS;
+}
+
+// Returns true when a DNS lookup for this origin must not reach the
+// local resolver because Tor resolves names through SOCKS instead.
+// Mirrors DNSForbiddenByActiveProxy for a global manual SOCKS proxy.
+static bool TieFoxDNSForbiddenForTor(const nsACString& aHostname,
+                                     const OriginAttributes& aOriginAttributes) {
+  return TieFoxIsTorContainer(aOriginAttributes) &&
+         !TieFoxHostIsIPLiteral(aHostname) &&
+         !aHostname.LowerCaseEqualsASCII("localhost");
+}
+
+nsresult nsDNSService::PreprocessHostname(
+    bool aLocalDomain, const nsACString& aInput,
+    const OriginAttributes& aOriginAttributes, nsACString& aACE) {
   // Enforce RFC 7686, whatever the case of the name, and with or without the
-  // trailing dot of its fully qualified form.
-  if (StaticPrefs::network_dns_blockDotOnion()) {
+  // trailing dot of its fully qualified form. The only exception is the
+  // TieFox Tor container, whose traffic goes through Tor with remote
+  // DNS; the lookup itself is still kept away from the local resolver
+  // by TieFoxDNSForbiddenForTor below.
+  if (StaticPrefs::network_dns_blockDotOnion() &&
+      !TieFoxIsTorContainer(aOriginAttributes)) {
     uint32_t length = aInput.Length();
     while (length && aInput[length - 1] == '.') {
       --length;
@@ -1053,7 +1094,8 @@ nsresult nsDNSService::AsyncResolveInternal(
     return NS_ERROR_INVALID_ARG;
   }
 
-  if (DNSForbiddenByActiveProxy(aHostname, flags)) {
+  if (DNSForbiddenByActiveProxy(aHostname, flags) ||
+      TieFoxDNSForbiddenForTor(aHostname, aOriginAttributes)) {
     // nsHostResolver returns NS_ERROR_UNKNOWN_HOST for lots of reasons.
     // We use a different error code to differentiate this failure and to make
     // it clear(er) where this error comes from.
@@ -1061,7 +1103,8 @@ nsresult nsDNSService::AsyncResolveInternal(
   }
 
   nsCString hostname;
-  nsresult rv = PreprocessHostname(localDomain, aHostname, hostname);
+  nsresult rv =
+      PreprocessHostname(localDomain, aHostname, aOriginAttributes, hostname);
   if (NS_FAILED(rv)) {
     return rv;
   }
@@ -1129,7 +1172,8 @@ nsresult nsDNSService::CancelAsyncResolveInternal(
   }
 
   nsCString hostname;
-  nsresult rv = PreprocessHostname(localDomain, aHostname, hostname);
+  nsresult rv =
+      PreprocessHostname(localDomain, aHostname, aOriginAttributes, hostname);
   if (NS_FAILED(rv)) {
     return rv;
   }
@@ -1269,7 +1313,8 @@ nsresult nsDNSService::ResolveInternal(
   NS_ENSURE_TRUE(res, NS_ERROR_OFFLINE);
 
   nsCString hostname;
-  nsresult rv = PreprocessHostname(localDomain, aHostname, hostname);
+  nsresult rv =
+      PreprocessHostname(localDomain, aHostname, aOriginAttributes, hostname);
   if (NS_FAILED(rv)) {
     return rv;
   }
@@ -1279,7 +1324,8 @@ nsresult nsDNSService::ResolveInternal(
     flags |= RESOLVE_OFFLINE;
   }
 
-  if (DNSForbiddenByActiveProxy(aHostname, flags)) {
+  if (DNSForbiddenByActiveProxy(aHostname, flags) ||
+      TieFoxDNSForbiddenForTor(aHostname, aOriginAttributes)) {
     return NS_ERROR_UNKNOWN_PROXY_HOST;
   }
 
