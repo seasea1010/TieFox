@@ -64,8 +64,9 @@ jobs:
           if ($env:DUMMY -eq "1") { $out = "TieFox-Setup-DUMMY-$env:VERSION.exe" } else { $out = "TieFox-Setup-$env:VERSION.exe" }
           Copy-Item publish/TieFoxSetup.exe $out
           Get-Item $out | Select-Object Name, Length
-          $selftestOut = & .\$out --selftest 2>&1 | Out-String
-          $code = $LASTEXITCODE
+          $proc = Start-Process -FilePath (Resolve-Path $out) -ArgumentList "--selftest" -Wait -PassThru -RedirectStandardOutput selftest.txt -RedirectStandardError selftest-err.txt
+          $code = $proc.ExitCode
+          $selftestOut = (Get-Content selftest.txt -Raw -ErrorAction SilentlyContinue) + (Get-Content selftest-err.txt -Raw -ErrorAction SilentlyContinue)
           Write-Host "selftest exit=$code output=$selftestOut"
           if (($env:DUMMY -eq "1" -and $code -ne 2) -or ($env:DUMMY -ne "1" -and $code -ne 0)) {
             Write-Host "::error::selftest exit=$code output=$($selftestOut.Replace('%','%25').Replace("`n",' '))"
