@@ -72,7 +72,7 @@ jobs:
       - name: Bundle Tieblock Origin (standard blocker, interim distribution)
         shell: bash
         env:
-          TIEBLOCK_REF: 8664efe9ac25e18fbde99111378d814a389a9292
+          TIEBLOCK_REF: d4fbd758a9c905481b50c96c1fa1b89485e44eae
         run: |
           # Interim wiring until the built-in (system) add-on + TieFox
           # signing root land (see Tieblock-Origin docs/TIEFOX-INTEGRATION.md
@@ -81,6 +81,7 @@ jobs:
           # is unsigned, so a release-channel build will not auto-install
           # it until signing is in place; distribution copies are also
           # removable, unlike the planned built-in add-on.
+          export PATH="/c/ProgramData/chocolatey/bin:$PATH"
           choco install -y make zip
           mkdir -p /tmp/py-shim
           printf '#!/bin/sh\nexec python "$@"\n' > /tmp/py-shim/python3
