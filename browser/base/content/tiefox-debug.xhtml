@@ -1,0 +1,48 @@
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml">
+  <head>
+    <meta http-equiv="Content-Security-Policy" content="default-src chrome: resource:; object-src 'none'" />
+    <meta name="color-scheme" content="light dark" />
+    <title>TieFox デバッグ</title>
+    <link rel="stylesheet" href="chrome://browser/content/tiefox.css" />
+  </head>
+  <body>
+    <main>
+      <h1>TieFox デバッグ</h1>
+      <p class="lead">EasterEgg の一覧・試行・条件シミュレーション（ローカルのみ、通信なし）。</p>
+
+      <section class="card">
+        <h2>条件シミュレーション</h2>
+        <p>条件を疑似的に発動させてトーストだけ確認します。実績には記録されません。</p>
+        <div class="row" id="condition-buttons"></div>
+        <p class="status" id="simulate-status"></p>
+      </section>
+
+      <section class="card">
+        <h2>実績リセット</h2>
+        <p>達成済みの実績をすべて未達成に戻します。</p>
+        <div class="row">
+          <button class="secondary" id="reset-achievements">実績をリセット</button>
+          <span class="status" id="reset-status"></span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>EasterEgg 一覧</h2>
+        <p id="debug-progress"></p>
+        <table class="debug">
+          <thead>
+            <tr><th>実績</th><th>状態</th><th>実装</th><th>操作</th></tr>
+          </thead>
+          <tbody id="egg-rows"></tbody>
+        </table>
+      </section>
+
+      <p class="small"><a href="about:tiefox">Tai のページへ戻る</a></p>
+    </main>
+    <script src="chrome://browser/content/tiefox-debug.js" />
+  </body>
+</html>

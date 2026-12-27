@@ -1,0 +1,201 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+// TieFox site access restriction.
+// The user lists domains in settings; those domains and every subdomain
+// cannot be opened. The default list is empty: nothing is restricted
+// until the user adds a domain themselves. There is no bypass button on
+// the blocked page -- removing the domain in settings is the only way.
+// All http/https requests (documents, frames, subresources, fetch,
+// websockets) to a restricted domain are cancelled, so the restriction
+// cannot be walked around through an iframe or a reader/fetch proxy.
+
+import { TieFoxEasterEggs } from "resource:///modules/TieFoxEasterEggs.sys.mjs";
+
+export const PREF_DOMAINS = "tiefox.siteRestriction.domains";
+const PREF_LAST_BLOCKED = "tiefox.siteRestriction.lastBlockedHost";
+
+// Normalize one user-entered entry to a bare ASCII host, or null when it
+// is not a plausible domain. Accepts pasted URLs ("https://x.example/p")
+// and wildcard spellings ("*.example.com") for convenience.
+export function normalizeDomain(input) {
+  if (typeof input !== "string") {
+    return null;
+  }
+  let value = input.trim().toLowerCase();
+  if (!value) {
+    return null;
+  }
+  value = value.replace(/^[a-z][a-z0-9+.-]*:\/\//, "");
+  value = value.split(/[/?#]/)[0];
+  value = value.split("@").pop();
+  value = value.replace(/:\d+$/, "");
+  value = value.replace(/^\*\./, "").replace(/^\.+/, "").replace(/\.+$/, "");
+  if (!value || value.includes(" ") || value.includes("_")) {
+    return null;
+  }
+  // Convert internationalized names to punycode when the IDN service is
+  // available (in-browser); plain ASCII passes through unchanged.
+  try {
+    const idn = globalThis.Services?.idn;
+    if (idn && /[^\x00-\x7f]/.test(value)) {
+      value = idn.convertUTF8toACE(value);
+    }
+  } catch {
+    return null;
+  }
+  const labels = value.split(".");
+  if (labels.length < 2) {
+    return null;
+  }
+  for (const label of labels) {
+    if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(label) || label.length > 63) {
+      return null;
+    }
+  }
+  if (/^\d+$/.test(labels[labels.length - 1])) {
+    return null; // bare IP addresses are not domains; reject to avoid surprises
+  }
+  return value;
+}
+
+export function parseDomainList(raw) {
+  const domains = [];
+  const invalid = [];
+  for (const part of String(raw || "").split(/[\s,;]+/)) {
+    if (!part.trim()) {
+      continue;
+    }
+    const normalized = normalizeDomain(part);
+    if (normalized) {
+      if (!domains.includes(normalized)) {
+        domains.push(normalized);
+      }
+    } else {
+      invalid.push(part.trim());
+    }
+  }
+  return { domains, invalid };
+}
+
+export function isHostRestricted(host, domains) {
+  if (!host || !domains?.length) {
+    return false;
+  }
+  const normalizedHost = String(host).toLowerCase().replace(/\.+$/, "");
+  return domains.some(
+    domain => normalizedHost === domain || normalizedHost.endsWith("." + domain)
+  );
+}
+
+let cachedDomains = null;
+
+function loadDomains() {
+  try {
+    const raw =
+      globalThis.Services?.prefs?.getStringPref(PREF_DOMAINS, "") || "";
+    cachedDomains = parseDomainList(raw).domains;
+  } catch {
+    cachedDomains = [];
+  }
+  return cachedDomains;
+}
+
+export const TieFoxSiteRestriction = {
+  _initialized: false,
+
+  getDomains() {
+    return cachedDomains ?? loadDomains();
+  },
+
+  setDomains(domains) {
+    const { domains: valid, invalid } = parseDomainList(
+      Array.isArray(domains) ? domains.join("\n") : domains
+    );
+    globalThis.Services.prefs.setStringPref(PREF_DOMAINS, valid.join("\n"));
+    cachedDomains = valid;
+    return { domains: valid, invalid };
+  },
+
+  isRestrictedHost(host) {
+    return isHostRestricted(host, this.getDomains());
+  },
+
+  init() {
+    if (this._initialized || !globalThis.Services?.obs) {
+      return;
+    }
+    this._initialized = true;
+    loadDomains();
+    globalThis.Services.prefs.addObserver(PREF_DOMAINS, () => loadDomains());
+    globalThis.Services.obs.addObserver(this, "http-on-modify-request");
+  },
+
+  observe(subject, topic) {
+    if (topic !== "http-on-modify-request") {
+      return;
+    }
+    const domains = this.getDomains();
+    if (!domains.length) {
+      return; // fast path: empty list restricts nothing
+    }
+    let channel;
+    try {
+      channel = subject.QueryInterface(globalThis.Ci.nsIHttpChannel);
+    } catch {
+      return;
+    }
+    const uri = channel.URI;
+    if (!uri || (uri.scheme !== "http" && uri.scheme !== "https")) {
+      return;
+    }
+    const host = uri.asciiHost || uri.host;
+    if (!isHostRestricted(host, domains)) {
+      return;
+    }
+
+    const loadInfo = channel.loadInfo;
+    const isDocument =
+      loadInfo?.externalContentPolicyType ===
+      globalThis.Ci.nsIContentPolicy.TYPE_DOCUMENT;
+    const browsingContext = loadInfo?.browsingContext;
+    const browser = isDocument
+      ? browsingContext?.top?.embedderElement
+      : null;
+    const isPrivate =
+      (loadInfo?.originAttributes?.privateBrowsingId || 0) !== 0;
+
+    try {
+      channel.cancel(globalThis.Cr.NS_BINDING_ABORTED);
+    } catch {}
+
+    if (isDocument && browser) {
+      if (!isPrivate) {
+        try {
+          globalThis.Services.prefs.setStringPref(PREF_LAST_BLOCKED, host);
+        } catch {}
+      }
+      const blockedURL =
+        "about:tiefox-blocked?domain=" + encodeURIComponent(host);
+      // Navigate after the current stack unwinds; loading synchronously
+      // inside the channel observer can re-enter the load machinery.
+      const win = browser.ownerGlobal;
+      win?.setTimeout(() => {
+        try {
+          browser.loadURI(globalThis.Services.io.newURI(blockedURL), {
+            triggeringPrincipal:
+              globalThis.Services.scriptSecurityManager.getSystemPrincipal(),
+          });
+        } catch {
+          try {
+            browser.setAttribute("src", blockedURL);
+          } catch {}
+        }
+        try {
+          TieFoxEasterEggs.unlock("site-restriction-gatekeeper", win);
+        } catch {}
+      }, 0);
+    }
+  },
+};

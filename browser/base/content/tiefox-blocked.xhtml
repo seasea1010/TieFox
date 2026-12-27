@@ -1,0 +1,31 @@
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml">
+  <head>
+    <meta http-equiv="Content-Security-Policy" content="default-src chrome: resource:; object-src 'none'" />
+    <meta name="color-scheme" content="light dark" />
+    <title>アクセスが制限されています</title>
+    <link rel="stylesheet" href="chrome://browser/content/tiefox.css" />
+  </head>
+  <body>
+    <main>
+      <h1>このサイトは開けません</h1>
+      <p class="lead">
+        サイトアクセス制限で設定されたドメインのため、Tai が門前で止めています。
+      </p>
+      <div class="blocked-domain" id="blocked-domain"></div>
+      <section class="card">
+        <p>
+          この画面からそのまま開く方法はありません。制限を解除するには、
+          設定でこのドメインを一覧から削除してください。
+        </p>
+        <div class="row">
+          <a href="about:tiefox-settings"><button>サイトアクセス制限の設定を開く</button></a>
+        </div>
+      </section>
+    </main>
+    <script src="chrome://browser/content/tiefox-blocked.js" />
+  </body>
+</html>

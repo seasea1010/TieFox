@@ -1,0 +1,63 @@
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml">
+  <head>
+    <meta http-equiv="Content-Security-Policy" content="default-src chrome: resource:; object-src 'none'" />
+    <meta name="color-scheme" content="light dark" />
+    <title>TieFox 設定</title>
+    <link rel="stylesheet" href="chrome://browser/content/tiefox.css" />
+  </head>
+  <body>
+    <main>
+      <h1>TieFox 設定</h1>
+      <p class="lead">サイトアクセス制限と userChrome.css の設定です。</p>
+      <p><input type="search" id="settings-search" placeholder="設定を検索" aria-label="設定を検索" /></p>
+
+      <section class="card" id="section-site-restriction" data-search="サイト アクセス 制限 ブロック ドメイン site restriction block domain">
+        <h2>サイトアクセス制限</h2>
+        <p>
+          ここに書いたドメインは、サブドメインも含めて開けなくなります。
+          既定では空で、何も制限されません。1行に1ドメインで書いてください
+          （例: example.com）。制限を解除するには、ここでそのドメインを消して保存します。
+          ブロック画面からその場で開く方法はありません。
+        </p>
+        <textarea id="restriction-domains" aria-label="制限するドメイン" placeholder="example.com"></textarea>
+        <div class="row">
+          <button id="restriction-save">保存</button>
+          <span class="status" id="restriction-status"></span>
+        </div>
+        <p class="error" id="restriction-error"></p>
+      </section>
+
+      <section class="card" id="section-userchrome" data-search="userchrome css カスタマイズ 見た目 テーマ usercontent">
+        <h2>userChrome.css（公式サポート）</h2>
+        <p>
+          ブラウザの見た目をCSSで自由に変えられます。保存したCSSは
+          次回起動時から反映されます。CSSのみで、スクリプトは実行されません。
+          壊れたCSSで起動しづらくなった場合は、プロファイルの chrome フォルダにある
+          userChrome.css を削除してください。
+        </p>
+        <label class="check">
+          <input type="checkbox" id="userchrome-enabled" />
+          userChrome.css / userContent.css を有効にする
+        </label>
+        <p class="small" id="userchrome-path"></p>
+        <div class="row">
+          <button class="secondary" id="edit-userchrome">userChrome.css を編集</button>
+          <button class="secondary" id="edit-usercontent">userContent.css を編集</button>
+        </div>
+        <p><textarea class="code" id="userchrome-editor" aria-label="CSSエディタ" spellcheck="false"></textarea></p>
+        <div class="row">
+          <button id="userchrome-save">CSSを保存</button>
+          <span class="status" id="userchrome-status"></span>
+        </div>
+        <p class="error" id="userchrome-warning"></p>
+      </section>
+
+      <p class="small"><a href="about:tiefox">Tai に会いに行く</a></p>
+    </main>
+    <script src="chrome://browser/content/tiefox-settings.js" />
+  </body>
+</html>

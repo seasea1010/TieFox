@@ -32,6 +32,18 @@ pref("extensions.logging.enabled", false);
 pref("extensions.strictCompatibility", false);
 
 pref("extensions.webextOptionalPermissionPrompts", true);
+
+// TieFox: site access restriction. Empty by default; domains the user
+// adds in about:tiefox-settings (subdomains included) cannot be opened.
+pref("tiefox.siteRestriction.domains", "");
+pref("tiefox.siteRestriction.lastBlockedHost", "");
+// TieFox: userChrome.css is an official, default-on customization feature.
+pref("tiefox.userchrome.enabled", true);
+pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
+// TieFox: Easter egg achievements (local only).
+pref("tiefox.eastereggs.enabled", true);
+pref("tiefox.eastereggs.sound", true);
+pref("tiefox.eastereggs.unlocked", "[]");
 // If enabled, install origin permission verification happens after addons are downloaded.
 pref("extensions.postDownloadThirdPartyPrompt", true);
 

@@ -1,0 +1,94 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+"use strict";
+
+const { TieFoxEasterEggs } = ChromeUtils.importESModule(
+  "resource:///modules/TieFoxEasterEggs.sys.mjs"
+);
+
+const WEEKDAY_TIE_COLORS = [
+  "#7d3c98", // Sun
+  "#c0392b", // Mon
+  "#2471a3", // Tue
+  "#1e8449", // Wed
+  "#b7950b", // Thu
+  "#ca6f1e", // Fri
+  "#2e4053", // Sat
+];
+
+function isPrivateWindow() {
+  try {
+    const { PrivateBrowsingUtils } = ChromeUtils.importESModule(
+      "resource://gre/modules/PrivateBrowsingUtils.sys.mjs"
+    );
+    return PrivateBrowsingUtils.isContentWindowPrivate(window);
+  } catch {
+    return false;
+  }
+}
+
+function render() {
+  const unlocked = new Set(TieFoxEasterEggs.unlockedIds());
+  const { unlocked: count, total, percent } = TieFoxEasterEggs.progress();
+  document.getElementById("progress-text").textContent =
+    `${count} / ${total} 達成（${percent}%）`;
+  document.getElementById("progress-fill").style.width = percent + "%";
+  const list = document.getElementById("achievement-list");
+  list.textContent = "";
+  for (const egg of TieFoxEasterEggs.catalog) {
+    const li = document.createElement("li");
+    const done = unlocked.has(egg.id);
+    if (!done) {
+      li.className = "locked";
+    }
+    const left = document.createElement("div");
+    const name = document.createElement("div");
+    name.textContent = done ? egg.name : "？？？";
+    const desc = document.createElement("div");
+    desc.className = "desc";
+    desc.textContent = done ? egg.desc : "まだ見つかっていない実績";
+    left.append(name, desc);
+    const mark = document.createElement("div");
+    mark.textContent = done ? "達成" : "未達成";
+    li.append(left, mark);
+    list.appendChild(li);
+  }
+}
+
+// Weekday tie color.
+const tie = document.getElementById("tai-tie");
+tie.setAttribute("fill", WEEKDAY_TIE_COLORS[new Date().getDay()]);
+TieFoxEasterEggs.unlock("weekday-tie", window);
+
+// Visit achievements (code-name alias gets its own).
+if (location.href.startsWith("about:tidefox")) {
+  TieFoxEasterEggs.unlock("tidefox-alias", window);
+} else {
+  TieFoxEasterEggs.unlock("tiefox-visit", window);
+}
+
+// Private window sunglasses.
+if (isPrivateWindow()) {
+  document.getElementById("tai-sunglasses").removeAttribute("hidden");
+  document.getElementById("tai-message").textContent =
+    "プライベートウィンドウの Tai はサングラス姿です。";
+  TieFoxEasterEggs.unlock("private-sunglasses", window);
+}
+
+// Clicking Tai seven times makes the eyes spin.
+let taiClicks = 0;
+const tai = document.getElementById("tai");
+tai.addEventListener("click", () => {
+  taiClicks++;
+  tai.classList.remove("spin");
+  void tai.getBBox?.();
+  if (taiClicks >= 7) {
+    taiClicks = 0;
+    tai.classList.add("spin");
+    TieFoxEasterEggs.unlock("tai-7-clicks", window);
+    setTimeout(() => tai.classList.remove("spin"), 600);
+  }
+});
+
+render();

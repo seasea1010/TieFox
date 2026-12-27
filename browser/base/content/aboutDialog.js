@@ -119,6 +119,28 @@ function init() {
     document.getElementById("release").hidden = false;
   }
 
+  // TieFox: clicking the logo seven times straightens Tai's tie.
+  let tiefoxLogoClicks = 0;
+  document.getElementById("leftBox")?.addEventListener("click", () => {
+    tiefoxLogoClicks++;
+    if (tiefoxLogoClicks < 7) {
+      return;
+    }
+    tiefoxLogoClicks = 0;
+    const leftBox = document.getElementById("leftBox");
+    leftBox.style.transition = "transform 350ms ease";
+    leftBox.style.transform = "rotate(-4deg) scale(1.05)";
+    setTimeout(() => {
+      leftBox.style.transform = "";
+    }, 450);
+    try {
+      const { TieFoxEasterEggs } = ChromeUtils.importESModule(
+        "resource:///modules/TieFoxEasterEggs.sys.mjs"
+      );
+      TieFoxEasterEggs.unlock("about-icon-7", window);
+    } catch {}
+  });
+
   document
     .getElementById("aboutDialogEscapeKey")
     .addEventListener("command", () => {

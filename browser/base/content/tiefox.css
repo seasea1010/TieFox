@@ -1,0 +1,113 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+:root {
+  color-scheme: light dark;
+  --tf-bg: #f7f7f5;
+  --tf-fg: #1c1c1e;
+  --tf-muted: #5c5c60;
+  --tf-card: #ffffff;
+  --tf-border: #d8d8d3;
+  --tf-accent: #b03a2e;
+  --tf-accent-fg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --tf-bg: #1c1c1e;
+    --tf-fg: #f2f2f0;
+    --tf-muted: #a8a8ad;
+    --tf-card: #2a2a2d;
+    --tf-border: #45454a;
+    --tf-accent: #d95f4b;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--tf-bg);
+  color: var(--tf-fg);
+  font-family: system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif;
+  line-height: 1.6;
+}
+main { max-width: 760px; margin: 0 auto; padding: 40px 20px 64px; }
+h1 { font-size: 28px; margin: 0 0 8px; }
+h2 { font-size: 19px; margin: 0 0 6px; }
+p.lead { color: var(--tf-muted); margin: 0 0 24px; }
+section.card {
+  background: var(--tf-card);
+  border: 1px solid var(--tf-border);
+  border-radius: 10px;
+  padding: 20px;
+  margin: 0 0 18px;
+}
+section.card p { color: var(--tf-muted); margin: 4px 0 12px; }
+textarea, input[type="search"], input[type="text"] {
+  width: 100%;
+  background: var(--tf-bg);
+  color: var(--tf-fg);
+  border: 1px solid var(--tf-border);
+  border-radius: 6px;
+  padding: 10px;
+  font: inherit;
+}
+textarea { min-height: 120px; resize: vertical; }
+textarea.code { font-family: ui-monospace, Consolas, monospace; min-height: 220px; font-size: 13px; }
+button {
+  background: var(--tf-accent);
+  color: var(--tf-accent-fg);
+  border: 0;
+  border-radius: 6px;
+  padding: 8px 18px;
+  font: inherit;
+  cursor: pointer;
+}
+button.secondary {
+  background: transparent;
+  color: var(--tf-fg);
+  border: 1px solid var(--tf-border);
+}
+button:disabled { opacity: .5; cursor: default; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.status { color: var(--tf-muted); font-size: 14px; }
+.error { color: var(--tf-accent); font-size: 14px; white-space: pre-wrap; }
+label.check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+a { color: var(--tf-accent); }
+.tai-wrap { text-align: center; padding: 12px 0 4px; }
+.tai-wrap svg { cursor: pointer; transition: transform .35s ease; }
+.tai-wrap svg.spin { transform: rotate(360deg); }
+.tai-wrap svg.retie { transform: rotate(-6deg) scale(1.06); }
+.progress-bar {
+  height: 10px; border: 1px solid var(--tf-border); border-radius: 5px;
+  overflow: hidden; background: var(--tf-bg); margin: 8px 0 16px;
+}
+.progress-bar > div { height: 100%; background: var(--tf-accent); width: 0; }
+ul.achievements { list-style: none; margin: 0; padding: 0; }
+ul.achievements li {
+  display: flex; justify-content: space-between; gap: 12px;
+  padding: 10px 4px; border-bottom: 1px solid var(--tf-border);
+}
+ul.achievements li:last-child { border-bottom: 0; }
+ul.achievements .desc { color: var(--tf-muted); font-size: 14px; }
+ul.achievements li.locked { opacity: .55; }
+table.debug { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.debug th, table.debug td {
+  text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--tf-border);
+  vertical-align: top;
+}
+.tie-rain { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.tie-rain span {
+  position: absolute; top: -40px; width: 14px; height: 34px;
+  background: var(--tf-accent);
+  clip-path: polygon(35% 0, 65% 0, 80% 100%, 50% 82%, 20% 100%);
+  animation: tf-fall 2.6s linear forwards;
+}
+@keyframes tf-fall {
+  to { transform: translateY(110vh) rotate(300deg); }
+}
+.blocked-domain {
+  font-size: 22px; font-weight: 700; word-break: break-all;
+  padding: 14px; border: 1px solid var(--tf-border); border-radius: 8px;
+  background: var(--tf-bg); margin: 16px 0;
+}
+.small { font-size: 13px; color: var(--tf-muted); }
