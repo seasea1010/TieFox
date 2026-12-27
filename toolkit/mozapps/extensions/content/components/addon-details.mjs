@@ -376,6 +376,11 @@ export class AddonDetails extends AboutAddonsHTMLElement {
   update() {
     let { addon } = this;
 
+    // TieFox: keep signature/special-frame status fresh on updates.
+    if (this.querySelector(".addon-detail-row-tiefox-special")) {
+      this.renderTieFoxSpecial();
+    }
+
     // Hide tab buttons that won't have any content.
     let getButtonByName = name =>
       this.tabGroup.querySelector(`[name="${name}"]`);

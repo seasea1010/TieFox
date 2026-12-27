@@ -77,6 +77,8 @@ TieFox は Firefox ESR ベースだが、拡張機能まわりの方針は本家
   （本家ESRの既定動作）。開発目的以外で戻さないこと。
   なおこの既定変更により、about:debugging の一時導入拡張も既定では
   特権を持たない（開発時は上記prefを一時的にtrueにする）。
+  また署名なしテーマの `theme_experiment` も既定では使えない
+  （特別枠は拡張typeのみ対象）。
 
 ### 特別枠拡張の作り方
 
@@ -90,8 +92,10 @@ TieFox は Firefox ESR ベースだが、拡張機能まわりの方針は本家
 TieFox は独自のアプリIDを持つ。組み込み拡張（New Tab、About Welcome、
 フォーム自動入力等）はアプリ同梱物であり TieFox 本体の一部なので、
 署名・互換判定で無効化されないよう、`XPIDatabase.isUsableAddon` で
-built-in / system ロケーションのアドオンは（壊れたmanifestを除き）
-常に使用可能として扱う。また Firefox のアプリID
+組み込み2ロケーション（app-builtin / app-builtin-addons）のアドオンは
+（壊れたmanifestを除き）常に使用可能として扱う。Normandy用の
+app-system-profile 等の system ロケーションは緩和対象外で、本家の
+署名・ブロックリスト判定を維持する。また Firefox のアプリID
 `{ec8030f7-c20a-464f-9b0e-13a3a9e97384}` を宣言するアドオン
 （プロファイル移行・旧 targetApplications）は TieFox 向けとして
 互換判定する。

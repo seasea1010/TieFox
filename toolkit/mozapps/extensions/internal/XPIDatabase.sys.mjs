@@ -2699,13 +2699,18 @@ export const XPIDatabase = {
    *        True if the add-on should not be appDisabled
    */
   isUsableAddon(aAddon) {
-    // TieFox: built-in and system add-ons ship inside the application
-    // package and are part of TieFox itself. They must stay usable
-    // under TieFox's own application ID regardless of Mozilla
-    // signing or target-application declarations, otherwise core UI
-    // provided by built-in extensions (New Tab, About Welcome, ...)
-    // silently disappears. A broken manifest still disables them.
-    if (aAddon.location.isSystem || aAddon.location.isBuiltin) {
+    // TieFox: add-ons in the two built-in locations ship inside the
+    // application package and are part of TieFox itself. They must
+    // stay usable under TieFox's own application ID regardless of
+    // Mozilla signing or target-application declarations, otherwise
+    // core UI provided by built-in extensions (New Tab, About
+    // Welcome, ...) silently disappears. A broken manifest still
+    // disables them. Deliberately NOT relaxed: app-system-profile
+    // (Normandy) and other system locations keep upstream checks.
+    if (
+      aAddon.location.name == KEY_APP_BUILTINS ||
+      aAddon.location.name == KEY_APP_SYSTEM_BUILTINS
+    ) {
       return !aAddon.brokenManifest;
     }
 
