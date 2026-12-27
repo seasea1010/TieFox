@@ -31,6 +31,10 @@ jobs:
           Copy-Item 'C:/Program Files/7-Zip/7z.exe' 'C:/Program Files/7-Zip/7zz.exe'
           foreach ($p in 'C:/mozilla-build/bin', 'C:/Program Files/7-Zip/7zz.exe', 'C:/Program Files/NASM', 'C:/Program Files/LLVM/bin') { if (-not (Test-Path $p)) { Write-Output "::error::required tool missing after install: $p"; exit 1 } }
       - name: sccache
+        # Post step stats call can fail on client/server version
+        # mismatch after a successful build+upload (run #30);
+        # do not let cache bookkeeping fail the whole run.
+        continue-on-error: true
         uses: mozilla-actions/sccache-action@v0.0.11
       - name: Bootstrap
         shell: bash
