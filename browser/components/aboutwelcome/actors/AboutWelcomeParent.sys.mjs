@@ -236,6 +236,10 @@ async function handleTieFoxAction(data, browser) {
               false
             ),
           },
+          syncChoice: Services.prefs.getStringPref(
+            "tiefox.sync.choice",
+            "none"
+          ),
           isDefaultBrowser: AboutWelcomeParent.isDefaultBrowser(),
         };
       }
@@ -340,7 +344,13 @@ async function handleTieFoxAction(data, browser) {
         return { ok: true, engine: engine.name };
       }
       case "sync": {
-        if (data.choice === "firefox") {
+        // Phase 1: Firefox Sync only, off unless chosen here.
+        // Google Sync is a future, switchable alternative and is
+        // shown disabled in the welcome page; anything that is not
+        // an explicit "firefox" choice records "none".
+        const choice = data.choice === "firefox" ? "firefox" : "none";
+        Services.prefs.setStringPref("tiefox.sync.choice", choice);
+        if (choice === "firefox") {
           await lazy.SpecialMessageActions.handleAction(
             {
               type: "SHOW_FIREFOX_ACCOUNTS",
@@ -349,8 +359,7 @@ async function handleTieFoxAction(data, browser) {
             browser
           );
         }
-        // "none" (and the not-yet-available Google Sync) need no action:
-        // Sync simply stays unconnected.
+        // "none" needs no action: Sync simply stays unconnected.
         return { ok: true };
       }
       case "import": {
