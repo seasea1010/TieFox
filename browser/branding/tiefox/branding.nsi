@@ -1,6 +1,6 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at http://seasea1010/MPL/2.0/.
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # NSIS branding defines for unofficial builds.
 # The official release build branding.nsi is located in other-license/branding/firefox/
@@ -11,14 +11,14 @@
 !define BrandFullNameInternal "TieFox"
 !define BrandFullName         "TieFox"
 !define CompanyName           "seasea1010"
-!define URLInfoAbout          "https://www.seasea1010"
-!define HelpLink              "https://support.seasea1010"
+!define URLInfoAbout          "https://tiefox.pages.dev/"
+!define HelpLink              "https://tiefox.pages.dev/"
 
-!define URLStubDownloadX86 "https://download.seasea1010/?os=win&lang=${AB_CD}&product=firefox-latest"
-!define URLStubDownloadAMD64 "https://download.seasea1010/?os=win64&lang=${AB_CD}&product=firefox-latest"
-!define URLStubDownloadAArch64 "https://download.seasea1010/?os=win64-aarch64&lang=${AB_CD}&product=firefox-latest"
-!define URLManualDownload "https://www.seasea1010/${AB_CD}/firefox/installer-help/?channel=release&installer_lang=${AB_CD}"
-!define URLSystemRequirements "https://www.seasea1010/firefox/system-requirements/"
+!define URLStubDownloadX86 "https://tiefox.pages.dev/download/?os=win&lang=${AB_CD}"
+!define URLStubDownloadAMD64 "https://tiefox.pages.dev/download/?os=win64&lang=${AB_CD}"
+!define URLStubDownloadAArch64 "https://tiefox.pages.dev/download/?os=win64-aarch64&lang=${AB_CD}"
+!define URLManualDownload "https://tiefox.pages.dev/installer-help/?lang=${AB_CD}"
+!define URLSystemRequirements "https://tiefox.pages.dev/system-requirements/"
 !define Channel "unofficial"
 
 # The installer's certificate name and issuer expected by the stub installer

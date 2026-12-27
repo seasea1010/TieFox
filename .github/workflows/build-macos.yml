@@ -31,7 +31,7 @@ jobs:
         run: |
           git clone --filter=blob:none --sparse https://github.com/mozilla-l10n/firefox-l10n.git l10n
           cd l10n && git sparse-checkout set ja && git checkout 7098ff573b1c7bd1983e7fbb8ac33f18717a923f
-          cd .. && cp -r browser/branding/tiefox/locales/en-US browser/branding/tiefox/locales/ja
+          cd .. && mkdir -p browser/branding/tiefox/locales/ja && cp -rn browser/branding/tiefox/locales/en-US/. browser/branding/tiefox/locales/ja/
       - name: Install lld
         run: brew install llvm
       - name: Build

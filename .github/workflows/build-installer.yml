@@ -1,0 +1,64 @@
+name: Build Installer (Fluent)
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Setup version (e.g. 0.1.0)"
+        required: true
+        default: "0.1.0"
+      payload_url:
+        description: "URL of TieFox payload zip (contains tiefox.exe/firefox.exe). Empty = build-verification dummy payload."
+        required: false
+        default: ""
+  push:
+    paths:
+      - "tiefox/installer/**"
+      - ".github/workflows/build-installer.yml"
+permissions:
+  contents: read
+jobs:
+  build-installer:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ inputs.version || '0.1.0' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Prepare payload
+        shell: pwsh
+        run: |
+          $url = "${{ inputs.payload_url }}"
+          if ($url) {
+            Invoke-WebRequest -Uri $url -OutFile tiefox/installer/TieFoxSetup/payload.zip
+          } else {
+            Write-Host "No payload_url: embedding a clearly-marked dummy payload for build verification only."
+            New-Item -ItemType Directory -Force dummy | Out-Null
+            "This is a dummy payload for installer build verification. It is not TieFox." | Out-File dummy/README-DUMMY.txt
+            # Minimal placeholder exe name so extraction logic can be exercised; not a browser.
+            Copy-Item "$env:SystemRoot/System32/where.exe" dummy/firefox.exe
+            Compress-Archive -Path dummy/* -DestinationPath tiefox/installer/TieFoxSetup/payload.zip -Force
+          }
+          Get-Item tiefox/installer/TieFoxSetup/payload.zip | Select-Object Name, Length
+      - name: Publish WinUI 3 setup (single file, self-contained)
+        shell: pwsh
+        run: |
+          dotnet publish tiefox/installer/TieFoxSetup/TieFoxSetup.csproj -c Release -r win-x64 --self-contained true -p:Version=$env:VERSION -p:PublishSingleFile=true -o publish
+          Get-ChildItem publish | Select-Object Name, Length
+      - name: Rename and self-test
+        shell: pwsh
+        run: |
+          $out = "TieFox-Setup-$env:VERSION.exe"
+          Copy-Item publish/TieFoxSetup.exe $out
+          Get-Item $out | Select-Object Name, Length
+          & .\$out --selftest
+          if ($LASTEXITCODE -ne 0) { throw "selftest failed: $LASTEXITCODE" }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TieFox-Setup-${{ env.VERSION }}
+          path: TieFox-Setup-*.exe
+          if-no-files-found: error
