@@ -9,6 +9,8 @@ DIRS += [
     "pictureinpicture",
     "search-detection",
     "newtab",
+    "tieblock-origin",
+    "ublock-origin",
 ]
 
 JAR_MANIFESTS += ["jar.mn"]
