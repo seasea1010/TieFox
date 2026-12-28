@@ -7,8 +7,8 @@
     }
   },
 
-  "name": "Firefox Alpenglow",
-  "description": "Use a colorful appearance for buttons, menus, and windows.",
+  "name": "TieFox Alpenglow",
+  "description": "ボタン・メニュー・ウィンドウをカラフルにするテーマ。",
   "author": "Mozilla",
   "version": "1.5.3",
   "icons": { "32": "icon.svg" },
