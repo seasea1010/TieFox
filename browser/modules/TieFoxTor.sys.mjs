@@ -266,9 +266,21 @@ const RESTRICTIONS = [
   // container attributes; while a Tor window is open they would go
   // direct and leak destinations. Disable both for the duration
   // (saved/restored with the rest).
-  ["security.OCSP.enabled", "bool", false],
+  // security.OCSP.enabled is a Uint32 pref (0/1/2), not bool.
+  ["security.OCSP.enabled", "int", 0],
   ["network.trr.mode", "int", 5],
   ["media.navigator.enabled", "bool", false],
+  // System/background channels with no Tor container attributes
+  // would go direct while a Tor window is open; silence them for
+  // the duration (saved/restored with the rest).
+  ["browser.search.suggest.enabled", "bool", false],
+  ["browser.urlbar.suggest.searches", "bool", false],
+  ["network.captive-portal-service.enabled", "bool", false],
+  ["network.connectivity-service.enabled", "bool", false],
+  ["browser.safebrowsing.downloads.remote.enabled", "bool", false],
+  ["dom.battery.enabled", "bool", false],
+  ["media.gmp-provider.enabled", "bool", false],
+  ["extensions.update.enabled", "bool", false],
 ];
 
 let restrictionsApplied = false;
@@ -505,16 +517,24 @@ function ensureContainer() {
     return existing;
   }
   try {
+    // Private identity: never offered in container menus, where an
+    // ordinary history-recording tab could be opened in it.
+    const privateFound = service.getPrivateIdentity?.(CONTAINER_NAME);
+    if (privateFound?.userContextId) {
+      Services.prefs.setIntPref(PREF_CONTAINER_ID, privateFound.userContextId);
+      return privateFound.userContextId;
+    }
     const identities = service.getPublicIdentities?.() || [];
     const found = identities.find(
       identity =>
         identity.userContextId === existing || identity.name === CONTAINER_NAME
     );
     if (found) {
+      service.makePrivate?.(found.userContextId);
       Services.prefs.setIntPref(PREF_CONTAINER_ID, found.userContextId);
       return found.userContextId;
     }
-    const created = service.create(CONTAINER_NAME, "fingerprint", "purple");
+    const created = service.create(CONTAINER_NAME, "fingerprint", "purple", false);
     if (created?.userContextId) {
       Services.prefs.setIntPref(PREF_CONTAINER_ID, created.userContextId);
       return created.userContextId;
@@ -1189,6 +1209,8 @@ async function buildTorrc() {
     `DataDirectory ${torrcQuote(torDataDir())}`,
     "ClientOnly 1",
     "SafeLogging 1",
+    // Die with the browser even on crash: no orphan Tor process.
+    `__OwningControllerProcess ${Services.appinfo.processID}`,
     "Log notice stdout",
   ];
   const geoip = await findFileRecursive(torBinDir(), ["geoip"]);
@@ -1572,10 +1594,15 @@ function attachWindowUI(win, containerId) {
       win.addEventListener("TabOpen", event => {
         try {
           const tab = event.target;
+          // Prefer the tab attribute: at TabOpen the content
+          // principal may not carry the container yet, and trusting
+          // it closed legitimate Tor tabs (guard race).
+          const attrId = Number(tab?.getAttribute?.("usercontextid") || 0);
           const appliedId =
+            attrId ||
             tab?.linkedBrowser?.contentPrincipal?.originAttributes
-              ?.userContextId ??
-            Number(tab?.getAttribute?.("usercontextid") || 0);
+              ?.userContextId ||
+            0;
           if (appliedId === containerId) {
             return;
           }
