@@ -454,23 +454,31 @@ function matchesVersions(
     aIgnoreMaxVersion = false;
   }
 
-  let result = false;
+  // TieFox presents the Firefox application ID to update servers,
+  // so an update may carry both a Firefox entry and a toolkit
+  // entry. Any matching entry counts; returning early on an
+  // out-of-range Firefox entry made the result depend on entry
+  // order and hid toolkit-compatible updates.
   for (let app of aUpdate.targetApplications) {
     if (app.id == Services.appinfo.ID || app.id == FIREFOX_APP_ID) {
-      return (
+      if (
         Services.vc.compare(aAppVersion, app.minVersion) >= 0 &&
         (aIgnoreMaxVersion ||
           Services.vc.compare(aAppVersion, app.maxVersion) <= 0)
-      );
-    }
-    if (app.id == TOOLKIT_ID) {
-      result =
+      ) {
+        return true;
+      }
+    } else if (app.id == TOOLKIT_ID) {
+      if (
         Services.vc.compare(aPlatformVersion, app.minVersion) >= 0 &&
         (aIgnoreMaxVersion ||
-          Services.vc.compare(aPlatformVersion, app.maxVersion) <= 0);
+          Services.vc.compare(aPlatformVersion, app.maxVersion) <= 0)
+      ) {
+        return true;
+      }
     }
   }
-  return result;
+  return false;
 }
 
 export var AddonUpdateChecker = {
