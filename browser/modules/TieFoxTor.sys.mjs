@@ -435,21 +435,28 @@ async function restoreTorSearchEngine() {
   if (!saved) {
     return;
   }
-  try {
-    Services.prefs.clearUserPref(PREF_SAVED_PRIVATE_SEARCH);
-  } catch {}
   if (saved === "__tiefox_none__") {
+    try {
+      Services.prefs.clearUserPref(PREF_SAVED_PRIVATE_SEARCH);
+    } catch {}
     return;
   }
   const searchService = loadSearchService();
   await searchService.init();
-  const engine = searchService.getEngineByName(saved);
+  // If the saved engine is gone, fall back to the normal default
+  // instead of leaving the Tor .onion engine as private default.
+  const engine =
+    searchService.getEngineByName(saved) ||
+    (await searchService.getDefault());
   if (engine) {
     await searchService.setDefaultPrivate(
       engine,
       searchService.CHANGE_REASON.USER
     );
   }
+  try {
+    Services.prefs.clearUserPref(PREF_SAVED_PRIVATE_SEARCH);
+  } catch {}
 }
 
 // 初回のみの選択。キャンセルしたら Torウィンドウを開かず、
@@ -549,13 +556,38 @@ function registerProxyFilter() {
         // remote DNS to a validated loopback endpoint; on any error a
         // dead-end SOCKS port, and if even that cannot be built,
         // throw so the channel fails instead of going direct.
+        // Tor container outside a private window (picked from the
+        // container list in a normal window) would leave history;
+        // fail closed instead of browsing there.
+        if (originAttributes?.privateBrowsingId !== 1) {
+          const deadEnd = service.newProxyInfo(
+            "socks5",
+            "127.0.0.1",
+            9,
+            "",
+            "",
+            0,
+            Ci.nsIProxyInfo.TRANSPARENT_PROXY_RESOLVES_HOST,
+            0,
+            null
+          );
+          callback.onProxyFilterResult(deadEnd);
+          return;
+        }
         try {
+          // Per-site circuit isolation: Tor isolates streams by
+          // SOCKS credentials (IsolateSOCKSAuth), so key them by
+          // destination host.
+          let host = "";
+          try {
+            host = channel.URI?.host || "";
+          } catch {}
           const proxyInfo = service.newProxyInfo(
             "socks5",
             socksHost(),
             socksPort(),
-            "",
-            "",
+            host ? "tiefox-" + host : "",
+            host ? "tiefox" : "",
             0,
             Ci.nsIProxyInfo.TRANSPARENT_PROXY_RESOLVES_HOST,
             0,
@@ -1626,7 +1658,11 @@ function registerOnionLocationObserver() {
         const channel = subject.QueryInterface(Ci.nsIHttpChannel);
         const containerId = getIntPref(PREF_CONTAINER_ID, 0);
         const oa = channel.loadInfo?.originAttributes;
-        if (!containerId || oa?.userContextId !== containerId) {
+        if (
+          !containerId ||
+          oa?.userContextId !== containerId ||
+          oa?.privateBrowsingId !== 1
+        ) {
           return; // Only inside the Tor window, never in normal browsing.
         }
         let onionUrl;
