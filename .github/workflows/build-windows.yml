@@ -87,6 +87,13 @@ jobs:
           cd l10n && git sparse-checkout set ja && git checkout 7098ff573b1c7bd1983e7fbb8ac33f18717a923f
           cd .. && mkdir -p browser/branding/tiefox/locales/ja && cp -rn browser/branding/tiefox/locales/en-US/. browser/branding/tiefox/locales/ja/
           python3 tiefox/l10n-ja-overrides/apply.py l10n
+          # DevTools Japanese must actually be in the fetched l10n
+          # (BUGCHECK15-15): without this, a broken sparse checkout
+          # ships English DevTools silently.
+          grep -q "ブラウザーコンソール" l10n/ja/devtools/client/menus.properties || { echo "::error::ja DevTools menus.properties missing Japanese strings"; exit 1; }
+          grep -q "ブラウザーツールボックス" l10n/ja/devtools/client/menus.properties || { echo "::error::ja DevTools menus.properties missing Browser Toolbox label"; exit 1; }
+          grep -q "開発ツール" l10n/ja/devtools/client/toolbox.properties || { echo "::error::ja DevTools toolbox.properties missing Japanese strings"; exit 1; }
+          echo "ja DevTools strings present"
       - name: Fetch wasi sysroot (RLBox sandboxing)
         shell: bash
         run: |
