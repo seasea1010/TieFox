@@ -328,10 +328,10 @@
     return pickSaveFile(localName);
   }
 
-  function confirmDangerousDownload(name) {
+  function confirmDangerousDownload(name, { skipPlainWarning = false } = {}) {
     let ext = ftpDangerousExtension(name);
     let bidi = /[\u202a-\u202e\u2066-\u2069]/.test(name);
-    if (!ext && !bidi && parsed.secure) {
+    if (!ext && !bidi && (parsed.secure || skipPlainWarning)) {
       return true;
     }
     let lines = [];
@@ -347,7 +347,7 @@
         "ファイル名に表示を偽装できる特殊文字が含まれています。拡張子をよく確認してください。"
       );
     }
-    if (!parsed.secure) {
+    if (!parsed.secure && !skipPlainWarning) {
       lines.push(
         "平文 FTP のため、途中で内容が書き換えられていても検知できません。"
       );
@@ -379,12 +379,35 @@
       setStatus("別の転送が進行中です。");
       return;
     }
+    // Claim before any await (confirm/picker/stat): claiming only
+    // once the stream opened let a second click start a parallel
+    // transfer on the same client during the picker.
+    transferBusy = true;
+    try {
+      await downloadPathInner(path, name, size);
+    } finally {
+      transferBusy = false;
+      hideProgress();
+    }
+  }
+
+  async function downloadPathInner(path, name, size) {
     if (!confirmDangerousDownload(name)) {
       return;
     }
     let localName = sanitizeFtpLocalName(name);
     let file = await resolveSaveFile(localName);
     if (!file) {
+      return;
+    }
+    // The picker may rename the target to a dangerous extension
+    // the remote name did not have; warn on the final local name.
+    if (
+      file.leafName !== localName &&
+      ftpDangerousExtension(file.leafName) &&
+      ftpDangerousExtension(file.leafName) !== ftpDangerousExtension(name) &&
+      !confirmDangerousDownload(file.leafName, { skipPlainWarning: true })
+    ) {
       return;
     }
     if (size > 0) {
@@ -404,6 +427,17 @@
       }
     }
     let ftp = await ensureClient();
+    if (!size) {
+      // Listing size can be unknown/zero; ask the server so the
+      // completed .part can still be size-verified before it
+      // replaces anything.
+      try {
+        let info = await ftp.stat(path);
+        if (info && !info.isDir && info.size > 0) {
+          size = info.size;
+        }
+      } catch {}
+    }
     // Download to a .part sibling first and only replace the target
     // after the transfer completed and the size checks out. The old
     // code truncated the chosen existing file before RETR even
@@ -412,14 +446,23 @@
     let stream = Cc[
       "@mozilla.org/network/file-output-stream;1"
     ].createInstance(Ci.nsIFileOutputStream);
-    // PR_WRONLY | PR_CREATE_FILE | PR_TRUNCATE, 0644
-    stream.init(part, 0x02 | 0x08 | 0x20, 0o644, 0);
+    try {
+      // PR_WRONLY | PR_CREATE_FILE | PR_TRUNCATE, 0644. `part` is a
+      // fresh unique name, so truncating it cannot touch user data.
+      stream.init(part, 0x02 | 0x08 | 0x20, 0o644, 0);
+    } catch (e) {
+      try {
+        if (part.exists()) {
+          part.remove(false);
+        }
+      } catch {}
+      throw e;
+    }
     let binary = Cc["@mozilla.org/binaryoutputstream;1"].createInstance(
       Ci.nsIBinaryOutputStream
     );
     binary.setOutputStream(stream);
     let done = 0;
-    transferBusy = true;
     try {
       await ftp.download(path, chunk => {
         binary.writeByteArray(Array.from(chunk));
@@ -483,9 +526,6 @@
         return;
       }
       throw e;
-    } finally {
-      transferBusy = false;
-      hideProgress();
     }
   }
 
@@ -527,6 +567,18 @@
       setStatus("別の転送が進行中です。");
       return;
     }
+    // Claim before the fresh-listing/confirm/read awaits, for the
+    // same reason as downloadPath.
+    transferBusy = true;
+    try {
+      await uploadFileInner(file);
+    } finally {
+      transferBusy = false;
+      hideProgress();
+    }
+  }
+
+  async function uploadFileInner(file) {
     // Re-check against a fresh listing: the displayed one may be
     // stale, and overwriting a file created since then must still
     // ask first.
@@ -550,7 +602,6 @@
       }
     }
     let bytes = new Uint8Array(await file.arrayBuffer());
-    transferBusy = true;
     try {
       await ftp.upload(
         joinFtpPath(currentDir, file.name),
@@ -583,9 +634,6 @@
         return;
       }
       throw e;
-    } finally {
-      transferBusy = false;
-      hideProgress();
     }
     await refreshListing();
   }
