@@ -364,28 +364,18 @@ document.addEventListener("DOMContentLoaded", async () => {
       await finish();
       return;
     }
-    // "あとで決める" records an explicit all-off choice (background
-    // services stay off) so first-run does not nag again; every
-    // item can be turned on later in settings. If saving fails,
-    // do not finish.
-    const skipped = await send("consent", {
-      securityLists: false,
-      updates: false,
-      searchSuggest: false,
-      widevine: false,
-      crashReports: false,
-    });
-    if (!skipped?.ok) {
-      return;
+    // "あとで決める" means defer, not an all-off decision: record
+    // nothing, mark nothing completed, and close. Background
+    // services stay off (the defaults) and the welcome returns on
+    // next launch so the choice remains the user's to make.
+    showNotice(
+      "あとで決めることにしました。同意するまでバックグラウンド通信はオフのままです。次回起動時にまた聞きます。"
+    );
+    if (IS_WELCOME_WINDOW) {
+      window.close();
+    } else {
+      window.location.href = "about:home";
     }
-    state.savedConsent = {
-      securityLists: false,
-      updates: false,
-      searchSuggest: false,
-      widevine: false,
-      crashReports: false,
-    };
-    await finish();
   });
 
   el("importButton").addEventListener("click", async () => {
