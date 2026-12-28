@@ -5,18 +5,40 @@
 // TieFox startup wiring for site access restriction, userChrome.css
 // official support and light Easter eggs.
 // Registered in BrowserComponents.manifest:
-//   browser-before-ui-startup -> TieFoxInit.init
-//   browser-window-delayed-startup -> TieFoxInit.initWindow
-
-import { TieFoxSiteRestriction } from "resource:///modules/TieFoxSiteRestriction.sys.mjs";
-import { TieFoxUserChrome } from "resource:///modules/TieFoxUserChrome.sys.mjs";
-import { TieFoxEasterEggs } from "resource:///modules/TieFoxEasterEggs.sys.mjs";
-import { TieFoxTor } from "resource:///modules/TieFoxTor.sys.mjs";
-import { BrowserWindowTracker } from "resource:///modules/BrowserWindowTracker.sys.mjs";
-import { PrivateBrowsingUtils } from "resource://gre/modules/PrivateBrowsingUtils.sys.mjs";
+//   browser-before-ui-startup -> TieFoxInit.init (first in category,
+//     so the Tor proxy filter / site restriction / pre-consent
+//     communication shutdown are in place before SessionStore and
+//     the other before-ui consumers run)
+//   browser-window-domcontentloaded -> TieFoxInit.initWindow
+//     (before onLoad: session restore is triggered from onLoad via
+//     "browser-window-before-show" and the initial URI is loaded in
+//     delayed startup, so the modal consent gate shown here blocks
+//     both restored-tab and initial-URI loading until consent)
+//
+// BUGCHECK15 (routes 1/4/14) hardening:
+//  - No static imports of TieFox modules: one broken module must not
+//    take down every other startup feature (single point of failure).
+//  - Initialization failures are recorded, shown to the user with a
+//    retry prompt, and only the failed steps are re-run. Nothing
+//    fails open silently anymore; the "initialized" flag no longer
+//    runs ahead of the work it claims to have done.
+//  - The consent gate has no pref kill switches and no private-window
+//    or restored-welcome-tab exemption. Closing it without completing
+//    (the x button, or "decide later") quits the application instead
+//    of allowing consent-less browsing in that session.
+//  - Before consent completes, background-communication prefs are
+//    forced off at every startup, so a migrated profile's user prefs
+//    (updates / Remote Settings / suggestions / signed-in Sync)
+//    cannot communicate before the choice. The consent step re-asks
+//    and applies the user's actual choices afterwards.
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
+  TieFoxSiteRestriction: "resource:///modules/TieFoxSiteRestriction.sys.mjs",
+  TieFoxUserChrome: "resource:///modules/TieFoxUserChrome.sys.mjs",
+  TieFoxEasterEggs: "resource:///modules/TieFoxEasterEggs.sys.mjs",
+  TieFoxTor: "resource:///modules/TieFoxTor.sys.mjs",
+  BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   TieShieldsPanel:
     "moz-src:///browser/components/tieshields/TieShieldsPanel.sys.mjs",
   TieShieldsStore:
@@ -26,133 +48,302 @@ ChromeUtils.defineESModuleGetters(lazy, {
   AddonManager: "resource://gre/modules/AddonManager.sys.mjs",
 });
 
-let initialized = false;
+// ---------------------------------------------------------------------
+// Initialization step tracking: visible failures + retry
+// ---------------------------------------------------------------------
 
-// ウェルカム独立ウィンドウ: このセッションで既に出したかと、
-// 開いているウィンドウ自体。二重起動と、閉じた直後の再表示を防ぐ。
-// 完了せずに閉じた場合は tiefox.welcome.completed が false のまま
-// なので、次回起動でまた出る (同意していない間、通信系は切れたまま)。
-let welcomeWindowShown = false;
-let welcomeWindow = null;
+const doneSteps = new Set();
+const failedSteps = new Map(); // id -> { label, error }
+let failurePromptShown = false;
 
-function maybeShowWelcomeWindow(win) {
+function recordFailure(id, label, error) {
+  failedSteps.set(id, { label, error });
+  console.error(`TieFox init step failed: ${id}`, error);
+  // Async steps can fail after the first window is up; surface those
+  // too instead of leaving them in the console only.
   try {
-    if (welcomeWindowShown || !win || win.closed) {
-      return;
+    let win = lazy.BrowserWindowTracker.getTopWindow();
+    if (win && !win.closed && win.document?.readyState === "complete") {
+      maybeShowFailurePrompt(win);
     }
-    if (welcomeWindow && !welcomeWindow.closed) {
-      welcomeWindow.focus();
-      return;
+  } catch {}
+}
+
+function runStep(id, label, fn) {
+  if (doneSteps.has(id)) {
+    return true;
+  }
+  try {
+    let result = fn();
+    if (result && typeof result.then === "function") {
+      // Async step: only mark done when it actually succeeds.
+      result.then(
+        () => {
+          doneSteps.add(id);
+          failedSteps.delete(id);
+        },
+        e => recordFailure(id, label, e)
+      );
+      return true;
     }
-    if (
-      !Services.prefs.getBoolPref("tiefox.welcome.window.enabled", true) ||
-      !Services.prefs.getBoolPref("browser.aboutwelcome.enabled", true) ||
-      Services.prefs.getBoolPref("tiefox.welcome.completed", false)
-    ) {
-      return;
-    }
-    // プライベートウィンドウでは出さない (通常ウィンドウで出す)。
-    if (PrivateBrowsingUtils.isWindowPrivate(win)) {
-      return;
-    }
-    // 旧プロファイルの復元等で about:welcome タブが既に開いている
-    // 場合は、タブ側の流れを邪魔しない。
-    let browsers = win.gBrowser?.browsers || [];
-    if (
-      browsers.some(b => b.currentURI?.spec === "about:welcome")
-    ) {
-      welcomeWindowShown = true;
-      return;
-    }
-    welcomeWindowShown = true;
-    // Modal by default so browsing cannot start before the consent
-    // choice; tiefox.welcome.modal.enabled=false is the kill switch
-    // back to the non-modal standalone window.
-    let modal = Services.prefs.getBoolPref(
-      "tiefox.welcome.modal.enabled",
-      true
-    );
-    let dialog = Services.ww.openWindow(
-      modal ? win : null,
-      "chrome://browser/content/aboutwelcome/aboutwelcome.html?tiefox-welcome-window=1",
-      "_blank",
-      "chrome,dialog,centerscreen,resizable,width=800,height=780" +
-        (modal ? ",modal=yes" : ""),
-      null
-    );
-    if (!dialog) {
-      throw new Error("welcome window did not open");
-    }
-    welcomeWindow = dialog;
-    // 独立ウィンドウらしく、通常ウィンドウは後ろに引っ込める
-    // (Windows のみ。他OSではダイアログを前面に出すだけ)。
-    // ダイアログが実際に読み込めてから最小化するので、開けなかった
-    // 場合に通常ウィンドウだけ消えることはない。
-    let minimizedMain = false;
-    dialog.addEventListener(
-      "load",
-      () => {
-        try {
-          if (
-            Services.appinfo.OS === "WINNT" &&
-            !win.closed &&
-            win.windowState !== win.STATE_MINIMIZED
-          ) {
-            win.minimize();
-            minimizedMain = true;
-          }
-          dialog.focus();
-        } catch (e) {
-          console.error("TieFox welcome window focus failed", e);
-        }
-      },
-      { once: true }
-    );
-    // 完了でも × で閉じても、通常ウィンドウへ戻る。
-    dialog.addEventListener(
-      "unload",
-      () => {
-        if (welcomeWindow === dialog) {
-          welcomeWindow = null;
-        }
-        try {
-          if (!win.closed) {
-            if (minimizedMain) {
-              win.restore();
-            }
-            win.focus();
-          } else if (!BrowserWindowTracker.getTopWindow()) {
-            // 通常ウィンドウが先に閉じられていたら、新しく開く。
-            BrowserWindowTracker.openWindow();
-          }
-        } catch (e) {
-          console.error("TieFox welcome window return failed", e);
-        }
-      },
-      { once: true }
-    );
+    doneSteps.add(id);
+    failedSteps.delete(id);
+    return true;
   } catch (e) {
-    // ウィンドウで出せなかったら、同意ゲート自体は失わないよう
-    // 従来通りタブで開く。
-    console.error("TieFox welcome window failed, falling back to tab", e);
-    try {
-      win.openTrustedLinkIn?.("about:welcome", "tab");
-    } catch {}
+    recordFailure(id, label, e);
+    return false;
   }
 }
 
-export const TieFoxInit = {
-  init() {
-    if (initialized) {
-      return;
+function maybeShowFailurePrompt(win) {
+  if (failurePromptShown || !failedSteps.size || !win || win.closed) {
+    return;
+  }
+  failurePromptShown = true;
+  try {
+    let lines = [...failedSteps.values()].map(
+      f => `・${f.label}: ${f.error?.message || f.error}`
+    );
+    let retry = Services.prompt.confirm(
+      win,
+      "TieFoxの初期化に失敗しました",
+      "次の機能を初期化できませんでした。このままでは、その機能は" +
+        "働いていません（安全側に倒れているとは限りません）。\n\n" +
+        lines.join("\n") +
+        "\n\n「OK」で失敗した項目だけ再試行します。" +
+        "直らない場合はTieFoxを再起動してください。"
+    );
+    if (retry) {
+      failurePromptShown = false;
+      retryFailedSteps();
+      if (failedSteps.size) {
+        maybeShowFailurePrompt(win);
+      } else {
+        Services.prompt.alert(
+          win,
+          "TieFoxの初期化",
+          "再試行で初期化できました。"
+        );
+      }
     }
-    initialized = true;
+  } catch (e) {
+    console.error("TieFox init failure prompt failed", e);
+  }
+}
+
+function retryFailedSteps() {
+  for (let id of [...failedSteps.keys()]) {
+    let step = INIT_STEPS.find(s => s.id === id);
+    if (step) {
+      failedSteps.delete(id);
+      runStep(step.id, step.label, step.run);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------
+// Pre-consent communication shutdown
+// ---------------------------------------------------------------------
+
+function welcomeCompleted() {
+  return Services.prefs.getBoolPref("tiefox.welcome.completed", false);
+}
+
+// Forced off at every startup until the welcome consent completes.
+// Branding prefs are only defaults; a migrated profile's user values
+// would otherwise win and communicate before consent. This destroys
+// migrated values for these prefs on purpose: the consent step
+// re-asks and writes the user's choices back.
+const PRE_CONSENT_BOOL_OFF = [
+  "toolkit.telemetry.unified",
+  "datareporting.policy.dataSubmissionEnabled",
+  "datareporting.healthreport.uploadEnabled",
+  "app.normandy.enabled",
+  "app.shield.optoutstudies.enabled",
+  "nimbus.experiments.enabled",
+  "nimbus.rollouts.enabled",
+  "messaging-system.rsexperimentloader.enabled",
+  "browser.safebrowsing.malware.enabled",
+  "browser.safebrowsing.phishing.enabled",
+  "browser.safebrowsing.downloads.remote.enabled",
+  "extensions.update.enabled",
+  "extensions.systemAddon.update.enabled",
+  "extensions.getAddons.cache.enabled",
+  "app.update.enabled",
+  "app.update.auto",
+  "app.update.service.enabled",
+  "app.update.langpack.enabled",
+  "app.update.checkInstallTime",
+  "browser.search.update",
+  "browser.region.update.enabled",
+  "browser.search.suggest.enabled",
+  "browser.search.suggest.enabled.private",
+  "browser.urlbar.suggest.searches",
+  "browser.discovery.enabled",
+  "network.captive-portal-service.enabled",
+  "network.connectivity-service.enabled",
+  "dom.push.connection.enabled",
+  "media.gmp-provider.enabled",
+  "media.gmp-manager.updateEnabled",
+  "media.eme.enabled",
+  "browser.tabs.crashReporting.sendReport",
+  "browser.crashReports.unsubmittedCheck.enabled",
+  "browser.crashReports.unsubmittedCheck.autoSubmit2",
+  // A signed-in migrated profile must not Sync before the user
+  // chooses Sync in the welcome. The sync step turns this back on
+  // only for an explicit Firefox Sync choice.
+  "identity.fxaccounts.enabled",
+];
+
+function enforcePreConsentShutdown() {
+  if (welcomeCompleted()) {
+    return;
+  }
+  for (let pref of PRE_CONSENT_BOOL_OFF) {
+    Services.prefs.setBoolPref(pref, false);
+  }
+  Services.prefs.setStringPref(
+    "services.settings.server",
+    "data:,#remote-settings-dummy/v1"
+  );
+  Services.prefs.setIntPref("services.settings.poll_interval", 31536000);
+  Services.prefs.setIntPref("security.OCSP.enabled", 0);
+}
+
+// Built-in add-ons held until consent. Tieblock fetches filter lists,
+// so it stays held unless the user consented to updates or security
+// lists; releasing it unconditionally on an all-off consent started
+// filter fetches the consent text said would not happen. Cookie
+// Switcher does no background communication and is released once the
+// welcome completes. Re-checked at every startup (not one-shot), so
+// enabling updates later in settings + restart also releases it, and
+// a pre-consent profile re-holds Tieblock even if a previous run's
+// hold was lost. Manually enabling a held add-on in about:addons
+// clears its hold (see the addon listener below).
+const BUILTIN_HOLDS = [
+  { id: "tieblock-origin@seasea1010.github.io", needsCommConsent: true },
+  { id: "cookie-switcher@seasea1010.github.io", needsCommConsent: false },
+];
+
+async function syncBuiltinHolds() {
+  let completed = welcomeCompleted();
+  let commConsent =
+    Services.prefs.getBoolPref("tiefox.consent.updates", false) ||
+    Services.prefs.getBoolPref("tiefox.consent.securityLists", false);
+  for (let { id, needsCommConsent } of BUILTIN_HOLDS) {
+    let heldPref = "tiefox.builtin.consentHeld." + id;
+    let shouldHold = !completed || (needsCommConsent && !commConsent);
+    if (shouldHold) {
+      if (!completed || Services.prefs.getBoolPref(heldPref, false)) {
+        Services.prefs.setBoolPref(heldPref, true);
+        let addon = await lazy.AddonManager.getAddonByID(id);
+        if (addon && !addon.userDisabled) {
+          addon.userDisabled = true;
+        }
+      }
+    } else if (Services.prefs.getBoolPref(heldPref, false)) {
+      let addon = await lazy.AddonManager.getAddonByID(id);
+      if (!addon) {
+        throw new Error(`built-in add-on not found: ${id}`);
+      }
+      addon.userDisabled = false;
+      Services.prefs.clearUserPref(heldPref);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------
+// Welcome consent gate (modal, no bypass)
+// ---------------------------------------------------------------------
+
+let welcomeGateShown = false;
+
+function quitWithoutConsent() {
+  // Closing the gate without completing it (x button or "decide
+  // later") must not leave a consent-less browsing session behind.
+  // Quitting is the deferral: the welcome returns next launch and
+  // background communication stays off until then.
+  try {
+    Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit);
+  } catch (e) {
+    console.error("TieFox quit without consent failed", e);
+  }
+}
+
+function maybeShowWelcomeGate(win) {
+  if (welcomeGateShown || !win || win.closed || welcomeCompleted()) {
+    return;
+  }
+  // No pref kill switches (tiefox.welcome.window.enabled /
+  // browser.aboutwelcome.enabled / tiefox.welcome.modal.enabled no
+  // longer disable or de-modalize the gate), no private-window
+  // exemption, and no restored-about:welcome-tab exemption: every
+  // first window goes through the modal gate before onLoad triggers
+  // session restore and before delayed startup loads the initial URI.
+  welcomeGateShown = true;
+  let dialog = null;
+  try {
+    dialog = Services.ww.openWindow(
+      win,
+      "chrome://browser/content/aboutwelcome/aboutwelcome.html?tiefox-welcome-window=1",
+      "_blank",
+      "chrome,dialog,centerscreen,resizable,width=800,height=780,modal=yes",
+      null
+    );
+  } catch (e) {
+    console.error("TieFox welcome gate failed to open", e);
+  }
+  // openWindow with modal=yes blocks until the dialog closes, so
+  // everything after this point is post-gate code. (The old code
+  // registered load/unload listeners here; they could only fire
+  // after the dialog was already gone -- dead code, now removed.
+  // Minimizing the main window is likewise impossible from here and
+  // unnecessary: the modal dialog is in front and the main window
+  // has not loaded anything yet.)
+  if (!dialog) {
     try {
-      // Widevine 同意ゲートの整合: tiefox.consent.widevine を正とし、
-      // EME/GMP取得系 pref を起動時に寄せる (移行プロファイル等で
-      // media.eme.enabled だけ true でも同意なし取得は起きない)。
-      // Sync 経由で media.eme.enabled だけ反転しても同意にはなら
-      // ないよう、起動後も監視して寄せ直す。
+      Services.prompt.alert(
+        win,
+        "TieFox",
+        "同意画面を開けなかったため、同意なしで閲覧できる状態には" +
+          "せずに終了します。TieFoxを再起動してください。"
+      );
+    } catch {}
+    quitWithoutConsent();
+    return;
+  }
+  if (!welcomeCompleted()) {
+    quitWithoutConsent();
+    return;
+  }
+  try {
+    if (!win.closed) {
+      win.focus();
+    }
+  } catch {}
+}
+
+// ---------------------------------------------------------------------
+// Init steps
+// ---------------------------------------------------------------------
+
+let widevineObserverRegistered = false;
+let addonListenerRegistered = false;
+let searchCleanupStarted = false;
+
+const INIT_STEPS = [
+  {
+    id: "pre-consent-shutdown",
+    label: "同意前の通信停止",
+    run: enforcePreConsentShutdown,
+  },
+  {
+    id: "widevine-consent",
+    label: "Widevine同意の整合",
+    run() {
+      // tiefox.consent.widevine を正とし、EME/GMP取得系 pref を
+      // 起動時に寄せる。Sync 経由で media.eme.enabled だけ反転
+      // しても同意にはならないよう、起動後も監視して寄せ直す。
       const syncWidevine = () => {
         let consent = Services.prefs.getBoolPref(
           "tiefox.consent.widevine",
@@ -169,159 +360,237 @@ export const TieFoxInit = {
         }
       };
       syncWidevine();
-      let syncing = false;
-      const observer = {
-        observe: () => {
-          if (syncing) {
-            return;
-          }
-          syncing = true;
-          try {
-            syncWidevine();
-          } catch (e) {
-            console.error("TieFox Widevine consent sync failed", e);
-          } finally {
-            syncing = false;
-          }
-        },
-      };
-      for (let pref of [
-        "tiefox.consent.widevine",
-        "media.eme.enabled",
-        "media.gmp-provider.enabled",
-        "media.gmp-manager.updateEnabled",
-      ]) {
-        Services.prefs.addObserver(pref, observer);
-      }
-    } catch (e) {
-      console.error("TieFox Widevine consent sync failed", e);
-    }
-    try {
-      lazy.TieShieldsStore.init();
-    } catch (e) {
-      console.error("TieShields store failed to initialize", e);
-    }
-    // 特別枠 grant の残留掃除: アンインストール済み拡張の同意記録が
-    // 残っていると、同じ identity の XPI を入れ直したときに無言で
-    // 特権が復活してしまう。起動時に実在しない grant を消し、
-    // 以後のアンインストールでも即座に取り消す。
-    try {
-      lazy.AddonManager.addAddonListener({
-        onUninstalled: addon => {
-          try {
-            lazy.TieFoxSpecialExtensions.revoke(addon.id);
-          } catch {}
-        },
-      });
-      (async () => {
-        for (let entry of lazy.TieFoxSpecialExtensions.listEntries()) {
-          let addon = await lazy.AddonManager.getAddonByID(entry.id);
-          if (!addon) {
-            lazy.TieFoxSpecialExtensions.revoke(entry.id);
-          }
+      if (!widevineObserverRegistered) {
+        let syncing = false;
+        const observer = {
+          observe: () => {
+            if (syncing) {
+              return;
+            }
+            syncing = true;
+            try {
+              syncWidevine();
+            } catch (e) {
+              recordFailure("widevine-consent", "Widevine同意の整合", e);
+            } finally {
+              syncing = false;
+            }
+          },
+        };
+        for (let pref of [
+          "tiefox.consent.widevine",
+          "media.eme.enabled",
+          "media.gmp-provider.enabled",
+          "media.gmp-manager.updateEnabled",
+        ]) {
+          Services.prefs.addObserver(pref, observer);
         }
-      })().catch(e =>
-        console.error("TieFox special grant prune failed", e)
-      );
-    } catch (e) {
-      console.error("TieFox special grant wiring failed", e);
-    }
-    // 既存プロファイル掃除 (一度だけ): 旧プロファイルに残った
-    // Bing / Yahoo 系の組み込み検索エンジンを一覧から外す。
-    // ユーザーが後から自分で追加し直したものは対象にしない。
-    try {
+        widevineObserverRegistered = true;
+      }
+    },
+  },
+  {
+    id: "tieshields-store",
+    label: "TieShields（遮断ルールの保存・適用）",
+    run: () => lazy.TieShieldsStore.init(),
+  },
+  {
+    id: "special-grant-prune",
+    label: "特別枠grantの残留掃除",
+    async run() {
+      // アンインストール済み拡張の同意記録が残っていると、同じ
+      // identity の XPI を入れ直したときに無言で特権が復活して
+      // しまう。起動時に実在しない grant を消し、以後のアンイン
+      // ストールでも即座に取り消す。
+      if (!addonListenerRegistered) {
+        lazy.AddonManager.addAddonListener({
+          onUninstalled: addon => {
+            try {
+              lazy.TieFoxSpecialExtensions.revoke(addon.id);
+            } catch (e) {
+              recordFailure(
+                "special-grant-prune",
+                "特別枠grantの残留掃除",
+                e
+              );
+            }
+          },
+          // Manually enabling a consent-held built-in is the user's
+          // explicit choice; clear the hold so startup does not
+          // silently re-disable it.
+          onEnabled: addon => {
+            try {
+              Services.prefs.clearUserPref(
+                "tiefox.builtin.consentHeld." + addon.id
+              );
+            } catch {}
+          },
+        });
+        addonListenerRegistered = true;
+      }
+      for (let entry of lazy.TieFoxSpecialExtensions.listEntries()) {
+        let addon = await lazy.AddonManager.getAddonByID(entry.id);
+        if (addon) {
+          continue;
+        }
+        // Race guard: an uninstall+reinstall (or a fresh grant) that
+        // landed while we awaited must not be pruned by this stale
+        // snapshot. Only revoke if the entry is unchanged and the
+        // add-on is still absent on a second check.
+        let current = lazy.TieFoxSpecialExtensions.getEntry(entry.id);
+        if (!current || current.grantedAt !== entry.grantedAt) {
+          continue;
+        }
+        addon = await lazy.AddonManager.getAddonByID(entry.id);
+        if (!addon) {
+          lazy.TieFoxSpecialExtensions.revoke(entry.id);
+        }
+      }
+    },
+  },
+  {
+    id: "builtin-holds",
+    label: "同意までの組み込み拡張の保留・解放",
+    run: () => syncBuiltinHolds(),
+  },
+  {
+    id: "search-cleanup",
+    label: "検索エンジンの掃除",
+    async run() {
+      // 既存プロファイル掃除 (一度だけ): 旧プロファイルに残った
+      // Bing / Yahoo 系の組み込み検索エンジンを一覧から外す。
+      // ユーザーが後から自分で追加し直したものは対象にしない。
       if (
-        !Services.prefs.getBoolPref(
+        searchCleanupStarted ||
+        Services.prefs.getBoolPref(
           "tiefox.search.excludedEnginesCleaned.v1",
           false
         )
       ) {
-        (async () => {
-          await Services.search.init();
-          // Before the welcome choice, do not send address-bar
-          // searches to Google by default: the welcome preselects
-          // DuckDuckGo, so match it until the user chooses.
-          if (
-            !Services.prefs.getBoolPref("tiefox.welcome.completed", false) &&
-            Services.search.defaultEngine?.name === "Google"
-          ) {
-            const ddg = Services.search.getEngineByName("DuckDuckGo");
-            if (ddg) {
-              Services.search.defaultEngine = ddg;
-            }
-          }
-          const engines = await Services.search.getEngines();
-          for (let engine of engines) {
-            let host = "";
-            try {
-              host = engine
-                .getSubmission("test")
-                .uri.host.toLowerCase();
-            } catch {}
-            const excluded =
-              /(^|\.)bing\.com$/.test(host) ||
-              /(^|\.)yahoo\./.test(host) ||
-              /^(bing|yahoo)/i.test(engine.name || "");
-            if (!excluded) {
-              continue;
-            }
-            if (Services.search.defaultEngine?.name === engine.name) {
-              const fallback = engines.find(
-                e =>
-                  e !== engine &&
-                  /google|mojeek|duckduckgo/i.test(e.name || "")
-              );
-              if (fallback) {
-                Services.search.defaultEngine = fallback;
-              }
-            }
-            await Services.search.removeEngine(engine);
-          }
-          Services.prefs.setBoolPref(
-            "tiefox.search.excludedEnginesCleaned.v1",
-            true
-          );
-        })().catch(e =>
-          console.error("TieFox search engine cleanup failed", e)
-        );
+        return;
       }
-    } catch (e) {
-      console.error("TieFox search cleanup wiring failed", e);
-    }
-    try {
-      TieFoxUserChrome.syncDefault();
-    } catch {}
-    try {
-      TieFoxSiteRestriction.init();
-    } catch (e) {
-      console.error("TieFox site restriction failed to initialize", e);
-    }
-    try {
-      // Registers the TieShields urlbar page action (right end of
-      // the address bar, Brave-style); PageActions defers placement
-      // until its own init.
-      lazy.TieShieldsPanel.init();
-    } catch (e) {
-      console.error("TieShields failed to initialize", e);
-    }
-    try {
-      // Registers the fail-closed Tor proxy filter and crash-recovery
-      // for leak-reduction prefs. Downloads nothing and connects to
-      // nothing: Tor stays off until explicit consent + enablement.
-      TieFoxTor.init();
-    } catch (e) {
-      console.error("TieFox Tor failed to initialize", e);
+      searchCleanupStarted = true;
+      try {
+        await Services.search.init();
+        // Before the welcome choice, do not send address-bar
+        // searches to Google by default: the welcome preselects
+        // DuckDuckGo, so match it until the user chooses.
+        if (
+          !welcomeCompleted() &&
+          Services.search.defaultEngine?.name === "Google"
+        ) {
+          const ddg = Services.search.getEngineByName("DuckDuckGo");
+          if (ddg) {
+            Services.search.defaultEngine = ddg;
+          }
+        }
+        const engines = await Services.search.getEngines();
+        for (let engine of engines) {
+          let host = "";
+          try {
+            host = engine.getSubmission("test").uri.host.toLowerCase();
+          } catch {}
+          const excluded =
+            /(^|\.)bing\.com$/.test(host) ||
+            /(^|\.)yahoo\./.test(host) ||
+            /^(bing|yahoo)/i.test(engine.name || "");
+          if (!excluded) {
+            continue;
+          }
+          if (Services.search.defaultEngine?.name === engine.name) {
+            const fallback = engines.find(
+              e =>
+                e !== engine &&
+                /google|mojeek|duckduckgo/i.test(e.name || "")
+            );
+            if (fallback) {
+              Services.search.defaultEngine = fallback;
+            }
+          }
+          await Services.search.removeEngine(engine);
+        }
+        Services.prefs.setBoolPref(
+          "tiefox.search.excludedEnginesCleaned.v1",
+          true
+        );
+      } catch (e) {
+        searchCleanupStarted = false;
+        throw e;
+      }
+    },
+  },
+  {
+    id: "userchrome",
+    label: "userChrome.css",
+    run: () => lazy.TieFoxUserChrome.syncDefault(),
+  },
+  {
+    id: "site-restriction",
+    label: "サイトアクセス制限",
+    run: () => lazy.TieFoxSiteRestriction.init(),
+  },
+  {
+    id: "tieshields-panel",
+    label: "TieShieldsボタン",
+    run: () => lazy.TieShieldsPanel.init(),
+  },
+  {
+    id: "tor",
+    label: "Tor（プロキシ振り分け）",
+    // Registers the fail-closed Tor proxy filter and crash-recovery
+    // for leak-reduction prefs. Downloads nothing and connects to
+    // nothing: Tor stays off until explicit consent + enablement.
+    // A filter-registration failure now throws (see TieFoxTor.init)
+    // so a restored Tor-container tab can never silently go direct.
+    run: () => lazy.TieFoxTor.init(),
+  },
+];
+
+export const TieFoxInit = {
+  init() {
+    for (let step of INIT_STEPS) {
+      runStep(step.id, step.label, step.run);
     }
   },
 
+  // For diagnostics / tests.
+  getInitFailures() {
+    return [...failedSteps.entries()].map(([id, f]) => ({
+      id,
+      label: f.label,
+      error: String(f.error?.message || f.error),
+    }));
+  },
+
+  retryFailedSteps,
+
   initWindow(win) {
-    maybeShowWelcomeWindow(win);
-    try {
-      TieFoxTor.initWindow(win);
-    } catch (e) {
-      console.error("TieFox Tor window wiring failed", e);
+    if (!win || win.closed) {
+      return;
     }
-    if (!win || win.__tiefoxEggKeysInstalled) {
+    // Consent gate first, while still in DOMContentLoaded: modal
+    // blocks onLoad (session restore) and delayed startup (initial
+    // URI) until the choice is made or the app quits.
+    maybeShowWelcomeGate(win);
+    try {
+      lazy.TieFoxTor.initWindow(win);
+    } catch (e) {
+      recordFailure("tor-window", "Torウィンドウ配線", e);
+    }
+    // Init failures become visible once the window has loaded (the
+    // gate above has already been answered by then).
+    if (failedSteps.size) {
+      if (win.document?.readyState === "complete") {
+        maybeShowFailurePrompt(win);
+      } else {
+        win.addEventListener(
+          "load",
+          () => maybeShowFailurePrompt(win),
+          { once: true }
+        );
+      }
+    }
+    if (win.__tiefoxEggKeysInstalled) {
       return;
     }
     win.__tiefoxEggKeysInstalled = true;
@@ -348,10 +617,10 @@ export const TieFoxInit = {
         }
         buffer = (buffer + event.key.toLowerCase()).slice(-8);
         if (buffer.endsWith("tai")) {
-          TieFoxEasterEggs.unlock("key-sequence-tai", win);
+          lazy.TieFoxEasterEggs.unlock("key-sequence-tai", win);
           buffer = "";
         } else if (buffer.endsWith("muse")) {
-          TieFoxEasterEggs.unlock("muse-command", win);
+          lazy.TieFoxEasterEggs.unlock("muse-command", win);
           win.openTrustedLinkIn?.("about:tiefox", "tab");
           buffer = "";
         }
