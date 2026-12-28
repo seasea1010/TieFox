@@ -195,6 +195,31 @@ function tiefoxSetBool(name, value) {
   Services.prefs.setBoolPref(name, !!value);
 }
 
+// ウェルカムは about:welcome タブと独立ウィンドウの両方から来る。
+// 独立ウィンドウ (chrome ページ) には openLinkIn / openPreferences
+// が無いので、タブを開く操作は通常のブラウザウィンドウへ回す。
+// インポートだけは逆で、独立ウィンドウから呼ぶと MigrationUtils が
+// 単体のインポートダイアログを開いてくれるため、そのまま渡す。
+function tiefoxOpenerWindow(browser) {
+  return browser?.documentGlobal || null;
+}
+
+function tiefoxTabBrowser(browser) {
+  if (tiefoxOpenerWindow(browser)?.openLinkIn) {
+    return browser;
+  }
+  let win = Services.wm.getMostRecentWindow("navigator:browser");
+  return win?.gBrowser?.selectedBrowser || browser;
+}
+
+function tiefoxIsWelcomeWindow(browser) {
+  let win = tiefoxOpenerWindow(browser);
+  return (
+    win?.location?.protocol === "chrome:" &&
+    win.location.href.includes("tiefox-welcome-window")
+  );
+}
+
 async function handleTieFoxAction(data, browser) {
   try {
     switch (data?.action) {
@@ -356,7 +381,7 @@ async function handleTieFoxAction(data, browser) {
               type: "SHOW_FIREFOX_ACCOUNTS",
               data: { entrypoint: "tiefox-welcome", where: "tab" },
             },
-            browser
+            tiefoxTabBrowser(browser)
           );
         }
         // "none" needs no action: Sync simply stays unconnected.
@@ -370,15 +395,27 @@ async function handleTieFoxAction(data, browser) {
         return { ok: true };
       }
       case "defaultBrowser": {
-        await lazy.SpecialMessageActions.handleAction(
-          { type: "SET_DEFAULT_BROWSER" },
-          browser
-        );
+        // SpecialMessageActions 経由だと window.getShellService() が
+        // 要るが、独立ウィンドウには無い。ShellService を直接呼ぶ
+        // (タブ表示でも同じ処理になる)。
+        await lazy.ShellService.setAsDefault();
         return { ok: true, isDefaultBrowser: AboutWelcomeParent.isDefaultBrowser() };
       }
       case "finish": {
         tiefoxSetBool("tiefox.welcome.completed", true);
         tiefoxSetBool(DID_SEE_ABOUT_WELCOME_PREF, true);
+        if (tiefoxIsWelcomeWindow(browser)) {
+          // ページ側も window.close() するが、閉じ損ねた場合の保険。
+          // 応答を返してから閉じるため少し遅らせる。
+          let win = tiefoxOpenerWindow(browser);
+          lazy.setTimeout(() => {
+            try {
+              if (!win.closed) {
+                win.close();
+              }
+            } catch {}
+          }, 300);
+        }
         return { ok: true };
       }
       default:
