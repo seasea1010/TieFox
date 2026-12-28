@@ -141,6 +141,52 @@ jobs:
           if [ -x mozbuild/clang/bin/clang-cl.exe ]; then echo "clang: mozbuild/clang (bootstrap)"; elif [ -x "/c/Program Files/LLVM/bin/clang.exe" ]; then echo "clang: preinstalled LLVM"; else echo "::error::no clang found (neither bootstrap nor preinstalled LLVM)"; missing=1; fi
           if [ "${BOOTSTRAP_OK:-}" = "1" ]; then echo "toolchain source: mach bootstrap + pinned manual fetch (dxc/WindowsAppSDK/wasi sysroot)"; else echo "::warning::toolchain source: pinned manual fetch fallback only (mach bootstrap failed earlier)"; fi
           test "$missing" = 0
+      - name: Bundle uBlock Origin as built-in add-on (before build)
+        shell: bash
+        run: |
+          # Built-in add-on, not distribution/extensions: unpack the
+          # pinned XPI into browser/extensions/ublock-origin/addon/
+          # before `mach build` so jar.mn packs it into browser.jar
+          # (resource://tiefox-ublock/); XPIProvider registers it at
+          # startup. Keep version in sync with installTieFoxBuiltinAddons.
+          # Pinned uBlock Origin 1.78.2 (AMO file 5456990), hash-checked.
+          curl -fL --retry 3 -o /tmp/ublock.xpi https://addons.mozilla.org/firefox/downloads/file/5456990/ublock_origin-1.78.2.xpi
+          echo "8e2ab7a53250b3543318fe5bf98c5017333296b5d24d6070add67142818d10fe  /tmp/ublock.xpi" | sha256sum -c -
+          rm -rf browser/extensions/ublock-origin/addon
+          mkdir -p browser/extensions/ublock-origin/addon
+          python3 -m zipfile -e /tmp/ublock.xpi browser/extensions/ublock-origin/addon
+          python3 -c "import json; m=json.load(open('browser/extensions/ublock-origin/addon/manifest.json')); assert m['browser_specific_settings']['gecko']['id']=='uBlock0@raymondhill.net', m; assert m['version']=='1.78.2', m['version']; print('uBlock built-in manifest ok', m['version'])"
+          ls browser/extensions/ublock-origin/addon/manifest.json
+      - name: Bundle Tieblock Origin as built-in add-on (before build)
+        shell: bash
+        env:
+          TIEBLOCK_REF: d4fbd758a9c905481b50c96c1fa1b89485e44eae
+        run: |
+          # Built-in add-on (Tieblock-Origin docs/TIEFOX-INTEGRATION.md
+          # section 5): build the XPI from pinned source and unpack it
+          # into browser/extensions/tieblock-origin/addon/ before
+          # `mach build` so jar.mn packs it into browser.jar
+          # (resource://tiefox-tieblock/); XPIProvider registers it at
+          # startup. Built-in add-ons need no AMO signature, show in
+          # about:addons/the extensions panel, can be disabled, and
+          # cannot be uninstalled. Keep version in sync with
+          # installTieFoxBuiltinAddons in XPIProvider.sys.mjs.
+          export PATH="/c/ProgramData/chocolatey/bin:$PATH"
+          choco install -y make zip
+          mkdir -p /tmp/py-shim
+          printf '#!/bin/sh\nexec python "$@"\n' > /tmp/py-shim/python3
+          chmod +x /tmp/py-shim/python3
+          export PATH="/tmp/py-shim:$PATH"
+          rm -rf tieblock-src
+          git clone https://github.com/seasea1010/Tieblock-Origin.git tieblock-src
+          git -C tieblock-src checkout "$TIEBLOCK_REF"
+          PYTHONUTF8=1 python3 tieblock-src/tools/validate-tieblock.py
+          make -C tieblock-src firefox
+          rm -rf browser/extensions/tieblock-origin/addon
+          mkdir -p browser/extensions/tieblock-origin/addon
+          python3 -m zipfile -e tieblock-src/dist/build/tieblock.firefox.xpi browser/extensions/tieblock-origin/addon
+          python3 -c "import json; m=json.load(open('browser/extensions/tieblock-origin/addon/manifest.json')); assert m['browser_specific_settings']['gecko']['id']=='tieblock-origin@seasea1010.github.io', m; assert m['version']=='1.77.5.1103', m['version']; print('Tieblock built-in manifest ok', m['version'])"
+          ls browser/extensions/tieblock-origin/addon/manifest.json
       - name: Build
         shell: bash
         run: |
@@ -182,40 +228,6 @@ jobs:
           PYEOF
           time ./mach build
           sccache --show-stats || true
-      - name: Bundle uBlock Origin (Firefox edition)
-        shell: bash
-        run: |
-          mkdir -p obj-tiefox-win64/dist/bin/distribution/extensions
-          # Pinned uBlock Origin 1.78.2 (AMO file 5456990), hash-checked.
-          curl -fL --retry 3 -o obj-tiefox-win64/dist/bin/distribution/extensions/uBlock0@raymondhill.net.xpi https://addons.mozilla.org/firefox/downloads/file/5456990/ublock_origin-1.78.2.xpi
-          echo "8e2ab7a53250b3543318fe5bf98c5017333296b5d24d6070add67142818d10fe  obj-tiefox-win64/dist/bin/distribution/extensions/uBlock0@raymondhill.net.xpi" | sha256sum -c -
-          ls -lh obj-tiefox-win64/dist/bin/distribution/extensions/
-      - name: Bundle Tieblock Origin (standard blocker, interim distribution)
-        shell: bash
-        env:
-          TIEBLOCK_REF: d4fbd758a9c905481b50c96c1fa1b89485e44eae
-        run: |
-          # Interim wiring until the built-in (system) add-on + TieFox
-          # signing root land (see Tieblock-Origin docs/TIEFOX-INTEGRATION.md
-          # section 5): build the XPI from pinned source and place it in
-          # distribution/extensions next to uBlock Origin. NOTE: this XPI
-          # is unsigned, so a release-channel build will not auto-install
-          # it until signing is in place; distribution copies are also
-          # removable, unlike the planned built-in add-on.
-          export PATH="/c/ProgramData/chocolatey/bin:$PATH"
-          choco install -y make zip
-          mkdir -p /tmp/py-shim
-          printf '#!/bin/sh\nexec python "$@"\n' > /tmp/py-shim/python3
-          chmod +x /tmp/py-shim/python3
-          export PATH="/tmp/py-shim:$PATH"
-          rm -rf tieblock-src
-          git clone https://github.com/seasea1010/Tieblock-Origin.git tieblock-src
-          git -C tieblock-src checkout "$TIEBLOCK_REF"
-          PYTHONUTF8=1 python3 tieblock-src/tools/validate-tieblock.py
-          make -C tieblock-src firefox
-          mkdir -p obj-tiefox-win64/dist/bin/distribution/extensions
-          cp tieblock-src/dist/build/tieblock.firefox.xpi "obj-tiefox-win64/dist/bin/distribution/extensions/tieblock-origin@seasea1010.github.io.xpi"
-          ls -lh obj-tiefox-win64/dist/bin/distribution/extensions/
       - name: Bundle Cookie Switcher (standard extension)
         shell: bash
         run: |
@@ -237,7 +249,8 @@ jobs:
         shell: bash
         run: |
           export PATH="/c/Program Files/7-Zip:/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
-          for x in uBlock0@raymondhill.net.xpi tieblock-origin@seasea1010.github.io.xpi cookie-switcher@seasea1010.github.io.xpi; do test -f "obj-tiefox-win64/dist/bin/distribution/extensions/$x" || { echo "::error::bundled extension missing before package: $x"; exit 1; }; done
+          test -f "obj-tiefox-win64/dist/bin/distribution/extensions/cookie-switcher@seasea1010.github.io.xpi" || { echo "::error::bundled Cookie Switcher missing before package"; exit 1; }
+          for x in content/tiefox-extensions/tieblock/manifest.json content/tiefox-extensions/ublock/manifest.json; do 7z l obj-tiefox-win64/dist/bin/browser/omni.ja | grep -q "$x" || { echo "::error::built-in add-on missing from browser omni.ja: $x"; exit 1; }; echo "built-in add-on in omni.ja: $x"; done
           test -f obj-tiefox-win64/dist/bin/dxcompiler.dll || { echo "::error::dxcompiler.dll missing from dist/bin; WebGPU would ship broken"; exit 1; }
           ls -lh obj-tiefox-win64/dist/bin/dxcompiler.dll
           time ./mach package
