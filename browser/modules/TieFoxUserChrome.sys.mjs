@@ -51,49 +51,61 @@ export function userChromeWarnings(css) {
 
 export const TieFoxUserChrome = {
   // Single source of truth: the engine pref
-  // (toolkit.legacyUserProfileCustomizations.stylesheets) is what
-  // actually decides whether userChrome.css loads, so it wins
-  // whenever the user has set it (including directly in
-  // about:config). tiefox.userchrome.enabled is only the TieFox
-  // mirror/default. Previously the UI read the TieFox pref while
-  // the engine obeyed the legacy pref, so the two could disagree
-  // with no way to fix it from the UI.
+  // (toolkit.legacyUserProfileCustomizations.stylesheets), the
+  // only pref the CSS loader reads -- and it reads it early,
+  // before TieFox startup code runs, so a second pref can never
+  // be reconciled in time. tiefox.userchrome.enabled is a legacy
+  // mirror from earlier builds: it is migrated into the engine
+  // pref once (syncDefault) and then cleared, never written
+  // again. Previously the UI read the TieFox pref while the
+  // engine obeyed the legacy pref, so display and reality could
+  // disagree with no way to fix it from the UI.
   isEnabled() {
     try {
       let prefs = globalThis.Services.prefs;
       if (prefs.prefHasUserValue(PREF_LEGACY_STYLESHEETS)) {
         return prefs.getBoolPref(PREF_LEGACY_STYLESHEETS, true);
       }
-      return prefs.getBoolPref(PREF_USERCHROME_ENABLED, true);
+      if (prefs.prefHasUserValue(PREF_USERCHROME_ENABLED)) {
+        // Pre-migration profile: show the value the user chose
+        // until syncDefault persists it into the engine pref.
+        return prefs.getBoolPref(PREF_USERCHROME_ENABLED, true);
+      }
+      return prefs.getBoolPref(PREF_LEGACY_STYLESHEETS, true);
     } catch {
       return true;
     }
   },
 
-  // Startup reconciliation: align the default branch with the
-  // effective value, and if both user prefs exist but disagree,
-  // rewrite the TieFox mirror from the engine pref so every
-  // surface shows the same state.
+  // Startup migration: fold any legacy mirror value into the
+  // engine pref as a persisted user value (so the loader sees it
+  // from the next start, before any TieFox code), then clear the
+  // mirror. If both were set and disagreed, the engine pref --
+  // the one that actually governed loading -- wins.
   syncDefault() {
     try {
       let prefs = globalThis.Services.prefs;
-      let enabled = this.isEnabled();
+      if (prefs.prefHasUserValue(PREF_USERCHROME_ENABLED)) {
+        if (!prefs.prefHasUserValue(PREF_LEGACY_STYLESHEETS)) {
+          prefs.setBoolPref(
+            PREF_LEGACY_STYLESHEETS,
+            prefs.getBoolPref(PREF_USERCHROME_ENABLED, true)
+          );
+        }
+        prefs.clearUserPref(PREF_USERCHROME_ENABLED);
+      }
       prefs
         .getDefaultBranch(null)
-        .setBoolPref(PREF_LEGACY_STYLESHEETS, enabled);
-      if (
-        prefs.prefHasUserValue(PREF_LEGACY_STYLESHEETS) &&
-        prefs.prefHasUserValue(PREF_USERCHROME_ENABLED) &&
-        prefs.getBoolPref(PREF_USERCHROME_ENABLED, true) !== enabled
-      ) {
-        prefs.setBoolPref(PREF_USERCHROME_ENABLED, enabled);
-      }
+        .setBoolPref(PREF_LEGACY_STYLESHEETS, this.isEnabled());
     } catch {}
   },
 
   setEnabled(enabled) {
-    globalThis.Services.prefs.setBoolPref(PREF_LEGACY_STYLESHEETS, !!enabled);
-    globalThis.Services.prefs.setBoolPref(PREF_USERCHROME_ENABLED, !!enabled);
+    let prefs = globalThis.Services.prefs;
+    prefs.setBoolPref(PREF_LEGACY_STYLESHEETS, !!enabled);
+    if (prefs.prefHasUserValue(PREF_USERCHROME_ENABLED)) {
+      prefs.clearUserPref(PREF_USERCHROME_ENABLED);
+    }
   },
 
   chromeDir() {
