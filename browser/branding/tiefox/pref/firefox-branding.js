@@ -29,7 +29,42 @@ pref("app.update.badgeWaitTime", 0);
 
 // Number of usages of the web console.
 // If this is less than 5, then pasting code into the web console is disabled
-pref("devtools.selfxss.count", 5);
+// until the user types the self-XSS warning acknowledgement. TieFox is a
+// general-distribution build, not Nightly: start at 0 like release
+// Firefox so the paste warning protects the Browser Console (system
+// principal, Ctrl+Shift+J) as well as the web console. (BUGCHECK15-15)
+pref("devtools.selfxss.count", 0);
+
+// --- DevTools: official-release defaults, not local-build defaults ---
+// TieFox is built without MOZILLA_OFFICIAL, so upstream all.js /
+// firefox.js would otherwise ship the local-build defaults: Browser
+// Toolbox and remote debugging enabled from first run (menu visible,
+// --jsdebugger / --start-debugger-server ungated), about:debugging
+// showing local tabs and hidden add-ons, dump()/chrome stdout on, and
+// the detailed firefox-platform profiler preset. That hands out the
+// same chrome-wide power the special frame gates behind consent + OS
+// authentication, with no authentication at all. Pin the
+// MOZILLA_OFFICIAL values here; developers can still turn each one on
+// deliberately in about:config. (BUGCHECK15-15)
+pref("devtools.chrome.enabled", false, sticky);
+pref("devtools.debugger.remote-enabled", false, sticky);
+pref("devtools.debugger.prompt-connection", true, sticky);
+pref("devtools.debugger.force-local", true);
+pref("devtools.aboutdebugging.local-tab-debugging", false);
+pref("devtools.aboutdebugging.showHiddenAddons", false);
+pref("browser.dom.window.dump.enabled", false, sticky);
+pref("devtools.console.stdout.chrome", false, sticky);
+// Profiler: capturing a profile must not silently hand it to Mozilla.
+// The WebChannel to profiler.firefox.com stays unregistered and
+// openProfilerTab asks first until this per-device consent is given
+// (see DevToolsStartup / performance-new browser.js). Localhost
+// profiler front-ends are unaffected. Consent never travels via Sync.
+pref("tiefox.consent.profilerUpload", false);
+pref("services.sync.prefs.sync.tiefox.consent.profilerUpload", false);
+pref("toolkit.aboutLogging.uploadProfileToCloud", false);
+pref("devtools.performance.popup.feature-flag", false);
+pref("devtools.performance.recording.preset", "web-developer");
+pref("devtools.performance.recording.preset.remote", "web-developer");
 
 // ===========================================================================
 // TieFox Phase 1 (担当B): プライバシー既定 + デブロート + 同意ゲート
