@@ -299,9 +299,16 @@ pref("network.trr.mode", 5);
 // TieFox: unsigned XPI permanent install + special-frame extensions.
 // See tiefox/docs/SPECIAL-EXTENSIONS.md for the security boundary.
 pref("xpinstall.signatures.required", false);
-pref("extensions.langpacks.signatures.required", false);
+// Language packs are not user-installed unsigned extensions:
+// keep requiring AMO signatures for them (app.update.langpack
+// follows the updates consent, and an unsigned langpack update
+// would otherwise be accepted silently).
+pref("extensions.langpacks.signatures.required", true);
 pref("extensions.install.requireBuiltInCerts", false);
-pref("extensions.update.requireBuiltInCerts", false);
+// Background update checks fetch update manifests without a user
+// gesture, so they must chain to built-in roots; a CA added to
+// the profile must not be able to impersonate an update server.
+pref("extensions.update.requireBuiltInCerts", true);
 // Experiment APIs must NOT be open to every installed extension.
 // Privilege comes from built-in/privileged-signed add-ons or from an
 // explicit special-frame grant (TieFoxSpecialExtensions.sys.mjs).
