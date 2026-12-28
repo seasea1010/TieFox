@@ -3324,8 +3324,9 @@ export var XPIProvider = {
     return installed;
   },
 
-  // TieFox standard blockers are built-in add-ons (browser/extensions/
-  // {tieblock-origin,ublock-origin}, packed into browser.jar by jar.mn
+  // TieFox bundled extensions are built-in add-ons (browser/extensions/
+  // {tieblock-origin,ublock-origin,cookie-switcher}, packed into
+  // browser.jar by jar.mn
   // and unpacked there by the build workflows before `mach build`), not
   // distribution/extensions copies: built-in location add-ons show in
   // about:addons and the extensions panel, can be disabled, and cannot
@@ -3342,6 +3343,11 @@ export var XPIProvider = {
         id: "uBlock0@raymondhill.net",
         version: "1.78.2",
         base: "resource://tiefox-ublock/",
+      },
+      {
+        id: "cookie-switcher@seasea1010.github.io",
+        version: "1.2.0",
+        base: "resource://tiefox-cookie/",
       },
     ];
     if (!(lazy.enabledScopes & BuiltInLocation.scope)) {
