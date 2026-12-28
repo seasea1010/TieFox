@@ -3340,12 +3340,11 @@ pref("devtools.responsive.dynamicToolbar.enabled", false);
 // Whether the RDM dynamic toolbar is on the top (false = on bottom)
 pref("devtools.responsive.dynamicToolbar.onTop", false);
 
-// Show tab debug targets for This Firefox (on by default for local builds).
-#ifdef MOZILLA_OFFICIAL
-  pref("devtools.aboutdebugging.local-tab-debugging", false);
-#else
-  pref("devtools.aboutdebugging.local-tab-debugging", true);
-#endif
+// Show tab debug targets for This TieFox. TieFox ships without
+// MOZILLA_OFFICIAL, so the upstream local-build default (true) must
+// not leak into general distribution; also pinned in branding prefs.
+// Developers can enable it in about:config. (BUGCHECK15-15)
+pref("devtools.aboutdebugging.local-tab-debugging", false);
 
 // Show process debug targets.
 pref("devtools.aboutdebugging.process-debugging", true);
@@ -3359,13 +3358,9 @@ pref("devtools.aboutdebugging.collapsibilities.sharedWorker", false);
 pref("devtools.aboutdebugging.collapsibilities.tab", false);
 pref("devtools.aboutdebugging.collapsibilities.temporaryExtension", false);
 
-// about:debugging: only show system and hidden extensions in local builds by
-// default.
-#ifdef MOZILLA_OFFICIAL
-  pref("devtools.aboutdebugging.showHiddenAddons", false);
-#else
-  pref("devtools.aboutdebugging.showHiddenAddons", true);
-#endif
+// about:debugging: do not show system and hidden extensions by
+// default in TieFox distribution builds (see above). (BUGCHECK15-15)
+pref("devtools.aboutdebugging.showHiddenAddons", false);
 
 // Add some extra logging to the console, for debugging
 pref("devtools.aboutdebugging.showReduxActionsInConsole", false);
