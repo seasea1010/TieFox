@@ -1,5 +1,9 @@
 # TieFox macOS mozconfig (prepared, enabled after Windows gate)
 ac_add_options --enable-application=browser
+# Japanese UI locale (the l10n checkout path itself comes via
+# L10NBASEDIR, the wasi sysroot via WASI_SYSROOT; both are read by
+# toolkit/moz.configure, same as the Windows mozconfig).
+ac_add_options --enable-ui-locale=ja
 ac_add_options --target=aarch64-apple-darwin
 export MOZ_APP_NAME=tiefox
 ac_add_options --with-app-basename=TieFox
