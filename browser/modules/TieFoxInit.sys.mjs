@@ -472,39 +472,69 @@ const INIT_STEPS = [
       searchCleanupStarted = true;
       try {
         await Services.search.init();
+        const engines = await Services.search.getEngines();
+        // Explicit preference order; a partial-name match in list
+        // order could Google-ify the default as a cleanup side
+        // effect.
+        const pickFallback = exclude => {
+          for (let name of ["Mojeek", "DuckDuckGo", "Brave Search", "Google"]) {
+            let found = engines.find(e => e !== exclude && e.name === name);
+            if (found) {
+              return found;
+            }
+          }
+          return null;
+        };
         // Before the welcome choice, do not send address-bar
         // searches to Google by default: the welcome preselects
-        // DuckDuckGo, so match it until the user chooses.
-        if (
-          !welcomeCompleted() &&
-          Services.search.defaultEngine?.name === "Google"
-        ) {
+        // DuckDuckGo, so match it until the user chooses. Cover the
+        // private default too.
+        if (!welcomeCompleted()) {
           const ddg = Services.search.getEngineByName("DuckDuckGo");
-          if (ddg) {
+          if (ddg && Services.search.defaultEngine?.name === "Google") {
             Services.search.defaultEngine = ddg;
           }
+          if (ddg && Services.search.defaultPrivateEngine?.name === "Google") {
+            await Services.search.setDefaultPrivate(
+              ddg,
+              Services.search.CHANGE_REASON.USER
+            );
+          }
         }
-        const engines = await Services.search.getEngines();
         for (let engine of engines) {
           let host = "";
           try {
             host = engine.getSubmission("test").uri.host.toLowerCase();
           } catch {}
+          // Narrow match: a config identifier, or a Bing/Yahoo
+          // search host together with a Bing/Yahoo name. A
+          // user-added engine that merely starts with those words
+          // (e.g. "Bing Maps search") or points at an unrelated
+          // yahoo.* host must not be deleted by this one-time
+          // cleanup.
+          const id = String(engine.id || "").toLowerCase();
           const excluded =
-            /(^|\.)bing\.com$/.test(host) ||
-            /(^|\.)yahoo\./.test(host) ||
-            /^(bing|yahoo)/i.test(engine.name || "");
+            /^(bing|yahoo)(-|$)/.test(id) ||
+            ((/(^|\.)bing\.com$/.test(host) ||
+              /^search\.yahoo\./.test(host) ||
+              /(^|\.)yahoo\.co\.jp$/.test(host)) &&
+              /^(bing|yahoo)/i.test(engine.name || ""));
           if (!excluded) {
             continue;
           }
           if (Services.search.defaultEngine?.name === engine.name) {
-            const fallback = engines.find(
-              e =>
-                e !== engine &&
-                /google|mojeek|duckduckgo/i.test(e.name || "")
-            );
+            const fallback = pickFallback(engine);
             if (fallback) {
               Services.search.defaultEngine = fallback;
+            }
+          }
+          if (Services.search.defaultPrivateEngine?.name === engine.name) {
+            const fallback = pickFallback(engine);
+            if (fallback) {
+              await Services.search.setDefaultPrivate(
+                fallback,
+                Services.search.CHANGE_REASON.USER
+              );
             }
           }
           await Services.search.removeEngine(engine);
