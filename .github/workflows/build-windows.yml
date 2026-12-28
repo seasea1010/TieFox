@@ -86,7 +86,13 @@ jobs:
           git clone --filter=blob:none --sparse https://github.com/mozilla-l10n/firefox-l10n.git l10n
           cd l10n && git sparse-checkout set ja && git checkout 7098ff573b1c7bd1983e7fbb8ac33f18717a923f
           cd .. && mkdir -p browser/branding/tiefox/locales/ja && cp -rn browser/branding/tiefox/locales/en-US/. browser/branding/tiefox/locales/ja/
+          # The cp above must not silently turn branding English: the
+          # in-repo ja brand.ftl has to be the one that survived.
+          grep -q "TieFoxはMozillaとは無関係" browser/branding/tiefox/locales/ja/brand.ftl || { echo "::error::ja branding brand.ftl missing or English"; exit 1; }
           python3 tiefox/l10n-ja-overrides/apply.py l10n
+          # No en-US fallback locale is packaged: any browser message
+          # without a ja counterpart would render as an empty label.
+          python3 tiefox/l10n-ja-overrides/check_missing.py l10n .
           # DevTools Japanese must actually be in the fetched l10n
           # (BUGCHECK15-15): without this, a broken sparse checkout
           # ships English DevTools silently.
@@ -303,6 +309,9 @@ jobs:
         run: |
           export PATH="/c/Program Files/7-Zip:/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
           for x in content/tiefox-extensions/tieblock/manifest.json content/tiefox-extensions/ublock/manifest.json content/tiefox-extensions/cookie/manifest.json; do 7z l obj-tiefox-win64/dist/bin/browser/omni.ja | grep -q "$x" || { echo "::error::built-in add-on missing from browser omni.ja: $x"; exit 1; }; echo "built-in add-on in omni.ja: $x"; done
+          # The ja locale must actually be inside omni.ja, not just
+          # fetched: an English build must fail here, not ship.
+          7z l obj-tiefox-win64/dist/bin/browser/omni.ja > omni-list.txt; grep -Eq "(^|[/\\])ja[/\\].*browser\.ftl" omni-list.txt || { echo "::error::ja browser.ftl missing from browser omni.ja (English build?)"; grep -i "browser.ftl" omni-list.txt | head; exit 1; }; grep -Eq "(^|[/\\])ja[/\\].*brand\.ftl" omni-list.txt || { echo "::error::ja brand.ftl missing from browser omni.ja"; exit 1; }; echo "ja locale present in omni.ja: $(grep -Ec '(^|[/\\])ja[/\\].*\.ftl' omni-list.txt) ftl files"
           test -f obj-tiefox-win64/dist/bin/dxcompiler.dll || { echo "::error::dxcompiler.dll missing from dist/bin; WebGPU would ship broken"; exit 1; }
           ls -lh obj-tiefox-win64/dist/bin/dxcompiler.dll
           time ./mach package
