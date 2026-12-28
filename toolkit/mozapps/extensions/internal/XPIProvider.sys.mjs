@@ -3358,49 +3358,172 @@ export var XPIProvider = {
     if (!(lazy.enabledScopes & BuiltInLocation.scope)) {
       return;
     }
+    // Hash of the packed manifest.json, remembered per add-on so a
+    // same-version hotfix (permissions or other metadata changed
+    // without a version bump) is re-registered instead of leaving
+    // stale database metadata forever.
+    let manifestHash = text => {
+      try {
+        let hash = Cc["@mozilla.org/security/hash;1"].createInstance(
+          Ci.nsICryptoHash
+        );
+        hash.init(Ci.nsICryptoHash.SHA256);
+        let bytes = new TextEncoder().encode(text);
+        hash.update(bytes, bytes.length);
+        return hash.finish(true);
+      } catch (e) {
+        logger.warn("Built-in add-on manifest hash failed", e);
+        return "";
+      }
+    };
     for (let { id, version, base, defaultDisabledOnce } of addons) {
       // Never let a leftover distribution copy be (re)installed into
       // the profile, where it would shadow the built-in add-on.
       Services.prefs.setBoolPref(PREF_BRANCH_INSTALLED_ADDON + id, true);
-      let shadow = XPIStates.findAddon(id);
-      let existing = BuiltInLocation.get(id);
-      if (
-        shadow?.location === BuiltInLocation &&
-        existing?.version === version &&
-        !(
-          defaultDisabledOnce &&
-          !Services.prefs.getBoolPref(defaultDisabledOnce, false)
-        )
-      ) {
-        continue;
-      }
       let installed = (async () => {
-        let manifest = await fetch(base + "manifest.json").catch(() => null);
-        if (!manifest?.ok) {
+        // Validate the packed manifest before touching anything: a
+        // manifest whose id/version does not match the registration
+        // table must not cause the profile copy of the expected ID
+        // to be deleted or a different add-on to be registered.
+        let response = await fetch(base + "manifest.json").catch(() => null);
+        if (!response?.ok) {
           logger.warn(`Built-in add-on ${id} not packed in this build; skipping`);
           return null;
         }
-        let wasUserDisabled = false;
+        let manifestText = await response.text().catch(() => null);
+        let manifest = null;
+        try {
+          manifest = JSON.parse(manifestText);
+        } catch {}
+        let manifestId =
+          manifest?.browser_specific_settings?.gecko?.id ||
+          manifest?.applications?.gecko?.id ||
+          null;
+        if (!manifest || manifestId !== id || manifest.version !== version) {
+          logger.error(
+            `Built-in add-on manifest mismatch for ${id}: ` +
+              `packed id=${manifestId} version=${manifest?.version}, ` +
+              `expected version=${version}; skipping without changes`
+          );
+          Services.prefs.setStringPref(
+            "tiefox.builtin.manifestMismatch." + id,
+            `${manifestId}@${manifest?.version}`
+          );
+          return null;
+        }
+        let hash = manifestHash(manifestText);
+        let hashPref = "tiefox.builtin.manifestHash." + id;
+        let hashChanged =
+          !hash || Services.prefs.getStringPref(hashPref, "") !== hash;
+
+        XPIExports.XPIDatabase.syncLoadDB(false);
+        let shadow = XPIStates.findAddon(id);
+        let existing = BuiltInLocation.get(id);
+        let visible = await XPIExports.XPIDatabase.getVisibleAddonForID(id);
+        // The user's enabled/disabled choice survives every
+        // re-registration (version bump, same-version metadata
+        // refresh, browser downgrade, profile-copy migration).
+        // _activateAddon also propagates it; capturing it here covers
+        // the migration path where the old entry is removed first.
+        let wasUserDisabled = !!visible?.userDisabled;
+        let killSwitch = Services.prefs.getBoolPref(
+          "tiefox.builtin.killSwitch." + id,
+          false
+        );
+
         if (shadow && shadow.location !== BuiltInLocation) {
-          // Migrate a profile copy installed by the old distribution
-          // wiring. Remove its database/state/file entries directly
-          // (no uninstall listeners) so extension storage survives.
-          XPIExports.XPIDatabase.syncLoadDB(false);
-          let old = await XPIExports.XPIDatabase.getVisibleAddonForID(id);
-          if (old && old.location !== BuiltInLocation) {
-            wasUserDisabled = old.userDisabled;
-            XPIExports.XPIDatabase.removeAddonMetadata(old);
-            old.location.removeAddon(id);
-            old.location.installer?.uninstallAddon(id);
+          // A profile copy shadows the built-in add-on. Only a copy
+          // that is older than the bundled version, or the exact
+          // legacy distribution copy at the same version, is migrated
+          // away. A newer copy (manual AMO install, Sync, standalone
+          // build) or a same-version copy the user installed
+          // themselves is theirs: keep it, do not silently delete or
+          // downgrade it, and leave the built-in registration for
+          // when that copy is removed. The bundled add-ons stay
+          // non-uninstallable in the built-in location; a user copy
+          // shadowing them is the user's own install.
+          let shadowVersion = shadow.version || visible?.version || "";
+          let cmp = shadowVersion
+            ? Services.vc.compare(shadowVersion, version)
+            : 0;
+          let isLegacyDistribution =
+            visible?.installTelemetryInfo?.source === "distribution";
+          if (cmp > 0 || (cmp === 0 && !isLegacyDistribution)) {
+            logger.warn(
+              `Built-in add-on ${id} ${version} shadowed by profile copy ` +
+                `${shadowVersion} in ${shadow.location.name}; keeping the ` +
+                `profile copy (no silent downgrade)`
+            );
+            Services.prefs.setStringPref(
+              "tiefox.builtin.shadowedByProfileCopy." + id,
+              shadowVersion
+            );
+            return visible?.wrapper || null;
+          }
+          if (visible && visible.location !== BuiltInLocation) {
+            XPIExports.XPIDatabase.removeAddonMetadata(visible);
+            visible.location.removeAddon(id);
+            visible.location.installer?.uninstallAddon(id);
             XPIStates.save();
             logger.warn(
-              `Migrated ${id} from ${old.location.name} to built-in location`
+              `Migrated ${id} ${shadowVersion} from ${visible.location.name} ` +
+                `to built-in ${version} (userDisabled=${wasUserDisabled})`
+            );
+            Services.prefs.setStringPref(
+              "tiefox.builtin.migratedFromProfileCopy." + id,
+              shadowVersion
             );
           }
+          shadow = null;
+          visible = null;
+        }
+
+        let needsInstall =
+          !existing ||
+          existing.version !== version ||
+          hashChanged ||
+          !!(
+            defaultDisabledOnce &&
+            !Services.prefs.getBoolPref(defaultDisabledOnce, false)
+          );
+        if (!needsInstall) {
+          // Same version and same manifest: nothing to re-register.
+          // The kill switch is still honoured on this path so a
+          // compromised bundled add-on can be stopped without
+          // waiting for a browser update.
+          if (killSwitch && visible && !visible.userDisabled) {
+            visible.userDisabled = true;
+            logger.warn(`Built-in add-on ${id} disabled by kill switch`);
+          }
+          return visible?.wrapper || null;
+        }
+        if (existing && Services.vc.compare(existing.version, version) > 0) {
+          // Browser downgrade: the packed files really are older, so
+          // re-registering them is unavoidable, but it must not be
+          // silent and must not flip the user's disabled choice.
+          logger.warn(
+            `Built-in add-on ${id} downgraded ${existing.version} -> ${version} ` +
+              `(browser downgrade; userDisabled=${wasUserDisabled})`
+          );
+          Services.prefs.setStringPref(
+            "tiefox.builtin.downgraded." + id,
+            `${existing.version}->${version}`
+          );
         }
         let addon = await this.installBuiltinAddon(base);
-        if (wasUserDisabled && addon && !addon.userDisabled) {
+        if (addon && wasUserDisabled && !addon.userDisabled) {
           addon.userDisabled = true;
+        }
+        if (addon && hash) {
+          Services.prefs.setStringPref(hashPref, hash);
+        }
+        if (addon) {
+          Services.prefs.clearUserPref(
+            "tiefox.builtin.shadowedByProfileCopy." + id
+          );
+          Services.prefs.clearUserPref(
+            "tiefox.builtin.manifestMismatch." + id
+          );
         }
         // Consent gate: built-in blockers fetch filter lists in the
         // background, which is communication before welcome consent.
@@ -3434,8 +3557,21 @@ export var XPIProvider = {
             `Built-in add-on ${id} disabled by default (Tieblock is the standard blocker)`
           );
         }
+        if (killSwitch && addon && !addon.userDisabled) {
+          addon.userDisabled = true;
+          logger.warn(`Built-in add-on ${id} disabled by kill switch`);
+        }
         return addon;
-      })();
+      })().catch(e => {
+        // A failed built-in registration must not reject the whole
+        // startup promise set or take the other add-ons with it.
+        logger.error(`Built-in add-on ${id} registration failed`, e);
+        Services.prefs.setStringPref(
+          "tiefox.builtin.registrationFailed." + id,
+          String(e?.message || e)
+        );
+        return null;
+      });
       this.startupPromises.push(installed);
       lazy.AsyncShutdown.appShutdownConfirmed.addBlocker(
         `installTieFoxBuiltinAddons: ${id}`,
@@ -3443,7 +3579,6 @@ export var XPIProvider = {
       );
     }
   },
-
   getDependentAddons(aAddon) {
     return Array.from(XPIExports.XPIDatabase.getAddons()).filter(addon =>
       addon.dependencies.includes(aAddon.id)
