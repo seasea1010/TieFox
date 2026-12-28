@@ -64,21 +64,28 @@ const PREF_ADVANCED_VIEW = "tiefox.tieshields.advancedView";
 // Brave Nala (Leo) palette, approximated with theme-aware mixes so
 // the panel follows the Firefox light/dark theme like Brave follows
 // its own. Toggle purple is Leo's primary.
+// Current toolkit tokens are --panel-background-color /
+// --panel-text-color (popup.css); the older --panel-background /
+// --panel-color names are kept only as a fallback chain so a dark
+// theme can never fall through to the hard-coded light colours.
+const PANEL_BG =
+  "var(--panel-background-color, var(--panel-background, #fff))";
+const PANEL_TEXT = "var(--panel-text-color, var(--panel-color, #15141a))";
 const C = {
-  bg: "var(--panel-background, #fff)",
-  text: "var(--panel-color, #15141a)",
-  secondary: "color-mix(in srgb, var(--panel-color, #15141a) 72%, transparent)",
-  tertiary: "color-mix(in srgb, var(--panel-color, #15141a) 54%, transparent)",
+  bg: PANEL_BG,
+  text: PANEL_TEXT,
+  secondary: `color-mix(in srgb, ${PANEL_TEXT} 72%, transparent)`,
+  tertiary: `color-mix(in srgb, ${PANEL_TEXT} 54%, transparent)`,
   divider: "var(--panel-separator-color, rgba(21,20,26,.12))",
-  card: "color-mix(in srgb, var(--panel-color, #15141a) 5%, var(--panel-background, #fff))",
-  cardOff: "color-mix(in srgb, var(--panel-color, #15141a) 9%, var(--panel-background, #fff))",
-  inner: "var(--panel-background, #fff)",
-  hover: "color-mix(in srgb, var(--panel-color, #15141a) 8%, transparent)",
-  border: "color-mix(in srgb, var(--panel-color, #15141a) 22%, transparent)",
+  card: `color-mix(in srgb, ${PANEL_TEXT} 5%, ${PANEL_BG})`,
+  cardOff: `color-mix(in srgb, ${PANEL_TEXT} 9%, ${PANEL_BG})`,
+  inner: PANEL_BG,
+  hover: `color-mix(in srgb, ${PANEL_TEXT} 8%, transparent)`,
+  border: `color-mix(in srgb, ${PANEL_TEXT} 22%, transparent)`,
   toggleOn: "#a78bfa",
   toggleOnThumb: "#4c1d95",
-  toggleOff: "color-mix(in srgb, var(--panel-color, #15141a) 24%, transparent)",
-  toggleOffThumb: "var(--panel-background, #fff)",
+  toggleOff: `color-mix(in srgb, ${PANEL_TEXT} 24%, transparent)`,
+  toggleOffThumb: PANEL_BG,
   primary: "#6d4bd8",
   shadow: "0 1px 2px rgba(0,0,0,.14), 0 1px 6px rgba(0,0,0,.10)",
 };
@@ -121,6 +128,9 @@ function icon(doc, name, size = 20) {
     "span",
     `display:inline-flex;flex:0 0 auto;width:${size}px;height:${size}px;color:${C.secondary};`
   );
+  if (name == "caratRight" || name == "arrowLeft") {
+    span.className = "tieshields-flip-rtl";
+  }
   span.innerHTML =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" ` +
     `viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" ` +
@@ -144,7 +154,7 @@ function makeToggle(doc, { large = false, onChange }) {
     doc,
     "span",
     `position:absolute;top:${(ht - thumb) / 2}px;width:${thumb}px;height:${thumb}px;` +
-      `border-radius:50%;transition:left .12s,background .12s;box-shadow:${C.shadow};`
+      `border-radius:50%;transition:inset-inline-start .12s,background .12s;box-shadow:${C.shadow};`
   );
   btn.appendChild(knob);
   btn._set = (checked, disabled = false) => {
@@ -153,7 +163,7 @@ function makeToggle(doc, { large = false, onChange }) {
     btn.style.background = checked ? C.toggleOn : C.toggleOff;
     btn.style.opacity = disabled ? "0.5" : "1";
     btn.style.cursor = disabled ? "default" : "pointer";
-    knob.style.left = checked ? `${w - thumb - (ht - thumb) / 2}px` : `${(ht - thumb) / 2}px`;
+    knob.style.insetInlineStart = checked ? `${w - thumb - (ht - thumb) / 2}px` : `${(ht - thumb) / 2}px`;
     knob.style.background = checked ? C.toggleOnThumb : C.toggleOffThumb;
     btn._checked = !!checked;
   };
@@ -189,9 +199,9 @@ function makeDropdown(doc, win, { options, onChange }) {
     doc,
     "button",
     `flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:6px;` +
-      `padding:10px 6px 10px 10px;border:1px solid ${C.border};border-radius:8px;` +
+      `padding-block:10px;padding-inline:10px 6px;border:1px solid ${C.border};border-radius:8px;` +
       `background:${C.inner};color:${C.text};font:inherit;font-size:13px;` +
-      `cursor:pointer;text-align:left;`
+      `cursor:pointer;text-align:start;`
   );
   let label = h(
     doc,
@@ -215,6 +225,13 @@ function makeDropdown(doc, win, { options, onChange }) {
   }
   btn.addEventListener("click", () => {
     if (!btn.disabled) {
+      // Brave's leo-dropdown menu is exactly the field width; an
+      // unconstrained menupopup sizes to its longest label and can
+      // run off the right edge of the window.
+      let width = btn.getBoundingClientRect().width;
+      popup.style.width = `${width}px`;
+      popup.style.minWidth = `${width}px`;
+      popup.style.maxWidth = "calc(100vw - 16px)";
       popup.openPopup(btn, "after_start", 0, 2, false, false);
     }
   });
@@ -263,7 +280,7 @@ function row(doc, iconName) {
   let r = h(
     doc,
     "div",
-    "display:flex;align-items:center;gap:8px;padding:0 4px 0 8px;"
+    "display:flex;align-items:center;gap:8px;padding-block:0;padding-inline:8px 4px;"
   );
   r.appendChild(icon(doc, iconName));
   return r;
@@ -314,10 +331,23 @@ function buildPanel(doc, win) {
   panel.setAttribute("flip", "both");
   panel.setAttribute("consumeoutsideclicks", "true");
 
+  // [hidden] must beat the inline display:flex on panel children:
+  // the UA [hidden] rule has no !important, so without this the
+  // details view, report prompt etc. are always shown (~700px tall).
+  let style = doc.createElementNS(XHTML_NS, "style");
+  style.textContent =
+    "#tieshields-panel [hidden]{display:none !important}" +
+    ":root:dir(rtl) .tieshields-flip-rtl{transform:scaleX(-1)}" +
+    "@media (prefers-reduced-motion: reduce){" +
+    "#tieshields-panel *{transition:none !important}}";
+  panel.appendChild(style);
+
   let root = h(
     doc,
     "div",
-    `width:${PANEL_WIDTH}px;box-sizing:border-box;background:${C.bg};color:${C.text};` +
+    `width:min(${PANEL_WIDTH}px,calc(100vw - 16px));` +
+      `max-width:calc(100vw - 16px);box-sizing:border-box;` +
+      `background:${C.bg};color:${C.text};overflow-y:auto;` +
       `font-size:13px;line-height:1.4;display:flex;flex-direction:column;`
   );
   panel.appendChild(root);
@@ -383,7 +413,7 @@ function buildPanel(doc, win) {
   let reportButton = h(
     doc,
     "button",
-    `margin-left:auto;flex:0 1 auto;padding:8px 16px;border:none;` +
+    `margin-inline-start:auto;flex:0 1 auto;padding:8px 16px;border:none;` +
       `border-radius:8px;background:${C.primary};color:#fff;font:inherit;` +
       `font-size:13px;font-weight:600;cursor:pointer;`,
     "報告"
@@ -409,7 +439,7 @@ function buildPanel(doc, win) {
     "button",
     `padding:8px 16px;display:flex;align-items:center;gap:16px;width:100%;` +
       `box-sizing:border-box;border:none;background:transparent;color:${C.text};` +
-      `font:inherit;font-size:13px;cursor:pointer;text-align:left;`
+      `font:inherit;font-size:13px;cursor:pointer;text-align:start;`
   );
   let advHeaderText = h(doc, "span", "flex:1 1 auto;", "詳細オプション");
   let advCarat = h(doc, "span", "display:inline-flex;");
@@ -424,7 +454,7 @@ function buildPanel(doc, win) {
   let advanced = h(
     doc,
     "div",
-    "padding:8px;display:flex;flex-direction:column;gap:8px;overflow-y:auto;"
+    "padding:8px;display:flex;flex-direction:column;gap:8px;overflow-y:auto;min-height:0;flex:1 1 auto;"
   );
 
   let adsDropdown = makeDropdown(doc, win, {
@@ -529,11 +559,11 @@ function buildPanel(doc, win) {
     learnMore
   );
 
-  let mainView = h(doc, "div", "display:flex;flex-direction:column;");
+  let mainView = h(doc, "div", "display:flex;flex-direction:column;min-height:0;flex:1 1 auto;");
   mainView.append(card, advHeader, advanced, footerActions, tryOff);
 
   // ---- details views ------------------------------------------------
-  let detailsView = h(doc, "div", "display:flex;flex-direction:column;");
+  let detailsView = h(doc, "div", "display:flex;flex-direction:column;min-height:0;flex:1 1 auto;");
   let detailsHeader = h(
     doc,
     "div",
@@ -564,7 +594,7 @@ function buildPanel(doc, win) {
   let detailsList = h(
     doc,
     "div",
-    "padding:8px 16px 16px;display:flex;flex-direction:column;gap:4px;overflow-y:auto;max-height:360px;"
+    "padding:8px 16px 16px;display:flex;flex-direction:column;gap:4px;overflow-y:auto;min-height:0;flex:1 1 auto;"
   );
   detailsView.append(detailsHeader, detailsList);
 
@@ -666,6 +696,7 @@ function buildPanel(doc, win) {
     let usable = !!entry.site;
     let enabled = usable && entry.effectiveEnabled;
 
+    root.style.maxHeight = `${Math.max(win.innerHeight - 112, 320)}px`;
     mainView.hidden = view != "main";
     detailsView.hidden = view == "main";
     if (view != "main") {
@@ -725,13 +756,16 @@ function buildPanel(doc, win) {
     footerActions.style.borderTop =
       enabled && advancedOpen ? `1px solid ${C.divider}` : "none";
     tryOff.hidden = !enabled;
-
-    root.style.maxHeight = `${Math.max(win.innerHeight - 112, 320)}px`;
   }
 
   panel.addEventListener("popupshowing", () => {
     view = "main";
     refresh();
+  });
+  win.addEventListener("resize", () => {
+    if (panel.state == "open") {
+      refresh();
+    }
   });
   panel._tieshieldsRefresh = refresh;
   return panel;
@@ -751,9 +785,6 @@ export const TieShieldsPanel = {
       return;
     }
     registered = true;
-    if (!Services.prefs.getBoolPref("tiefox.tieshields.enabled", true)) {
-      return;
-    }
     let panels = new WeakMap();
 
     function panelForWindow(win) {
@@ -832,14 +863,69 @@ export const TieShieldsPanel = {
         return;
       }
       let entry = TieShieldsStore.getForURI(win.gBrowser.currentURI);
-      button.toggleAttribute(
-        "data-tieshields-off",
-        !!entry.site && !entry.effectiveEnabled
+      let off = !!entry.site && !entry.effectiveEnabled;
+      button.toggleAttribute("data-tieshields-off", off);
+      // Blocked-count badge (Brave shows the count on the lion).
+      // The count rides in an attribute for the CSS badge and in
+      // the tooltip so it is reachable even where ::after on a
+      // XUL toolbarbutton does not render.
+      let count = 0;
+      try {
+        count = TieShieldsStats.countsForBrowser(
+          win.gBrowser.selectedBrowser
+        ).total;
+      } catch {}
+      let showBadge =
+        !off &&
+        count > 0 &&
+        Services.prefs.getBoolPref("tiefox.tieshields.showBadge", true);
+      button.toggleAttribute("badged", showBadge);
+      if (showBadge) {
+        button.setAttribute(
+          "data-tieshields-count",
+          count > 99 ? "99+" : String(count)
+        );
+      } else {
+        button.removeAttribute("data-tieshields-count");
+      }
+      button.setAttribute(
+        "tooltiptext",
+        off
+          ? "TieShields: このサイトでは無効です"
+          : count > 0
+            ? `TieShields: ${count} 件をブロック`
+            : "TieShields: トラッカー・広告などをブロック"
       );
     }
 
-    lazy.PageActions.addAction(
-      new lazy.PageActions.Action({
+    // Anchor resolution mirroring BrowserPageActions
+    // .panelAnchorNodeForAction: when invoked from the overflow
+    // ("...") menu the clicked node lives in the closing panel and
+    // has no usable rect, so anchor to the first visible urlbar
+    // node instead (the TieShields button, then the "..." button
+    // itself at the right end of the address bar).
+    function anchorFor(win, buttonNode) {
+      let doc = win.document;
+      let candidates = [
+        doc.getElementById("pageAction-urlbar-tieshields"),
+        doc.getElementById("pageActionButton"),
+        buttonNode,
+        doc.getElementById("identity-icon-box"),
+        doc.getElementById("urlbar"),
+      ];
+      for (let node of candidates) {
+        if (!node || node.hidden || node.closest?.("panel")) {
+          continue;
+        }
+        let rect = node.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          return node;
+        }
+      }
+      return buttonNode;
+    }
+
+    let action = new lazy.PageActions.Action({
         id: "tieshields",
         title: "TieShields",
         tooltip: "TieShields: トラッカー・広告などをブロック",
@@ -847,6 +933,11 @@ export const TieShieldsPanel = {
         pinnedToUrlbar: true,
         _insertBeforeActionID: "bookmark",
         onCommand(event, buttonNode) {
+          if (
+            !Services.prefs.getBoolPref("tiefox.tieshields.enabled", true)
+          ) {
+            return;
+          }
           let win = buttonNode.documentGlobal;
           let panel = panelForWindow(win);
           if (panel.state == "open") {
@@ -854,7 +945,17 @@ export const TieShieldsPanel = {
           } else {
             // Anchor the bubble under the urlbar button, right edges
             // aligned, like Brave's Shields bubble under the lion.
-            panel.openPopup(buttonNode, "after_end", 0, 0, false, false);
+            // From the narrow-window overflow menu, anchorFor falls
+            // back to the "..." button so the panel still opens at
+            // the right end of the address bar.
+            panel.openPopup(
+              anchorFor(win, buttonNode),
+              "after_end",
+              0,
+              0,
+              false,
+              false
+            );
           }
         },
         onLocationChange(win) {
@@ -863,8 +964,38 @@ export const TieShieldsPanel = {
         onPlacedInUrlbar(buttonNode) {
           updateButton(buttonNode.documentGlobal);
         },
-      })
-    );
+    });
+
+    // tiefox.tieshields.enabled is live: toggling it adds/removes
+    // the button without a restart (previously init-time only, so
+    // neither disabling nor re-enabling took effect).
+    let added = false;
+    let syncEnabled = () => {
+      let enabled = Services.prefs.getBoolPref(
+        "tiefox.tieshields.enabled",
+        true
+      );
+      try {
+        if (enabled && !added) {
+          if (!lazy.PageActions.actionForID?.("tieshields")) {
+            lazy.PageActions.addAction(action);
+          }
+          added = true;
+        } else if (!enabled && added) {
+          lazy.PageActions.onActionRemoved(action);
+          added = false;
+        }
+      } catch (e) {
+        console.error("TieShields: enabled toggle failed", e);
+      }
+    };
+    Services.prefs.addObserver("tiefox.tieshields.enabled", syncEnabled);
+    Services.prefs.addObserver("tiefox.tieshields.showBadge", () => {
+      for (let win of Services.wm.getEnumerator("navigator:browser")) {
+        updateButton(win);
+      }
+    });
+    syncEnabled();
   },
 };
 
