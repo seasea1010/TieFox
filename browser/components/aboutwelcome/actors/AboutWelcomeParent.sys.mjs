@@ -440,6 +440,10 @@ async function handleTieFoxAction(data, browser) {
             "tiefox.sync.choice",
             "none"
           ),
+          syncSignedIn: !!Services.prefs.getStringPref(
+            "services.sync.username",
+            ""
+          ),
           isDefaultBrowser: AboutWelcomeParent.isDefaultBrowser(),
         };
       }
@@ -731,7 +735,23 @@ async function handleTieFoxAction(data, browser) {
           tiefoxPendingActions.sync = true;
         } else {
           // "使わない" must actually stop Sync, including a migrated
-          // signed-in profile, not just record the choice.
+          // signed-in profile, not just record the choice. Disabling
+          // FxA alone leaves the account data in the profile, ready
+          // to resurrect when re-enabled, so sign out locally first
+          // (local-only: choosing "none" must not itself cause
+          // server communication). On failure the step fails and
+          // the summary cannot claim Sync is off while it is on.
+          const { getFxAccountsSingleton } = ChromeUtils.importESModule(
+            "resource://gre/modules/FxAccounts.sys.mjs"
+          );
+          let fxAccounts = getFxAccountsSingleton();
+          if (await fxAccounts.getSignedInUser()) {
+            await fxAccounts.signOut(true /* localOnly */);
+            if (await fxAccounts.getSignedInUser()) {
+              throw new Error("Sync sign-out did not take effect");
+            }
+          }
+          Services.prefs.clearUserPref("services.sync.username");
           tiefoxSetBool("identity.fxaccounts.enabled", false);
           tiefoxPendingActions.sync = false;
         }
