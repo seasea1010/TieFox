@@ -313,7 +313,7 @@ Section "-InstallStartCleanup"
   ${InitHashAppModelId} "$INSTDIR" "Software\Mozilla\${AppName}\TaskBarIDs"
 
   ; Clean up old maintenance service logs
-  ${CleanMaintenanceServiceLogs} "Mozilla\Firefox"
+  ${CleanMaintenanceServiceLogs} "Mozilla\TieFox"
 
   ${RemoveDeprecatedFiles}
   ${RemovePrecompleteEntries} "false"
@@ -437,10 +437,7 @@ Section "-Application" APP_IDX
     ${RegCleanUninstall}
     ${UpdateProtocolHandlers}
 
-    ReadRegStr $0 HKLM "Software\mozilla.org\Mozilla" "CurrentVersion"
-    ${If} "$0" != "${GREVersion}"
-      WriteRegStr HKLM "Software\mozilla.org\Mozilla" "CurrentVersion" "${GREVersion}"
-    ${EndIf}
+    ; TieFox: do not overwrite real Firefox's mozilla.org CurrentVersion.
   ${EndIf}
 
   ${RemoveDeprecatedKeys}
@@ -717,6 +714,10 @@ Section "-Application" APP_IDX
 !endif
 
 !ifdef MOZ_DEFAULT_BROWSER_AGENT
+  ; TieFox: default-browser-agent.enabled=false in branding prefs, so
+  ; never register the daily agent task here. If a user enables the
+  ; agent later, the browser registers the task itself.
+  StrCpy $RegisterDefaultAgent "0"
   ${If} $RegisterDefaultAgent != "0"
     ExecWait '"$INSTDIR\default-browser-agent.exe" register-task $AppUserModelID' $0
 
@@ -744,6 +745,23 @@ Section "-Application" APP_IDX
   WriteRegDWORD HKCU "Software\Mozilla\${AppName}\Installer\$AppUserModelID" \
                      "DidRegisterDefaultBrowserAgent" $RegisterDefaultAgent
 !endif
+
+; TieFox mutual cleanup: an NSIS install over a folder that a
+; Fluent (TieFoxSetup) install recorded supersedes the Fluent
+; registration; remove it so Settings lists TieFox once. Only when
+; it points at $INSTDIR.
+ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TieFox" "InstallLocation"
+${If} "$0" == "$INSTDIR"
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TieFox"
+  DeleteRegKey HKCU "Software\TieFox"
+  DeleteRegKey HKCU "Software\Classes\TieFoxHTML"
+  ReadRegStr $0 HKCU "Software\RegisteredApplications" "TieFox"
+  ${If} "$0" == "Software\TieFox\Capabilities"
+    DeleteRegValue HKCU "Software\RegisteredApplications" "TieFox"
+  ${EndIf}
+  Delete "$INSTDIR\TieFoxSetup.exe"
+  Delete "$INSTDIR\.tiefox-install-manifest.txt"
+${EndIf}
 
 ; Return value is saved to an unused variable to prevent the the error flag
 ; from being set.
@@ -1014,6 +1032,8 @@ FunctionEnd
 ; since we'd be double-counting the number of installations. The stub installer
 ; is repsonsible for sending the ping in that case.
 Function SendPingIfApplicable
+  ; TieFox: never send an install ping to Mozilla telemetry.
+  Return
   ClearErrors
   ${GetParameters} $0
   ${GetOptions} $0 "/LaunchedFromStub" $0
@@ -1067,7 +1087,7 @@ Function WriteInstallationTelemetryData
   ; Check for top-level profile directory
   ; Note: This is the same check used to set $HadExistingProfile in stub.nsi
   ${GetLocalAppDataFolder} $0
-  ${If} ${FileExists} "$0\Mozilla\Firefox"
+  ${If} ${FileExists} "$0\seasea1010\TieFox"
     StrCpy $1 "true"
   ${Else}
     StrCpy $1 "false"
