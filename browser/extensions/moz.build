@@ -11,6 +11,7 @@ DIRS += [
     "newtab",
     "tieblock-origin",
     "ublock-origin",
+    "cookie-switcher",
 ]
 
 JAR_MANIFESTS += ["jar.mn"]
