@@ -152,15 +152,17 @@ function tiefoxAdjustSearchConfiguration(configuration) {
     adjusted.push(record);
   }
   for (let injected of TIEFOX_INJECTED_ENGINES) {
-    if (
-      !adjusted.some(
-        record =>
+    // Pin our records: a same-identifier record from Remote
+    // Settings must not silently change the search URL under the
+    // name the user picked.
+    adjusted = adjusted.filter(
+      record =>
+        !(
           record.recordType === "engine" &&
           record.identifier === injected.identifier
-      )
-    ) {
-      adjusted.push(structuredClone(injected));
-    }
+        )
+    );
+    adjusted.push(structuredClone(injected));
   }
   return adjusted;
 }
