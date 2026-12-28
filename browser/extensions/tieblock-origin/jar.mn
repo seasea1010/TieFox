@@ -6,6 +6,12 @@
 # workflows before `mach build` (see build-windows.yml); it is not
 # committed. XPIProvider.installTieFoxBuiltinAddons registers it as a
 # built-in add-on from resource://tiefox-tieblock/ at startup.
+# (addon/*) is the upstream whole-tree form (cf. formautofill
+# content/ (content/*)): the trailing * is greedy in mozpack
+# matching, so top-level files such as manifest.json and all
+# subdirectories are included. Do not add an explicit
+# manifest.json entry on top of it: JarMaker and the install
+# manifest registry both reject the duplicate output.
 browser.jar:
 %   resource tiefox-tieblock %content/tiefox-extensions/tieblock/  contentaccessible=yes
-    content/tiefox-extensions/tieblock/ (addon/**)
+    content/tiefox-extensions/tieblock/ (addon/*)
