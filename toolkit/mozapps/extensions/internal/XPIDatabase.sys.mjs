@@ -2879,6 +2879,12 @@ export const XPIDatabase = {
    */
   updateAddonMetadata(aOldAddon, aNewAddon, aPath) {
     this.removeAddonMetadata(aOldAddon);
+    // A metadata refresh / in-place update must not silently
+    // re-enable an add-on the user disabled. Themes are excluded:
+    // theme selection manages userDisabled itself.
+    if (aNewAddon.type !== "theme") {
+      aNewAddon.propagateDisabledState(aOldAddon);
+    }
     aNewAddon.syncGUID = aOldAddon.syncGUID;
     aNewAddon.installDate = aOldAddon.installDate;
     aNewAddon.applyBackgroundUpdates = aOldAddon.applyBackgroundUpdates;
