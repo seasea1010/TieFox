@@ -2510,12 +2510,14 @@ Preferences.addSetting(
       uncommonDownloads:
         "browser.safebrowsing.downloads.remote.block_potentially_unwanted",
     },
-    ({ malware, phishing, downloads, unwantedDownloads, uncommonDownloads }) =>
+    // TieFox: uncommon/unwanted checks need the remote download
+    // verdict, which cannot run without a Safe Browsing API key.
+    // They are intentionally off and must not keep this warning
+    // permanently visible.
+    ({ malware, phishing, downloads }) =>
       (!malware.value && !malware.locked) ||
       (!phishing.value && !phishing.locked) ||
-      (!downloads.value && !downloads.locked) ||
-      (!unwantedDownloads.value && !unwantedDownloads.locked) ||
-      (!uncommonDownloads.value && !uncommonDownloads.locked),
+      (!downloads.value && !downloads.locked),
     true
   )
 );
@@ -2558,9 +2560,11 @@ Preferences.addSetting({
     "blockUnwantedDownloads",
   ],
   get: (_value, deps) => {
-    return (
-      deps.blockUncommonDownloads.value && deps.blockUnwantedDownloads.value
-    );
+    // TieFox ships no Safe Browsing API key and keeps the remote
+    // download verdict off, so this protection is not active even
+    // if an old profile still has the prefs set. Show it off and
+    // disabled (see the label) instead of pretending it works.
+    return false;
   },
   set: (value, deps) => {
     deps.blockUncommonDownloads.value = value;
@@ -2592,14 +2596,7 @@ Preferences.addSetting({
     // Force an update after changing the malware table.
     lazy.listManager.forceUpdates(malwareTable.value);
   },
-  disabled: deps => {
-    return (
-      !deps.enableSafeBrowsing.value ||
-      !deps.blockDownloads.value ||
-      deps.blockUncommonDownloads.locked ||
-      deps.blockUnwantedDownloads.locked
-    );
-  },
+  disabled: () => true,
 });
 Preferences.addSetting({
   id: "manageDataSettingsGroup",
