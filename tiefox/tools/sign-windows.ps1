@@ -74,7 +74,11 @@ function Test-TieFoxSignature($File) {
   if (-not $sig.SignerCertificate) { return $false }
   if ($sig.SignerCertificate.Thumbprint -ne $PinnedThumbprint) { return $false }
   if (-not $sig.TimeStamperCertificate) { return $false }
-  if ($sig.Status -notin @("Valid", "NotTrusted")) { return $false }
+  # A self-signed root that is not in the runner trust store can
+  # report UnknownError instead of NotTrusted (observed on
+  # windows-2022, signer/timestamp correct). The exact thumbprint
+  # pin above is the identity check; HashMismatch etc. still fail.
+  if ($sig.Status -notin @("Valid", "NotTrusted", "UnknownError")) { return $false }
   return $true
 }
 
