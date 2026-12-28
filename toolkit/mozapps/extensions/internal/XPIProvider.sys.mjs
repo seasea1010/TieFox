@@ -3402,6 +3402,27 @@ export var XPIProvider = {
         if (wasUserDisabled && addon && !addon.userDisabled) {
           addon.userDisabled = true;
         }
+        // Consent gate: built-in blockers fetch filter lists in the
+        // background, which is communication before welcome consent.
+        // Hold them disabled until the consent step is applied
+        // (AboutWelcomeParent releases them). Completed profiles are
+        // never held; uBlock is already default-disabled once.
+        if (
+          addon &&
+          !defaultDisabledOnce &&
+          !Services.prefs.getBoolPref("tiefox.welcome.completed", false) &&
+          Services.prefs.getIntPref("tiefox.consent.version", 0) === 0 &&
+          !addon.userDisabled
+        ) {
+          addon.userDisabled = true;
+          Services.prefs.setBoolPref(
+            "tiefox.builtin.consentHeld." + id,
+            true
+          );
+          logger.warn(
+            `Built-in add-on ${id} held disabled until welcome consent`
+          );
+        }
         if (
           defaultDisabledOnce &&
           addon &&
