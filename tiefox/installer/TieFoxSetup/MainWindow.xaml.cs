@@ -468,6 +468,24 @@ public sealed partial class MainWindow : Window
             task.SetValue(CanonicalDir(dir), aumid);
             task.SetValue(Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar), aumid);
         }
+        // An NSIS install of this same folder may have registered
+        // its client under the non-canonical hash; keeping both
+        // lists TieFox twice in Settings default apps. The ProgIDs
+        // for both hashes stay (the browser may compute either),
+        // but only the canonical client/registration remains.
+        foreach (var id in aumids.Skip(1))
+        {
+            var otherClient = $@"Software\Clients\StartMenuInternet\TieFox-{id}";
+            var otherCmd = RegistryValue(otherClient + @"\shell\open\command", "");
+            if (otherCmd == null || ExeFromCommand(otherCmd).Equals(exe, StringComparison.OrdinalIgnoreCase)
+                || !File.Exists(ExeFromCommand(otherCmd)))
+            {
+                Registry.CurrentUser.DeleteSubKeyTree(otherClient, throwOnMissingSubKey: false);
+                using var reg2 = Registry.CurrentUser.OpenSubKey(@"Software\RegisteredApplications", writable: true);
+                if ((reg2?.GetValue($"TieFox-{id}") as string) == otherClient + @"\Capabilities")
+                    reg2.DeleteValue($"TieFox-{id}", throwOnMissingValue: false);
+            }
+        }
         CleanLegacyAndStaleRegistrations(exe, aumids);
     }
 
@@ -820,9 +838,17 @@ public sealed partial class MainWindow : Window
             }
             else
             {
+                // Even when user-added files remain, our own setup
+                // copy inside the folder is ours to remove; leaving
+                // it behind was pure residue. The helper only deletes
+                // TieFoxSetup.exe and the folder if it becomes empty.
+                var scheduled = selfInDir && ScheduleSelfDelete(fullDir);
                 if (!quiet) Show(InfoBarSeverity.Warning, "アンインストールしました（一部残っています）",
                     "次の項目は削除せず残しました。不要なら手動で削除してください: " +
-                    string.Join(", ", remaining.Select(Path.GetFileName)) + "。" + profileNote);
+                    string.Join(", ", remaining.Select(Path.GetFileName)
+                        .Where(n => !scheduled ||
+                            !string.Equals(n, "TieFoxSetup.exe", StringComparison.OrdinalIgnoreCase))) +
+                    "。" + (scheduled ? "セットアップ自身はこのウィンドウを閉じた後に削除されます。" : "") + profileNote);
             }
             return true;
         }
