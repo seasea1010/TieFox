@@ -21,8 +21,12 @@ AccentButton等）製のセットアップ。成果物名は `TieFox-Setup-<vers
 - ペイロードが無いビルドは警告を出し、インストールできない（無言で
   成功したふりをしない）。
 
-ビルド: GitHub Actions「Build Installer (Fluent)」
-（`.github/workflows/build-installer.yml`）を手動実行し、`version` と
+ビルド: 通常はGitHub Actions「Build Windows」
+（`.github/workflows/build-windows.yml`）が、本体ビルドと同じrunの中で
+そのrunの `TieFox-<version>-win64.zip` をペイロードとして埋め込み、
+`TieFox-Setup-<version>.exe` としてArtifactへ出す（署名・SHA256SUMS・
+`--selftest` ゲート込み）。単体確認用に「Build Installer (Fluent)」
+（`.github/workflows/build-installer.yml`）もあり、手動実行で `version` と
 `payload_url`（TieFox本体zipのURL）を渡す。`payload_url` 空の場合は
 ビルド検証用のダミーペイロード入りになり、成果物名は
 `TieFox-Setup-DUMMY-<version>.exe`、インストーラー自身もインストールを拒否し、
@@ -44,7 +48,9 @@ AccentButton等）製のセットアップ。成果物名は `TieFox-Setup-<vers
   `cp -rn` で不足分だけen-USから補う（jaを上書きしない）。
 - `browser/branding/tiefox/branding.nsi` のURLは tiefox.pages.dev を指す。
 
-Fluent版が配布の本命で、NSIS版はビルド成果物の確認・予備として残す。
+Fluent版が配布の本命で、成果物名 `TieFox-Setup-<version>.exe` はFluent版。
+NSIS版は `TieFox-Setup-NSIS-<version>.exe` と明示して、ビルド成果物の
+確認・予備としてだけ残す（正規のセットアップとして渡さない）。
 
 安全性: ペイロードは埋め込みのみ（隣のpayload.zipは読まない）。
 インストールはステージングへ展開してから入れ替え（失敗時は旧版へロールバック）、

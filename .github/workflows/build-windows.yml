@@ -241,7 +241,12 @@ jobs:
           test -f obj-tiefox-win64/dist/bin/dxcompiler.dll || { echo "::error::dxcompiler.dll missing from dist/bin; WebGPU would ship broken"; exit 1; }
           ls -lh obj-tiefox-win64/dist/bin/dxcompiler.dll
           time ./mach package
-          VER=$(cat browser/config/version.txt); count=$(ls obj-tiefox-win64/dist/*.exe | wc -l); test "$count" = 1 || { echo "::error::expected exactly one installer exe, found $count"; ls -lh obj-tiefox-win64/dist/*.exe; exit 1; }; mv obj-tiefox-win64/dist/*.exe "obj-tiefox-win64/dist/TieFox-Setup-$VER.exe"; for f in obj-tiefox-win64/dist/*.zip; do [ -e "$f" ] && mv "$f" "obj-tiefox-win64/dist/TieFox-$VER-win64.zip"; done; ls -lh obj-tiefox-win64/dist/TieFox-*
+          # mach package emits the NSIS installer. It is NOT the canonical
+          # TieFox-Setup-<version>.exe: that name belongs to the Fluent
+          # (WinUI 3) installer built in the next step from this run's own
+          # payload zip. NSIS ships only as the clearly-labelled fallback
+          # TieFox-Setup-NSIS-<version>.exe (see tiefox/installer/README.md).
+          VER=$(cat browser/config/version.txt); count=$(ls obj-tiefox-win64/dist/*.exe | wc -l); test "$count" = 1 || { echo "::error::expected exactly one installer exe, found $count"; ls -lh obj-tiefox-win64/dist/*.exe; exit 1; }; mv obj-tiefox-win64/dist/*.exe "obj-tiefox-win64/dist/TieFox-Setup-NSIS-$VER.exe"; echo "TIEFOX_VERSION=$VER" >> "$GITHUB_ENV"; for f in obj-tiefox-win64/dist/*.zip; do [ -e "$f" ] && mv "$f" "obj-tiefox-win64/dist/TieFox-$VER-win64.zip"; done; ls -lh obj-tiefox-win64/dist/TieFox-*
           # Post-package artifact verification (proposal): dxcompiler.dll
           # must still be in dist/bin and inside the shipped zip.
           test -f obj-tiefox-win64/dist/bin/dxcompiler.dll || { echo "::error::dxcompiler.dll missing from dist/bin after package; WebGPU would ship broken"; exit 1; }
@@ -258,6 +263,42 @@ jobs:
           } > obj-tiefox-win64/dist/TOOLCHAIN-PROVENANCE.txt
           cat obj-tiefox-win64/dist/TOOLCHAIN-PROVENANCE.txt
           sccache --show-stats || true
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build Fluent installer (canonical TieFox-Setup)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = $env:TIEFOX_VERSION
+          if (-not $ver) { throw "TIEFOX_VERSION is empty; Package step did not export it" }
+          $zip = "obj-tiefox-win64/dist/TieFox-$ver-win64.zip"
+          if (-not (Test-Path $zip)) { throw "payload zip missing: $zip" }
+          # The payload embedded in the Fluent setup is this run's own
+          # mach-package zip (no payload_url round-trip). Verify it really
+          # contains the browser exe and dxcompiler.dll before embedding,
+          # so a broken payload fails here instead of on the user's PC.
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip))
+          try {
+            $names = @($archive.Entries | ForEach-Object { $_.FullName })
+          } finally { $archive.Dispose() }
+          if (-not ($names | Where-Object { $_ -match '(^|/)(tiefox|firefox)\.exe$' })) { throw "payload zip has no tiefox.exe/firefox.exe: $zip" }
+          if (-not ($names | Where-Object { $_ -match '(^|/)dxcompiler\.dll$' })) { throw "payload zip has no dxcompiler.dll: $zip" }
+          Copy-Item $zip tiefox/installer/TieFoxSetup/payload.zip -Force
+          dotnet publish tiefox/installer/TieFoxSetup/TieFoxSetup.csproj -c Release -r win-x64 --self-contained true -p:Version=$ver -p:PublishSingleFile=true -o publish-fluent
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish of Fluent installer failed: $LASTEXITCODE" }
+          $setup = "obj-tiefox-win64/dist/TieFox-Setup-$ver.exe"
+          Copy-Item publish-fluent/TieFoxSetup.exe $setup -Force
+          # Self-test gate: a real payload exits 0; dummy exits 2 and a
+          # missing payload exits 3 (Program.cs). Anything else fails the
+          # build rather than shipping a setup that cannot install.
+          $proc = Start-Process -FilePath (Resolve-Path $setup) -ArgumentList "--selftest" -Wait -PassThru -RedirectStandardOutput fluent-selftest.txt -RedirectStandardError fluent-selftest-err.txt
+          $out = "" + (Get-Content fluent-selftest.txt -Raw -ErrorAction SilentlyContinue) + (Get-Content fluent-selftest-err.txt -Raw -ErrorAction SilentlyContinue)
+          Write-Host "fluent installer selftest exit=$($proc.ExitCode) output=$out"
+          if ($proc.ExitCode -ne 0) { throw "Fluent installer selftest failed: exit $($proc.ExitCode), output: $out" }
+          if ($out -match 'DUMMY|payload: none') { throw "Fluent installer has no real payload: $out" }
+          Get-Item $setup | Select-Object Name, Length
       - name: Sign installer and write checksums
         shell: pwsh
         env:
@@ -265,9 +306,9 @@ jobs:
           TIEFOX_SIGNING_CERT_PASSWORD: ${{ secrets.TIEFOX_SIGNING_CERT_PASSWORD }}
         run: |
           ./tiefox/tools/sign-windows.ps1 -Files "obj-tiefox-win64/dist/TieFox-Setup-*.exe"
-          # SHA-256 sums so downloads (and the Fluent installer's
-          # payload_sha256) can be verified. Written after signing,
-          # because signing changes the installer bytes.
+          # Signs both TieFox-Setup-<version>.exe (Fluent, canonical) and
+          # TieFox-Setup-NSIS-<version>.exe (fallback). SHA-256 sums are
+          # written after signing, because signing changes the bytes.
           Push-Location obj-tiefox-win64/dist
           $lines = Get-ChildItem TieFox-Setup-*.exe, TieFox-*-win64.zip | Sort-Object Name | ForEach-Object {
             "{0}  {1}" -f (Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLower(), $_.Name
@@ -280,7 +321,8 @@ jobs:
         with:
           name: TieFox-windows-x64
           path: |
-            obj-tiefox-win64/dist/TieFox-*
+            obj-tiefox-win64/dist/TieFox-Setup-*.exe
+            obj-tiefox-win64/dist/TieFox-*-win64.zip
             obj-tiefox-win64/dist/SHA256SUMS.txt
             obj-tiefox-win64/dist/TOOLCHAIN-PROVENANCE.txt
           if-no-files-found: error
