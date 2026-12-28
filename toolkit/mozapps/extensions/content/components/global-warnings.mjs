@@ -62,6 +62,21 @@ class GlobalWarnings extends MessageBarStackElement {
       existing?.remove();
       return;
     }
+    // Dismissible for the current grant set: closing the bar
+    // remembers this exact set; any grant change shows it again.
+    let signature = TieFoxSpecialExtensions.listEntries()
+      .map(e => `${e.id}@${e.version}@${e.grantedAt || ""}`)
+      .sort()
+      .join(",");
+    if (
+      Services.prefs.getStringPref(
+        "tiefox.specialExtensions.warningDismissedFor",
+        ""
+      ) === signature
+    ) {
+      existing?.remove();
+      return;
+    }
     let names = TieFoxSpecialExtensions.listEntries()
       .map(e => `${e.name || e.id} ${e.version || ""}`.trim())
       .join("、");
@@ -78,6 +93,14 @@ class GlobalWarnings extends MessageBarStackElement {
     let bar = document.createElement("moz-message-bar");
     bar.setAttribute("warning-type", "tiefox-special");
     bar.setAttribute("message", message);
+    bar.setAttribute("dismissable", "true");
+    bar.addEventListener("message-bar:user-dismissed", () => {
+      Services.prefs.setStringPref(
+        "tiefox.specialExtensions.warningDismissedFor",
+        signature
+      );
+      bar.remove();
+    });
     this.appendChild(bar);
   }
 
