@@ -49,7 +49,7 @@ const ENGINES = [
   { name: "Brave Search", note: "Braveの独立インデックス検索" },
   {
     name: "Onion Search Engine",
-    note: ".onionサイトを探すための検索（通常のWeb検索とは別物）",
+    note: ".onionサイトを探す検索。通常ウィンドウでは検索語は通常回線で送られ、結果の.onionはTorウィンドウで開く必要があります",
   },
   {
     name: "Mojeek",
@@ -216,10 +216,15 @@ function renderSummary() {
   const items = [
     "安全系リストの更新：" + (consent.securityLists ? "オン" : "オフ"),
     "拡張機能の更新確認：" + (consent.updates ? "オン" : "オフ"),
-    "検索サジェスト：" + (consent.searchSuggest ? "オン" : "オフ"),
+    "検索サジェスト：" +
+      (consent.searchSuggest
+        ? "オン（通常ウィンドウのみ。プライベート／Torではオフ、Onion Search Engineでは候補なし）"
+        : "オフ"),
     "動画再生用部品（Widevine等）の取得：" +
       (consent.widevine ? "オン" : "オフ"),
-    "検索エンジン：" + (state.savedEngine || state.engine),
+    "検索エンジン：" +
+      (state.savedEngine || state.engine || state.currentEngine || "変更なし") +
+      "（プライベートウィンドウも同じ）",
     "同期：" +
       (state.sync === "firefox"
         ? "Firefox Sync（完了後にサインイン画面を開きます）"
@@ -252,6 +257,13 @@ async function applyStep(step) {
     }
     state.savedConsent = consentChoices();
   } else if (step === 2) {
+    if (!state.engine) {
+      // Current default is outside the candidate list and the user
+      // picked nothing: keep it instead of silently switching to
+      // the preselected candidate.
+      state.savedEngine = state.currentEngine || null;
+      return true;
+    }
     const result = await send("search", { engine: state.engine });
     if (!result?.ok) {
       return false;
@@ -308,15 +320,25 @@ document.addEventListener("DOMContentLoaded", async () => {
         el("consentCrash").checked = !!result.consent.crashReports;
       }
       if (result.defaultEngine) {
+        state.currentEngine = result.defaultEngine;
         const known = ENGINES.some(e => e.name === result.defaultEngine);
         if (known) {
           state.engine = result.defaultEngine;
-          document
-            .querySelectorAll('input[name="engine"]')
-            .forEach(
-              input => (input.checked = input.value === state.engine)
-            );
+        } else if (result.completed) {
+          // Revisit with a non-candidate default: preselect nothing
+          // so pressing next does not replace it unasked.
+          state.engine = null;
+          showNotice(
+            "現在の検索エンジン（" +
+              result.defaultEngine +
+              "）は候補にありません。選ばずに進むとそのまま使います。"
+          );
         }
+        document
+          .querySelectorAll('input[name="engine"]')
+          .forEach(
+            input => (input.checked = input.value === state.engine)
+          );
       }
       if (result.syncChoice === "firefox") {
         state.sync = "firefox";
