@@ -18,6 +18,9 @@ const {
   decideFtpLoad,
   stashFtpCredential,
   takeFtpCredential,
+  sanitizeFtpLocalName,
+  ftpDangerousExtension,
+  isDangerousFtpDownloadName,
 } = ChromeUtils.importESModule(
   "moz-src:///browser/components/tiefox/TieFoxFtp.sys.mjs"
 );
@@ -188,4 +191,26 @@ add_task(function test_credential_stash_one_time() {
   Assert.equal(entry.username, "alice");
   Assert.equal(entry.password, "secret");
   Assert.equal(takeFtpCredential(token), null);
+});
+
+add_task(function test_sanitize_local_name() {
+  Assert.equal(sanitizeFtpLocalName("normal file.txt"), "normal file.txt");
+  Assert.equal(sanitizeFtpLocalName("a:b*c?.txt"), "a_b_c_.txt");
+  Assert.equal(sanitizeFtpLocalName("CON.txt"), "_CON.txt");
+  Assert.equal(sanitizeFtpLocalName("com1"), "_com1");
+  Assert.equal(sanitizeFtpLocalName("trailing. "), "trailing");
+  Assert.equal(sanitizeFtpLocalName(".."), "download");
+  Assert.equal(sanitizeFtpLocalName("dir/evil.exe"), "evil.exe");
+  // Bidi override disguising the extension is stripped.
+  Assert.equal(sanitizeFtpLocalName("evil\u202etxt.exe"), "eviltxt.exe");
+});
+
+add_task(function test_dangerous_extension() {
+  Assert.equal(ftpDangerousExtension("setup.exe"), "exe");
+  Assert.equal(ftpDangerousExtension("setup.txt.exe"), "exe");
+  Assert.equal(ftpDangerousExtension("setup.exe.txt"), "exe");
+  Assert.equal(ftpDangerousExtension("SETUP.MSI "), "msi");
+  Assert.equal(ftpDangerousExtension("photo.jpg"), null);
+  Assert.ok(isDangerousFtpDownloadName("addon.xpi"));
+  Assert.ok(!isDangerousFtpDownloadName("notes.txt"));
 });
