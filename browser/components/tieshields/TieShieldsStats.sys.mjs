@@ -52,12 +52,18 @@ export const TieShieldsStats = {
       let originBlocked = false;
       for (let action of actions || []) {
         let state = Array.isArray(action) ? action[0] : 0;
+        let actionBlocked = false;
         for (let [name, flag] of flags) {
           if (flag && state & flag) {
             counts[name]++;
-            counts.total++;
-            originBlocked = true;
+            actionBlocked = true;
           }
+        }
+        // One blocked request counts once in the total, however
+        // many category flags it carries.
+        if (actionBlocked) {
+          counts.total++;
+          originBlocked = true;
         }
       }
       if (originBlocked) {
