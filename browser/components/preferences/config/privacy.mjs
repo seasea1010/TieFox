@@ -547,6 +547,7 @@ if (SECURITY_PRIVACY_STATUS_CARD_ENABLED) {
 SettingGroupManager.registerGroups({
   tieshields: {
     l10nId: "tieshields-group",
+    subcategory: "tieshields",
     headingLevel: 2,
     items: [
       { id: "tieshieldsEnabled", l10nId: "tieshields-enabled" },
@@ -558,6 +559,7 @@ SettingGroupManager.registerGroups({
       { id: "tieshieldsHttpsStrict", l10nId: "tieshields-https-strict" },
       { id: "tieshieldsReferrerCap", l10nId: "tieshields-referrer-cap" },
       { id: "tieshieldsNativeEngine", l10nId: "tieshields-native-engine" },
+      { id: "tieshieldsFarbling", l10nId: "tieshields-farbling" },
     ],
   },
   httpsOnly: {
@@ -2398,6 +2400,14 @@ Preferences.addSetting({
 Preferences.addSetting({
   id: "tieshieldsNativeEngine",
   pref: "privacy.trackingprotection.content.protection.enabled",
+});
+Preferences.addSetting({
+  // Brave farbling equivalent in Gecko: resistFingerprinting
+  // randomizes canvas/audio/font surfaces per session. Off by
+  // default (also spoofs timezone/language, can break sites);
+  // fingerprintingProtection stays on regardless.
+  id: "tieshieldsFarbling",
+  pref: "privacy.resistFingerprinting",
 });
 Preferences.addSetting({
   id: "httpsOnlyEnabledPBM",
