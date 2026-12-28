@@ -36,8 +36,10 @@
         <p>
           ブラウザの見た目をCSSで自由に変えられます。保存したCSSは
           次回起動時から反映されます。CSSのみで、スクリプトは実行されません。
-          壊れたCSSで起動しづらくなった場合は、プロファイルの chrome フォルダにある
-          userChrome.css を削除してください。
+          壊れたCSSで起動しづらくなった場合は、まず下の「バックアップから復元」を試してください。
+          それでも直らなければ、Shiftキーを押しながら起動するトラブルシューティングモード
+          （<a href="about:support">about:support</a> からも入れて、CSSは読み込まれません）で起動するか、
+          プロファイルの chrome フォルダにある userChrome.css を削除してください。
         </p>
         <label class="check">
           <input type="checkbox" id="userchrome-enabled" />
@@ -51,6 +53,8 @@
         <p><textarea class="code" id="userchrome-editor" aria-label="CSSエディタ" spellcheck="false"></textarea></p>
         <div class="row">
           <button id="userchrome-save">CSSを保存</button>
+          <button class="secondary" id="userchrome-restore">バックアップから復元</button>
+          <button class="secondary" id="userchrome-restart">再起動して反映</button>
           <span class="status" id="userchrome-status"></span>
         </div>
         <p class="error" id="userchrome-warning"></p>
@@ -175,6 +179,19 @@
           YahooとBingは既定のエンジン一覧に入れていません。
           通常の検索エンジンは設定の「検索」から変更できます。
         </p>
+      </section>
+
+      <section class="card" id="section-eastereggs" data-search="easteregg 実績 tai 演出 音">
+        <h2>演出と実績</h2>
+        <label class="check">
+          <input type="checkbox" id="eastereggs-enabled" />
+          隠し演出と実績を有効にする
+        </label>
+        <label class="check">
+          <input type="checkbox" id="eastereggs-sound" />
+          実績通知の音を鳴らす
+        </label>
+        <p class="status" id="eastereggs-status"></p>
       </section>
 
       <p class="small"><a href="about:tiefox">Tai に会いに行く</a></p>
