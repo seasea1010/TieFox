@@ -252,10 +252,22 @@ export var ExtensionsUI = {
         info.reject();
         return;
       }
+      if (info.unsigned) {
+        // TieFox allows permanent unsigned installs, so say so
+        // plainly in the normal install flow: no signature means
+        // the author cannot be verified.
+        strings.msgs.unshift(
+          "署名なし拡張です。作者を確認できません。" +
+            "出所を信頼できる場合だけインストールしてください。"
+        );
+      }
 
-      // If this is an update with no promptable permissions, just apply it
+      // If this is an update with no promptable permissions, just apply it.
+      // Unsigned updates never apply silently (update_url could
+      // otherwise swap the code without any prompt).
       if (
         info.type == "update" &&
+        !info.unsigned &&
         !strings.msgs.length &&
         !strings.dataCollectionPermissions?.msg
       ) {
@@ -301,6 +313,9 @@ export var ExtensionsUI = {
     } else if (topic == "webextension-update-permission-prompt") {
       let info = subject.wrappedJSObject;
       info.type = "update";
+      info.unsigned =
+        info.addon?.signedState <=
+        lazy.AddonManager.SIGNEDSTATE_MISSING;
 
       let strings;
       try {
@@ -310,9 +325,20 @@ export var ExtensionsUI = {
         info.reject();
         return;
       }
+      if (info.unsigned) {
+        strings.msgs.unshift(
+          "署名なし拡張の更新です。作者を確認できません。" +
+            "出所を信頼できる場合だけ更新してください。"
+        );
+      }
 
-      // If we don't prompt for any new permissions, just apply it
-      if (!strings.msgs.length && !strings.dataCollectionPermissions?.msg) {
+      // If we don't prompt for any new permissions, just apply it.
+      // Unsigned self-updates (update_url) always prompt.
+      if (
+        !info.unsigned &&
+        !strings.msgs.length &&
+        !strings.dataCollectionPermissions?.msg
+      ) {
         info.resolve();
         return;
       }
