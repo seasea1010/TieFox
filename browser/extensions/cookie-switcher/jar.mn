@@ -7,6 +7,12 @@
 # build workflows before `mach build`; it is not committed.
 # XPIProvider.installTieFoxBuiltinAddons registers it as a built-in
 # add-on from resource://tiefox-cookie/ at startup.
+# (addon/*) is the upstream whole-tree form (cf. formautofill
+# content/ (content/*)): the trailing * is greedy in mozpack
+# matching, so top-level files such as manifest.json and all
+# subdirectories are included. Do not add an explicit
+# manifest.json entry on top of it: JarMaker and the install
+# manifest registry both reject the duplicate output.
 browser.jar:
 %   resource tiefox-cookie %content/tiefox-extensions/cookie/  contentaccessible=yes
-    content/tiefox-extensions/cookie/ (addon/**)
+    content/tiefox-extensions/cookie/ (addon/*)
