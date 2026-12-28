@@ -207,6 +207,7 @@ export const TieShieldsStore = {
         }
       },
     });
+    this._schedulePauseExpiry();
     Services.obs.addObserver(
       {
         observe: subject => {
@@ -218,6 +219,46 @@ export const TieShieldsStore = {
         },
       },
       "http-on-modify-request"
+    );
+  },
+
+  _pauseTimer: null,
+
+  // A pause must end: when pausedUntil passes, re-apply site state
+  // to open tabs (the allow-list entry added while paused would
+  // otherwise stay until the next navigation).
+  _schedulePauseExpiry() {
+    if (this._pauseTimer) {
+      clearTimeout(this._pauseTimer);
+      this._pauseTimer = null;
+    }
+    let next = Infinity;
+    for (let entry of this.listSites()) {
+      if (entry.pausedUntil > Date.now()) {
+        next = Math.min(next, entry.pausedUntil);
+      }
+    }
+    if (!Number.isFinite(next)) {
+      return;
+    }
+    this._pauseTimer = setTimeout(
+      () => {
+        this._pauseTimer = null;
+        try {
+          const windows = Services.wm.getEnumerator("navigator:browser");
+          while (windows.hasMoreElements()) {
+            const win = windows.getNext();
+            for (const browser of win.gBrowser?.browsers || []) {
+              this.applyToBrowser(browser);
+            }
+          }
+        } catch (e) {
+          console.error("TieShields: pause expiry re-apply failed", e);
+        }
+        this._notify(null);
+        this._schedulePauseExpiry();
+      },
+      Math.max(0, next - Date.now()) + 50
     );
   },
 
@@ -242,7 +283,7 @@ export const TieShieldsStore = {
     if (
       uri.scheme === "http" &&
       dest.effectiveEnabled &&
-      dest.https === "strict"
+      (dest.https === "strict" || dest.https === "upgrade")
     ) {
       try {
         const upgraded = uri.clone();
@@ -273,15 +314,21 @@ export const TieShieldsStore = {
       return; // first-party
     }
     const top = this.getForSite(topSite);
-    if (!top.effectiveEnabled || top.preset !== "aggressive") {
+    if (!top.effectiveEnabled) {
       return;
     }
-    try {
-      channel.setRequestHeader("Cookie", "", false);
-    } catch {}
-    try {
-      channel.setRequestHeader("Referer", "", false);
-    } catch {}
+    // Cookie "block-third" has no per-site permission in Gecko;
+    // enforce it here by stripping Cookie on third-party requests.
+    if (top.preset === "aggressive" || top.cookies === "block-third") {
+      try {
+        channel.setRequestHeader("Cookie", "", false);
+      } catch {}
+    }
+    if (top.preset === "aggressive") {
+      try {
+        channel.setRequestHeader("Referer", "", false);
+      } catch {}
+    }
   },
 
   /**
@@ -364,6 +411,7 @@ export const TieShieldsStore = {
     }
     this._save();
     this._notify(site);
+    this._schedulePauseExpiry();
     return this.getForSite(site);
   },
 
@@ -497,6 +545,10 @@ export const TieShieldsStore = {
       type: "tiefox.tieshields.state",
       version: 1,
       globalEnabled: this.globalEnabled,
+      updatesConsent: Services.prefs.getBoolPref(
+        "tiefox.consent.updates",
+        false
+      ),
       sites: this.listSites().map(
         ({
           site,
