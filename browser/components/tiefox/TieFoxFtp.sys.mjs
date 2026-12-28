@@ -124,7 +124,9 @@ export function parseFtpUrl(spec) {
     return null;
   }
   let scheme = url.protocol.slice(0, -1);
-  let host = url.hostname;
+  // WHATWG URL keeps brackets on IPv6 hostnames; sockets and the
+  // display form want the bare address.
+  let host = url.hostname.replace(/^\[(.*)\]$/, "$1");
   if (!host) {
     return null;
   }
@@ -406,6 +408,26 @@ export function formatFtpSize(bytes) {
  * Pure enough to unit-test: callers inject restriction/shields
  * answers. Returns {action: "page"|"blocked"|"error", ...}.
  */
+export function isPrivateFtpHost(host) {
+  const h = String(host || "").toLowerCase();
+  if (h === "localhost" || h.endsWith(".local") || h === "::1") {
+    return true;
+  }
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (m) {
+    const [a, b] = [Number(m[1]), Number(m[2])];
+    return (
+      a === 10 ||
+      a === 127 ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 169 && b === 254) ||
+      a === 0
+    );
+  }
+  return /^(fc|fd|fe8|fe9|fea|feb)/.test(h) && h.includes(":");
+}
+
 export function decideFtpLoad(parsed, context = {}) {
   if (!parsed) {
     return { action: "error", reason: "invalid-ftp-url" };
@@ -420,6 +442,11 @@ export function decideFtpLoad(parsed, context = {}) {
   // bypass the proxy (and leak the destination). Refuse instead.
   if (context.proxyConfigured) {
     return { action: "error", reason: "ftp-proxy" };
+  }
+  // A web page linking to a private/loopback FTP host is an SSRF
+  // shape. Typed/external loads may still reach LAN servers.
+  if (context.contentTriggered && isPrivateFtpHost(parsed.host)) {
+    return { action: "error", reason: "ftp-private" };
   }
   // A web page linking to a non-standard FTP port is a port-scan /
   // service-probe shape. Typed/external loads may use any port.
@@ -629,6 +656,15 @@ export class TieFoxFtpClient {
     this.control = null;
     this.features = new Set();
     this.loggedInAs = null;
+    this._queue = Promise.resolve();
+  }
+
+  // One control connection: serialize operations so concurrent
+  // list/download/upload calls cannot interleave commands/replies.
+  _serialize(fn) {
+    const run = this._queue.then(fn, fn);
+    this._queue = run.catch(() => {});
+    return run;
   }
 
   log(line) {
@@ -779,6 +815,10 @@ export class TieFoxFtpClient {
   }
 
   async list(dirPath) {
+    return this._serialize(() => this._list(dirPath));
+  }
+
+  async _list(dirPath) {
     let maxBytes = prefInt(FTP_PREFS.maxListingBytes, 4 * 1024 * 1024);
     let useMlsd = this.features.has("MLST") || this.features.has("MLSD");
     let chunks = [];
@@ -802,6 +842,10 @@ export class TieFoxFtpClient {
 
   /** Stat one path via MLST when available; null when unknown. */
   async stat(path) {
+    return this._serialize(() => this._stat(path));
+  }
+
+  async _stat(path) {
     if (!this.features.has("MLST")) {
       return null;
     }
@@ -827,13 +871,25 @@ export class TieFoxFtpClient {
   }
 
   async download(path, onChunk) {
+    return this._serialize(() => this._download(path, onChunk));
+  }
+
+  async _download(path, onChunk) {
     return this._transfer("RETR " + path, onChunk);
   }
 
   async upload(path, bytes, onProgress = null) {
+    return this._serialize(() => this._upload(path, bytes, onProgress));
+  }
+
+  async _upload(path, bytes, onProgress = null) {
+    // Upload to a temp name first: STOR truncates the destination
+    // immediately, so a failed upload would destroy the original.
+    const tempPath =
+      path + ".tiefox-uploading-" + Math.random().toString(36).slice(2, 10);
     let data = await this._openDataSocket();
     try {
-      await this._command("STOR " + path, [125, 150]);
+      await this._command("STOR " + tempPath, [125, 150]);
       const CHUNK = 64 * 1024;
       let sent = 0;
       for (let offset = 0; offset < bytes.length; offset += CHUNK) {
@@ -849,22 +905,43 @@ export class TieFoxFtpClient {
       if (![226, 250].includes(done.code)) {
         throw new FtpError(done.text, done.code);
       }
+      // Replace the original only now that the upload completed.
+      try {
+        await this._command("DELE " + path, [250]);
+      } catch {}
+      await this._command("RNFR " + tempPath, [350]);
+      await this._command("RNTO " + path, [250]);
       return sent;
     } catch (e) {
       data.close();
+      try {
+        await this._command("DELE " + tempPath, [250]);
+      } catch {}
       throw e;
     }
   }
 
   async mkdir(path) {
+    return this._serialize(() => this._mkdir(path));
+  }
+
+  async _mkdir(path) {
     await this._command("MKD " + path, [257]);
   }
 
   async remove(path, isDir) {
+    return this._serialize(() => this._remove(path, isDir));
+  }
+
+  async _remove(path, isDir) {
     await this._command((isDir ? "RMD " : "DELE ") + path, [250]);
   }
 
   async rename(from, to) {
+    return this._serialize(() => this._rename(from, to));
+  }
+
+  async _rename(from, to) {
     await this._command("RNFR " + from, [350]);
     await this._command("RNTO " + to, [250]);
   }
