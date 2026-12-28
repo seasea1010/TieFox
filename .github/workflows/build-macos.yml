@@ -90,6 +90,7 @@ jobs:
           make -C tieblock-src firefox
           rm -rf browser/extensions/tieblock-origin/addon
           mkdir -p browser/extensions/tieblock-origin/addon
+          shasum -a 256 tieblock-src/dist/build/tieblock.firefox.xpi
           python3 -m zipfile -e tieblock-src/dist/build/tieblock.firefox.xpi browser/extensions/tieblock-origin/addon
           python3 -c "import json; m=json.load(open('browser/extensions/tieblock-origin/addon/manifest.json')); assert m['browser_specific_settings']['gecko']['id']=='tieblock-origin@seasea1010.github.io', m; assert m['version']=='1.77.5.1103', m['version']; print('Tieblock built-in manifest ok', m['version'])"
       - name: Bundle Cookie Switcher as built-in add-on (before build)
@@ -103,6 +104,7 @@ jobs:
           # sync with installTieFoxBuiltinAddons in XPIProvider.sys.mjs.
           rm -rf browser/extensions/cookie-switcher/addon
           mkdir -p browser/extensions/cookie-switcher/addon
+          echo "5c5fc3837de2ba40c08e2acdbcf0c9b43bb29c719390e8ea93262b15f734de2d  tiefox/extensions/cookie-switcher@seasea1010.github.io.xpi" | shasum -a 256 -c -
           python3 -m zipfile -e "tiefox/extensions/cookie-switcher@seasea1010.github.io.xpi" browser/extensions/cookie-switcher/addon
           python3 -c "import json; m=json.load(open('browser/extensions/cookie-switcher/addon/manifest.json')); assert m['browser_specific_settings']['gecko']['id']=='cookie-switcher@seasea1010.github.io', m; assert m['version']=='1.2.0', m['version']; print('Cookie Switcher built-in manifest ok', m['version'])"
           ls browser/extensions/cookie-switcher/addon/manifest.json
@@ -120,16 +122,23 @@ jobs:
           grep -Eq '^ac_add_options --enable-ui-locale=ja' tiefox/mozconfig.macos || { echo "::error::--enable-ui-locale=ja missing from mozconfig.macos (English build)"; exit 1; }
           cat tiefox/mozconfig.macos
           python3 - <<'PYEOF'
-          import json, sys
+          import json, re, sys
           provider = open("toolkit/mozapps/extensions/internal/XPIProvider.sys.mjs").read()
+          start = provider.index("installTieFoxBuiltinAddons()")
+          end = provider.index("getDependentAddons", start)
+          registered = dict(re.findall(r'id: "([^"]+)",\s*\n\s*version: "([^"]+)"', provider[start:end]))
+          if len(registered) != 3:
+              print(f"::error::expected 3 built-in registrations, found {registered}")
+              sys.exit(1)
           for name, path in [("tieblock", "browser/extensions/tieblock-origin/addon/manifest.json"),
                              ("ublock", "browser/extensions/ublock-origin/addon/manifest.json"),
                              ("cookie", "browser/extensions/cookie-switcher/addon/manifest.json")]:
-              version = json.load(open(path))["version"]
-              if f'version: "{version}"' not in provider:
-                  print(f"::error::{name} version {version} not in XPIProvider (drift)")
+              m = json.load(open(path))
+              mid = m.get("browser_specific_settings", {}).get("gecko", {}).get("id")
+              if registered.get(mid) != m["version"]:
+                  print(f"::error::{name} manifest {mid}@{m['version']} != XPIProvider {registered.get(mid)} (drift)")
                   sys.exit(1)
-          print("built-in versions in sync")
+              print(name, mid, m["version"], "in sync")
           PYEOF
           # Built-in add-ons update with the app, never by
           # themselves: strip update_url (Tieblock's points at a
