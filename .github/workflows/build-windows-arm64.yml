@@ -1,0 +1,458 @@
+name: Build Windows ARM64
+on:
+  workflow_dispatch:
+concurrency:
+  group: build-windows-arm64-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022  # cross-compile host; target is ARM64 (see mozconfig.windows-arm64)
+    timeout-minutes: 350
+    env:
+      PYTHONUTF8: "1"
+      SCCACHE_GHA_ENABLED: "true"
+      SCCACHE_IDLE_TIMEOUT: "0"
+      MOZCONFIG: ${{ github.workspace }}/tiefox/mozconfig.windows-arm64
+      MOZBUILD_STATE_PATH: ${{ github.workspace }}/mozbuild
+    steps:
+      - name: Disable autocrlf
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+      - name: Install MozillaBuild
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install -y mozillabuild --version 4.0.2
+          choco install -y nasm llvm wixtoolset 7zip
+          Copy-Item 'C:/Program Files/7-Zip/7z.exe' 'C:/Program Files/7-Zip/7zz.exe'
+          foreach ($p in 'C:/mozilla-build/bin', 'C:/Program Files/7-Zip/7zz.exe', 'C:/Program Files/NASM', 'C:/Program Files/LLVM/bin') { if (-not (Test-Path $p)) { Write-Output "::error::required tool missing after install: $p"; exit 1 } }
+      - name: sccache
+        # Post step stats call can fail on client/server version
+        # mismatch after a successful build+upload (run #30);
+        # do not let cache bookkeeping fail the whole run.
+        continue-on-error: true
+        uses: mozilla-actions/sccache-action@v0.0.11
+        with:
+          # Post-run stats/annotation generation fails with sccache exit 2
+          # on this job; stats are already printed in the build steps.
+          disable_annotations: true
+      - name: Bootstrap
+        shell: bash
+        run: |
+          export PATH="/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
+          git remote set-url origin https://github.com/mozilla-firefox/firefox.git
+          # Do not swallow bootstrap failure silently (DXC-WASM proposal
+          # item 3): record the outcome, let the pinned manual Fetch steps
+          # below act as the fallback, and fail at the toolchain gate
+          # after Preflight if the fallback did not supply everything.
+          if time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop'; then
+            echo "BOOTSTRAP_OK=1" >> "$GITHUB_ENV"
+            echo "mach bootstrap succeeded"
+          else
+            echo "BOOTSTRAP_OK=0" >> "$GITHUB_ENV"
+            echo "::error::mach bootstrap failed; falling back to pinned manual toolchain fetch steps, toolchain gate after Preflight will fail the build if anything required is missing"
+          fi
+      - name: Fetch dxc and WindowsAppSDK toolchains
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install -y zstandard
+          # Pinned toolchain tasks (were .latest): dxc UJw7zP3zQ0e8mS8c0Oaj2A,
+          # WindowsAppSDK GZ_a0PvKSkeZTaSga70yyQ. Bump deliberately.
+          curl.exe -fL --retry 3 -o dxc.tar.zst "https://firefox-ci-tc.services.mozilla.com/api/queue/v1/task/UJw7zP3zQ0e8mS8c0Oaj2A/artifacts/public/build/dxc-aarch64-pc-windows-msvc.tar.zst"
+          curl.exe -fL --retry 3 -o sdk.tar.zst "https://firefox-ci-tc.services.mozilla.com/api/queue/v1/task/GZ_a0PvKSkeZTaSga70yyQ/artifacts/public/build/winappsdk-aarch64-pc-windows-msvc.tar.zst"
+          curl.exe -fL --retry 3 -o windows-crate.tar.gz https://crates.io/api/v1/crates/windows/0.62.2/download
+          New-Item -ItemType Directory -Force mozbuild | Out-Null
+          tar -xzf windows-crate.tar.gz -C mozbuild
+          tar --zstd -xf dxc.tar.zst -C mozbuild
+          tar --zstd -xf sdk.tar.zst -C mozbuild
+          New-Item -ItemType Directory -Force $HOME/.mozbuild | Out-Null
+          Copy-Item -Recurse -Force mozbuild/dxc-aarch64-pc-windows-msvc $HOME/.mozbuild/
+          Copy-Item -Recurse -Force mozbuild/winappsdk-aarch64-pc-windows-msvc $HOME/.mozbuild/
+          Get-ChildItem mozbuild -Recurse -Depth 2 | Select-Object FullName; Get-ChildItem mozbuild -Recurse -Filter dxcompiler.dll | Select-Object FullName; Get-ChildItem mozbuild -Recurse -Filter Microsoft.WindowsAppRuntime.dll | Select-Object FullName
+          # configure (build/moz.configure/windows-toolchain.configure) only
+          # finds dxc via bootstrap_path("dxc-aarch64-pc-windows-msvc") under
+          # MOZBUILD_STATE_PATH (= $PWD/mozbuild here), i.e. exactly this
+          # path; anywhere else and WebGPU is silently disabled with just a
+          # configure warning. Fail here instead.
+          if (-not (Test-Path 'mozbuild/dxc-aarch64-pc-windows-msvc/dxcompiler.dll')) { Write-Output '::error::dxcompiler.dll not at mozbuild/dxc-aarch64-pc-windows-msvc/dxcompiler.dll; configure would silently disable WebGPU'; exit 1 }
+          if (-not (Test-Path 'mozbuild/winappsdk-aarch64-pc-windows-msvc')) { Write-Output '::error::winappsdk dir missing under mozbuild'; exit 1 }
+          Get-Item 'mozbuild/dxc-aarch64-pc-windows-msvc/dxcompiler.dll' | Select-Object FullName, Length
+          Get-FileHash dxc.tar.zst, sdk.tar.zst, windows-crate.tar.gz, 'mozbuild/dxc-aarch64-pc-windows-msvc/dxcompiler.dll' -Algorithm SHA256 | Format-List Path, Hash
+      - name: Fetch Japanese l10n
+        shell: bash
+        run: |
+          git clone --filter=blob:none --sparse https://github.com/mozilla-l10n/firefox-l10n.git l10n
+          cd l10n && git sparse-checkout set ja && git checkout 7098ff573b1c7bd1983e7fbb8ac33f18717a923f
+          cd .. && mkdir -p browser/branding/tiefox/locales/ja && cp -rn browser/branding/tiefox/locales/en-US/. browser/branding/tiefox/locales/ja/
+          # The cp above must not silently turn branding English: the
+          # in-repo ja brand.ftl has to be the one that survived.
+          grep -q "TieFoxはMozillaとは無関係" browser/branding/tiefox/locales/ja/brand.ftl || { echo "::error::ja branding brand.ftl missing or English"; exit 1; }
+          python3 tiefox/l10n-ja-overrides/apply.py l10n
+          # No en-US fallback locale is packaged: any browser message
+          # without a ja counterpart would render as an empty label.
+          python3 tiefox/l10n-ja-overrides/check_missing.py l10n .
+          # DevTools Japanese must actually be in the fetched l10n
+          # (BUGCHECK15-15): without this, a broken sparse checkout
+          # ships English DevTools silently.
+          grep -q "ブラウザーコンソール" l10n/ja/devtools/client/menus.properties || { echo "::error::ja DevTools menus.properties missing Japanese strings"; exit 1; }
+          grep -q "ブラウザーツールボックス" l10n/ja/devtools/client/menus.properties || { echo "::error::ja DevTools menus.properties missing Browser Toolbox label"; exit 1; }
+          grep -q "開発ツール" l10n/ja/devtools/client/toolbox.properties || { echo "::error::ja DevTools toolbox.properties missing Japanese strings"; exit 1; }
+          echo "ja DevTools strings present"
+      - name: Fetch wasi sysroot (RLBox sandboxing)
+        shell: bash
+        run: |
+          # Pinned toolchain task sysroot-wasm32-wasi-clang-21
+          # (Ok7X5fkVThygrnJkkMuTFw, built on mozilla-esr153); without
+          # this, configure needs --without-wasm-sandboxed-libraries and
+          # graphite/ogg/hunspell/expat/woff2/soundtouch run unsandboxed.
+          # clang-21 matches this tree's default local clang (win64-clang
+          # alias) and the sysroot-wasm32-wasi alias; do not pin the
+          # clang-19 sysroot here.
+          curl -fL --retry 3 -o wasi-sysroot.tar.zst "https://firefox-ci-tc.services.mozilla.com/api/queue/v1/task/Ok7X5fkVThygrnJkkMuTFw/artifacts/public/build/sysroot-wasm32-wasi.tar.zst"
+          mkdir -p mozbuild/wasi-sysroot-extract
+          tar --zstd -xf wasi-sysroot.tar.zst -C mozbuild/wasi-sysroot-extract
+          inc=$(find mozbuild/wasi-sysroot-extract -type d -path '*/sysroot-wasm32-wasi/include' | head -1)
+          test -n "$inc" || { echo "::error::wasi sysroot layout not recognised"; find mozbuild/wasi-sysroot-extract -maxdepth 3; exit 1; }
+          sysroot=$(dirname "$inc")
+          test -d "$sysroot/lib/wasm32-wasi" || { echo "::error::wasi sysroot has no lib/wasm32-wasi"; find "$sysroot" -maxdepth 2; exit 1; }
+          sha256sum wasi-sysroot.tar.zst
+          echo "WASI_SYSROOT_PATH=$PWD/$sysroot" >> "$GITHUB_ENV"
+          ls "$sysroot/include" | head; ls "$sysroot/lib/wasm32-wasi" | head
+      - name: Preflight wasm compiler (RLBox) and dxc placement
+        shell: bash
+        run: |
+          # Mirror configure's wasm compiler choice (toolkit/moz.configure:
+          # compiler("C", wasm, other_compiler=c_compiler)): the clang
+          # sibling of the target clang-cl, searched in
+          # $MOZBUILD_STATE_PATH/clang/bin first, then PATH. Compile+link
+          # C and C++ wasm programs against the pinned sysroot now, so a
+          # compiler/sysroot mismatch fails in minutes with a clear log
+          # instead of at configure (or worse, silently unsandboxed).
+          if [ -x mozbuild/clang/bin/clang-cl.exe ]; then CLANG=mozbuild/clang/bin/clang.exe; else CLANG="/c/Program Files/LLVM/bin/clang.exe"; fi
+          CLANGXX="${CLANG%clang.exe}clang++.exe"
+          echo "wasm C compiler candidate: $CLANG"
+          "$CLANG" --version
+          SYSROOT_WIN=$(cygpath -w "$WASI_SYSROOT_PATH" 2>/dev/null || echo "$WASI_SYSROOT_PATH")
+          printf '#include <string.h>\nint main(void) { return 0; }\n' > /tmp/wasm-smoke.c
+          printf '#include <cstring>\nint main() { return 0; }\n' > /tmp/wasm-smoke.cpp
+          "$CLANG" --target=wasm32-wasi --sysroot="$SYSROOT_WIN" /tmp/wasm-smoke.c -o /tmp/wasm-smoke-c.wasm
+          "$CLANGXX" --target=wasm32-wasi --sysroot="$SYSROOT_WIN" /tmp/wasm-smoke.cpp -o /tmp/wasm-smoke-cxx.wasm
+          ls -lh /tmp/wasm-smoke-c.wasm /tmp/wasm-smoke-cxx.wasm mozbuild/dxc-aarch64-pc-windows-msvc/dxcompiler.dll
+      - name: Toolchain gate (bootstrap fallback check)
+        shell: bash
+        run: |
+          # Proposal item 3 gate: if mach bootstrap failed, the pinned
+          # manual fetch fallback must have supplied every piece configure
+          # needs; otherwise stop here with a clear error instead of
+          # producing a silently degraded build. Also logs which route
+          # supplied the toolchains.
+          missing=0
+          for p in mozbuild/dxc-aarch64-pc-windows-msvc/dxcompiler.dll mozbuild/winappsdk-aarch64-pc-windows-msvc "$WASI_SYSROOT_PATH/include" "$WASI_SYSROOT_PATH/lib/wasm32-wasi"; do
+            if [ -e "$p" ]; then echo "present: $p"; else echo "::error::required toolchain piece missing: $p"; missing=1; fi
+          done
+          if [ -x mozbuild/clang/bin/clang-cl.exe ]; then echo "clang: mozbuild/clang (bootstrap)"; elif [ -x "/c/Program Files/LLVM/bin/clang.exe" ]; then echo "clang: preinstalled LLVM"; else echo "::error::no clang found (neither bootstrap nor preinstalled LLVM)"; missing=1; fi
+          if [ "${BOOTSTRAP_OK:-}" = "1" ]; then echo "toolchain source: mach bootstrap + pinned manual fetch (dxc/WindowsAppSDK/wasi sysroot)"; else echo "::warning::toolchain source: pinned manual fetch fallback only (mach bootstrap failed earlier)"; fi
+          test "$missing" = 0
+      - name: Bundle uBlock Origin as built-in add-on (before build)
+        shell: bash
+        run: |
+          # Built-in add-on, not distribution/extensions: unpack the
+          # pinned XPI into browser/extensions/ublock-origin/addon/
+          # before `mach build` so jar.mn packs it into browser.jar
+          # (resource://tiefox-ublock/); XPIProvider registers it at
+          # startup. Keep version in sync with installTieFoxBuiltinAddons.
+          # Pinned uBlock Origin 1.78.2 (AMO file 5456990), hash-checked.
+          curl -fL --retry 3 -o /tmp/ublock.xpi https://addons.mozilla.org/firefox/downloads/file/5456990/ublock_origin-1.78.2.xpi
+          echo "8e2ab7a53250b3543318fe5bf98c5017333296b5d24d6070add67142818d10fe  /tmp/ublock.xpi" | sha256sum -c -
+          rm -rf browser/extensions/ublock-origin/addon
+          mkdir -p browser/extensions/ublock-origin/addon
+          python3 -m zipfile -e /tmp/ublock.xpi browser/extensions/ublock-origin/addon
+          rm -rf browser/extensions/ublock-origin/addon/META-INF
+          python3 -c "import json; m=json.load(open('browser/extensions/ublock-origin/addon/manifest.json')); assert m['browser_specific_settings']['gecko']['id']=='uBlock0@raymondhill.net', m; assert m['version']=='1.78.2', m['version']; print('uBlock built-in manifest ok', m['version'])"
+          ls browser/extensions/ublock-origin/addon/manifest.json
+      - name: Bundle Tieblock Origin as built-in add-on (before build)
+        shell: bash
+        env:
+          TIEBLOCK_REF: d4fbd758a9c905481b50c96c1fa1b89485e44eae
+        run: |
+          # Built-in add-on (Tieblock-Origin docs/TIEFOX-INTEGRATION.md
+          # section 5): build the XPI from pinned source and unpack it
+          # into browser/extensions/tieblock-origin/addon/ before
+          # `mach build` so jar.mn packs it into browser.jar
+          # (resource://tiefox-tieblock/); XPIProvider registers it at
+          # startup. Built-in add-ons need no AMO signature, show in
+          # about:addons/the extensions panel, can be disabled, and
+          # cannot be uninstalled. Keep version in sync with
+          # installTieFoxBuiltinAddons in XPIProvider.sys.mjs.
+          export PATH="/c/ProgramData/chocolatey/bin:$PATH"
+          choco install -y make zip
+          mkdir -p /tmp/py-shim
+          printf '#!/bin/sh\nexec python "$@"\n' > /tmp/py-shim/python3
+          chmod +x /tmp/py-shim/python3
+          export PATH="/tmp/py-shim:$PATH"
+          rm -rf tieblock-src
+          git clone https://github.com/seasea1010/Tieblock-Origin.git tieblock-src
+          git -C tieblock-src checkout "$TIEBLOCK_REF"
+          PYTHONUTF8=1 python3 tieblock-src/tools/validate-tieblock.py
+          make -C tieblock-src firefox
+          rm -rf browser/extensions/tieblock-origin/addon
+          mkdir -p browser/extensions/tieblock-origin/addon
+          sha256sum tieblock-src/dist/build/tieblock.firefox.xpi
+          python3 -m zipfile -e tieblock-src/dist/build/tieblock.firefox.xpi browser/extensions/tieblock-origin/addon
+          python3 -c "import json; m=json.load(open('browser/extensions/tieblock-origin/addon/manifest.json')); assert m['browser_specific_settings']['gecko']['id']=='tieblock-origin@seasea1010.github.io', m; assert m['version']=='1.77.5.1103', m['version']; print('Tieblock built-in manifest ok', m['version'])"
+          ls browser/extensions/tieblock-origin/addon/manifest.json
+      - name: Bundle Cookie Switcher as built-in add-on (before build)
+        shell: bash
+        run: |
+          # Built-in add-on, not distribution/extensions: unpack the
+          # committed Cookie Switcher v1.2.0 XPI into
+          # browser/extensions/cookie-switcher/addon/ before `mach build`
+          # so jar.mn packs it into browser.jar
+          # (resource://tiefox-cookie/); XPIProvider registers it at
+          # startup (disableable, not uninstallable). Keep version in
+          # sync with installTieFoxBuiltinAddons in XPIProvider.sys.mjs.
+          rm -rf browser/extensions/cookie-switcher/addon
+          mkdir -p browser/extensions/cookie-switcher/addon
+          echo "5c5fc3837de2ba40c08e2acdbcf0c9b43bb29c719390e8ea93262b15f734de2d  tiefox/extensions/cookie-switcher@seasea1010.github.io.xpi" | sha256sum -c -
+          python -m zipfile -e "tiefox/extensions/cookie-switcher@seasea1010.github.io.xpi" browser/extensions/cookie-switcher/addon
+          python -c "import json; m=json.load(open('browser/extensions/cookie-switcher/addon/manifest.json')); assert m['browser_specific_settings']['gecko']['id']=='cookie-switcher@seasea1010.github.io', m; assert m['version']=='1.2.0', m['version']; print('Cookie Switcher built-in manifest ok', m['version'])"
+          ls browser/extensions/cookie-switcher/addon/manifest.json
+      - name: Add Rust ARM64 target
+        shell: bash
+        run: |
+          export PATH="$HOME/.cargo/bin:/c/Users/runneradmin/.cargo/bin:$PATH"
+          rustup target add aarch64-pc-windows-msvc || "$HOME/.cargo/bin/rustup.exe" target add aarch64-pc-windows-msvc
+          rustup target list --installed
+      - name: Build
+        shell: bash
+        run: |
+          export PATH="/c/Program Files/7-Zip:/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
+          set -o pipefail
+          export MOZCONFIG=$PWD/tiefox/mozconfig.windows-arm64 MOZBUILD_STATE_PATH=$PWD/mozbuild MOZ_WINDOWS_APP_SDK_DIR=$PWD/mozbuild/winappsdk-aarch64-pc-windows-msvc MOZ_WINDOWS_RS_DIR=$PWD/mozbuild/windows-0.62.2
+          # Machine-specific absolute paths via environment, not
+          # printf-appended mozconfig lines (proposal item 5):
+          # --with-wasi-sysroot reads WASI_SYSROOT and --with-l10n-base
+          # reads L10NBASEDIR (toolkit/moz.configure). Static options,
+          # including --enable-bootstrap=no-update and --enable-ui-locale=ja,
+          # live in tiefox/mozconfig.windows-arm64 as the single source of truth.
+          export WASI_SYSROOT="$WASI_SYSROOT_PATH" L10NBASEDIR="$PWD/l10n"
+          test -d "$WASI_SYSROOT/include" || { echo "::error::WASI_SYSROOT invalid: $WASI_SYSROOT"; exit 1; }
+          test -d "$L10NBASEDIR/ja" || { echo "::error::L10NBASEDIR has no ja checkout: $L10NBASEDIR"; exit 1; }
+          grep -Eq '^ac_add_options --enable-bootstrap' tiefox/mozconfig.windows-arm64 || { echo "::error::--enable-bootstrap missing from mozconfig.windows-arm64; bootstrap_path would return None and WebGPU would be silently disabled"; exit 1; }
+          if grep -Eq '^ac_add_options.*(--disable-bootstrap|--without-wasm-sandboxed-libraries)' tiefox/mozconfig.windows-arm64; then echo "::error::forbidden option in mozconfig.windows-arm64 (disables WebGPU dxc fetch or RLBox sandboxing)"; exit 1; fi
+          cat tiefox/mozconfig.windows-arm64
+          time ./mach configure 2>&1 | tee /tmp/configure.log
+          if grep -qi 'Missing dxcompiler.dll\|WebGPU will be disabled' /tmp/configure.log; then echo "::error::configure disabled WebGPU (dxcompiler.dll missing)"; exit 1; fi
+          python3 - <<'PYEOF'
+          import json, sys
+          substs = json.load(open("obj-tiefox-win64-aarch64/config.status.json"))["substs"]
+          for k in ("MOZ_DXCOMPILER", "MOZ_DXC_DLL_PATH", "MOZ_USING_WASM_SANDBOXING",
+                    "MOZ_WASM_SANDBOXING_GRAPHITE", "MOZ_WASM_SANDBOXING_OGG",
+                    "MOZ_WASM_SANDBOXING_HUNSPELL", "MOZ_WASM_SANDBOXING_EXPAT",
+                    "MOZ_WASM_SANDBOXING_WOFF2", "MOZ_WASM_SANDBOXING_SOUNDTOUCH",
+                    "WASM_CC", "WASM_CXX", "WASI_SYSROOT"):
+              print(k, "=", substs.get(k))
+          # configure.py sanitizes True to "1" and False to "".
+          required = ("MOZ_DXCOMPILER", "MOZ_USING_WASM_SANDBOXING",
+                      "MOZ_WASM_SANDBOXING_GRAPHITE", "MOZ_WASM_SANDBOXING_OGG",
+                      "MOZ_WASM_SANDBOXING_HUNSPELL", "MOZ_WASM_SANDBOXING_EXPAT",
+                      "MOZ_WASM_SANDBOXING_WOFF2", "MOZ_WASM_SANDBOXING_SOUNDTOUCH")
+          missing = [k for k in required if substs.get(k) != "1"]
+          if missing or not substs.get("MOZ_DXC_DLL_PATH") or not substs.get("WASM_CC") or not substs.get("WASI_SYSROOT"):
+              print("::error::WebGPU/RLBox not enabled by configure:", missing)
+              sys.exit(1)
+          PYEOF
+          # Built-in add-ons update with the app, never by
+          # themselves: strip update_url (Tieblock's points at a
+          # 404 updates.json; uBlock's would bypass the bundle).
+          python3 - <<'PYEOF'
+          import json
+          for path in ["browser/extensions/tieblock-origin/addon/manifest.json",
+                       "browser/extensions/ublock-origin/addon/manifest.json",
+                       "browser/extensions/cookie-switcher/addon/manifest.json"]:
+              m = json.load(open(path))
+              gecko = m.get("browser_specific_settings", {}).get("gecko", {})
+              if gecko.pop("update_url", None) is not None:
+                  json.dump(m, open(path, "w"), ensure_ascii=False, indent=2)
+                  print("stripped update_url from", path)
+          PYEOF
+          time ./mach build
+          sccache --show-stats || true
+      - name: Built-in add-on version sync + ARM64 PE check
+        shell: bash
+        run: |
+          # Versions live in three places (pinned XPI manifest,
+          # workflow assert, XPIProvider). Fail if XPIProvider drifts
+          # from the manifests actually packed.
+          python3 - <<'PYEOF'
+          import json, re, sys
+          provider = open("toolkit/mozapps/extensions/internal/XPIProvider.sys.mjs").read()
+          start = provider.index("installTieFoxBuiltinAddons()")
+          end = provider.index("getDependentAddons", start)
+          registered = dict(re.findall(r'id: "([^"]+)",\s*\n\s*version: "([^"]+)"', provider[start:end]))
+          if len(registered) != 3:
+              print(f"::error::expected 3 built-in registrations, found {registered}")
+              sys.exit(1)
+          for name, path in [("tieblock", "browser/extensions/tieblock-origin/addon/manifest.json"),
+                             ("ublock", "browser/extensions/ublock-origin/addon/manifest.json"),
+                             ("cookie", "browser/extensions/cookie-switcher/addon/manifest.json")]:
+              m = json.load(open(path))
+              mid = m.get("browser_specific_settings", {}).get("gecko", {}).get("id")
+              if registered.get(mid) != m["version"]:
+                  print(f"::error::{name} manifest {mid}@{m['version']} != XPIProvider {registered.get(mid)} (drift)")
+                  sys.exit(1)
+              print(name, mid, m["version"], "in sync")
+          PYEOF
+          # Startup smoke cannot execute the ARM64 exe on this x64
+          # cross-compile host. Verify the PE machine type is ARM64
+          # (0xAA64) for the browser exe and dxcompiler.dll instead;
+          # real startup is checked on Windows ARM64 (UTM) by hand.
+          python3 - <<'PYEOF'
+          import struct, sys
+          for path in ["obj-tiefox-win64-aarch64/dist/bin/tiefox.exe",
+                       "obj-tiefox-win64-aarch64/dist/bin/dxcompiler.dll"]:
+              data = open(path, "rb").read(4096)
+              pe = struct.unpack_from("<I", data, 0x3c)[0]
+              machine = struct.unpack_from("<H", data, pe + 4)[0]
+              print(path, hex(machine))
+              if machine != 0xAA64:
+                  print(f"::error::{path} is not ARM64 (machine {hex(machine)})")
+                  sys.exit(1)
+          print("ARM64 PE machine check passed")
+          PYEOF
+      - name: Sign browser binaries (self-signed)
+        shell: pwsh
+        env:
+          TIEFOX_REQUIRE_SIGNING: "1"
+          TIEFOX_SIGNING_CERT_PFX_BASE64: ${{ secrets.TIEFOX_SIGNING_CERT_PFX_BASE64 }}
+          TIEFOX_SIGNING_CERT_PASSWORD: ${{ secrets.TIEFOX_SIGNING_CERT_PASSWORD }}
+        # Recursive (**): DLLs/EXEs in subdirectories must not ship
+        # unsigned unnoticed. Microsoft-signed binaries (dxcompiler.dll
+        # etc.) keep their original signature; sign-windows.ps1 skips
+        # anything already signed by a third party and verifies the
+        # pinned TieFox certificate + timestamp on the rest.
+        run: ./tiefox/tools/sign-windows.ps1 -Files "obj-tiefox-win64-aarch64/dist/bin/**/*.exe","obj-tiefox-win64-aarch64/dist/bin/**/*.dll"
+      - name: Package
+        shell: bash
+        run: |
+          export PATH="/c/Program Files/7-Zip:/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
+          test -f obj-tiefox-win64-aarch64/dist/bin/dxcompiler.dll || { echo "::error::dxcompiler.dll missing from dist/bin; WebGPU would ship broken"; exit 1; }
+          ls -lh obj-tiefox-win64-aarch64/dist/bin/dxcompiler.dll
+          # Loose chrome check (before packaging): the jar.mn entries
+          # must have landed under dist/bin/browser/chrome/browser/
+          # content/tiefox-extensions/<name>/ or they cannot reach
+          # browser/omni.ja. Warning + listing only here; the omni.ja
+          # check below is the authoritative failure.
+          for x in tieblock ublock cookie; do f="obj-tiefox-win64-aarch64/dist/bin/browser/chrome/browser/content/tiefox-extensions/$x/manifest.json"; if [ -f "$f" ]; then echo "built-in add-on loose in dist/bin: $f ($(find "$(dirname "$f")" -type f | wc -l) files)"; else echo "::warning::built-in add-on loose file not at expected path: $f"; find obj-tiefox-win64-aarch64/dist/bin -path '*tiefox-extensions*' -name manifest.json; ls obj-tiefox-win64-aarch64/dist/bin/browser/chrome/browser/content/ 2>/dev/null || true; ls obj-tiefox-win64-aarch64/dist/bin/browser/chrome/browser/builtin-addons/ 2>/dev/null || true; fi; done
+          time ./mach package
+          # omni.ja only exists after packaging (loose chrome before):
+          # locate it in the staged tree and verify built-ins + ja.
+          OMNI=$(find obj-tiefox-win64-aarch64/dist -path '*browser/omni.ja' | head -1); test -n "$OMNI" || { echo "::error::browser omni.ja not found after package"; find obj-tiefox-win64-aarch64/dist -name 'omni.ja'; exit 1; }; echo "omni.ja: $OMNI"
+          # Dump the listing to a file before grepping: piping 7z into
+          # grep -q under pipefail (the GitHub bash default) fails with
+          # SIGPIPE (141) when grep matches early in the large listing
+          # and closes the pipe, even though the entry is present.
+          7z l "$OMNI" | tr '\\' '/' > omni-list.txt
+          for x in content/tiefox-extensions/tieblock/manifest.json content/tiefox-extensions/ublock/manifest.json content/tiefox-extensions/cookie/manifest.json; do grep -q "$x" omni-list.txt || { echo "::error::built-in add-on missing from browser omni.ja: $x"; echo "--- omni.ja tiefox-extensions entries:"; grep -i "tiefox-extensions" omni-list.txt | head -n 50 || true; echo "--- omni.ja builtin-addons manifest entries:"; grep -i "builtin-addons.*manifest.json" omni-list.txt | head -n 50 || true; exit 1; }; echo "built-in add-on in omni.ja: $x"; done
+          echo "tiefox-extensions files in omni.ja: $(grep -c 'content/tiefox-extensions/' omni-list.txt)"
+          # The ja locale must actually be inside omni.ja, not just
+          # fetched: an English build must fail here, not ship.
+          grep -Eq "(^|[/\\])ja[/\\].*browser\.ftl" omni-list.txt || { echo "::error::ja browser.ftl missing from browser omni.ja (English build?)"; grep -i "browser.ftl" omni-list.txt | head; exit 1; }; grep -Eq "(^|[/\\])ja[/\\].*brand\.ftl" omni-list.txt || { echo "::error::ja brand.ftl missing from browser omni.ja"; exit 1; }; echo "ja locale present in omni.ja: $(grep -Ec '(^|[/\\])ja[/\\].*\.ftl' omni-list.txt) ftl files"
+          # mach package emits the NSIS installer. It is NOT the canonical
+          # TieFox-Setup-<version>.exe: that name belongs to the Fluent
+          # (WinUI 3) installer built in the next step from this run's own
+          # payload zip. NSIS ships only as the clearly-labelled fallback
+          # TieFox-Setup-NSIS-<version>.exe (see tiefox/installer/README.md).
+          VER=$(cat browser/config/version.txt); count=$(ls obj-tiefox-win64-aarch64/dist/*.exe | wc -l); test "$count" = 1 || { echo "::error::expected exactly one installer exe, found $count"; ls -lh obj-tiefox-win64-aarch64/dist/*.exe; exit 1; }; mv obj-tiefox-win64-aarch64/dist/*.exe "obj-tiefox-win64-aarch64/dist/TieFox-Setup-NSIS-$VER-arm64.exe"; echo "TIEFOX_VERSION=$VER" >> "$GITHUB_ENV"; for f in obj-tiefox-win64-aarch64/dist/*.zip; do [ -e "$f" ] && mv "$f" "obj-tiefox-win64-aarch64/dist/TieFox-$VER-win64-aarch64.zip"; done; ls -lh obj-tiefox-win64-aarch64/dist/TieFox-*
+          # Post-package artifact verification (proposal): dxcompiler.dll
+          # must still be in dist/bin and inside the shipped zip.
+          test -f obj-tiefox-win64-aarch64/dist/bin/dxcompiler.dll || { echo "::error::dxcompiler.dll missing from dist/bin after package; WebGPU would ship broken"; exit 1; }
+          for z in obj-tiefox-win64-aarch64/dist/TieFox-*-win64-aarch64.zip; do [ -e "$z" ] || continue; 7z l "$z" > zip-list.txt; grep -q 'dxcompiler.dll' zip-list.txt || { echo "::error::dxcompiler.dll not inside $z; WebGPU would ship broken"; exit 1; }; echo "dxcompiler.dll present in $z"; done
+          # Toolchain provenance in the artifact (proposal item 4): pinned
+          # task IDs instead of .latest, plus the shipped dll hash.
+          {
+            echo "dxc task: UJw7zP3zQ0e8mS8c0Oaj2A (dxc-aarch64-pc-windows-msvc)"
+            echo "winappsdk task: GZ_a0PvKSkeZTaSga70yyQ (winappsdk-aarch64-pc-windows-msvc)"
+            echo "wasi sysroot task: Ok7X5fkVThygrnJkkMuTFw (sysroot-wasm32-wasi-clang-21)"
+            echo "windows crate: 0.62.2"
+            echo "mach bootstrap ok: ${BOOTSTRAP_OK:-unknown}"
+            sha256sum obj-tiefox-win64-aarch64/dist/bin/dxcompiler.dll
+          } > obj-tiefox-win64-aarch64/dist/TOOLCHAIN-PROVENANCE.txt
+          cat obj-tiefox-win64-aarch64/dist/TOOLCHAIN-PROVENANCE.txt
+          sccache --show-stats || true
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build Fluent installer (canonical TieFox-Setup)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = $env:TIEFOX_VERSION
+          if (-not $ver) { throw "TIEFOX_VERSION is empty; Package step did not export it" }
+          $zip = "obj-tiefox-win64-aarch64/dist/TieFox-$ver-win64-aarch64.zip"
+          if (-not (Test-Path $zip)) { throw "payload zip missing: $zip" }
+          # The payload embedded in the Fluent setup is this run's own
+          # mach-package zip (no payload_url round-trip). Verify it really
+          # contains the browser exe and dxcompiler.dll before embedding,
+          # so a broken payload fails here instead of on the user's PC.
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip))
+          try {
+            $names = @($archive.Entries | ForEach-Object { $_.FullName })
+          } finally { $archive.Dispose() }
+          if (-not ($names | Where-Object { $_ -match '(^|/)(tiefox|firefox)\.exe$' })) { throw "payload zip has no tiefox.exe/firefox.exe: $zip" }
+          if (-not ($names | Where-Object { $_ -match '(^|/)dxcompiler\.dll$' })) { throw "payload zip has no dxcompiler.dll: $zip" }
+          Copy-Item $zip tiefox/installer/TieFoxSetup/payload.zip -Force
+          # IncludeAllContentForSelfExtract is required by Windows App SDK
+          # single-file validation; the SDK legacy-mode warning for it is
+          # filtered so it does not become a run annotation.
+          dotnet publish tiefox/installer/TieFoxSetup/TieFoxSetup.csproj -c Release -r win-arm64 --self-contained true -p:Version=$ver -p:PublishSingleFile=true -o publish-fluent 2>&1 | Where-Object { $_ -notmatch 'IncludeAllContentForSelfExtract.*legacy compatibility' } | ForEach-Object { Write-Host $_ }
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish of Fluent installer failed: $LASTEXITCODE" }
+          $setup = "obj-tiefox-win64-aarch64/dist/TieFox-Setup-$ver-arm64.exe"
+          Copy-Item publish-fluent/TieFoxSetup.exe $setup -Force
+          # Self-test gate: a real payload exits 0; dummy exits 2 and a
+          # missing payload exits 3 (Program.cs). Anything else fails the
+          # build rather than shipping a setup that cannot install.
+          $proc = Start-Process -FilePath (Resolve-Path $setup) -ArgumentList "--selftest" -Wait -PassThru -RedirectStandardOutput fluent-selftest.txt -RedirectStandardError fluent-selftest-err.txt
+          $out = "" + (Get-Content fluent-selftest.txt -Raw -ErrorAction SilentlyContinue) + (Get-Content fluent-selftest-err.txt -Raw -ErrorAction SilentlyContinue)
+          Write-Host "fluent installer selftest exit=$($proc.ExitCode) output=$out"
+          if ($proc.ExitCode -ne 0) { throw "Fluent installer selftest failed: exit $($proc.ExitCode), output: $out" }
+          if ($out -match 'DUMMY|payload: none') { throw "Fluent installer has no real payload: $out" }
+          Get-Item $setup | Select-Object Name, Length
+      - name: Sign installer and write checksums
+        shell: pwsh
+        env:
+          TIEFOX_REQUIRE_SIGNING: "1"
+          TIEFOX_SIGNING_CERT_PFX_BASE64: ${{ secrets.TIEFOX_SIGNING_CERT_PFX_BASE64 }}
+          TIEFOX_SIGNING_CERT_PASSWORD: ${{ secrets.TIEFOX_SIGNING_CERT_PASSWORD }}
+        run: |
+          ./tiefox/tools/sign-windows.ps1 -Files "obj-tiefox-win64-aarch64/dist/TieFox-Setup-*.exe"
+          # Final-artifact verification: re-check the exact files that
+          # will be uploaded (pinned signer + timestamp + status).
+          ./tiefox/tools/sign-windows.ps1 -VerifyOnly -Files "obj-tiefox-win64-aarch64/dist/TieFox-Setup-*.exe","obj-tiefox-win64-aarch64/dist/bin/**/*.exe","obj-tiefox-win64-aarch64/dist/bin/**/*.dll"
+          # Signs both TieFox-Setup-<version>.exe (Fluent, canonical) and
+          # TieFox-Setup-NSIS-<version>.exe (fallback). SHA-256 sums are
+          # written after signing, because signing changes the bytes.
+          Push-Location obj-tiefox-win64-aarch64/dist
+          $lines = Get-ChildItem TieFox-Setup-*.exe, TieFox-*-win64-aarch64.zip | Sort-Object Name | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLower(), $_.Name
+          }
+          $lines | Set-Content SHA256SUMS.txt -Encoding ascii
+          Get-Content SHA256SUMS.txt
+          Pop-Location
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: TieFox-windows-arm64
+          path: |
+            obj-tiefox-win64-aarch64/dist/TieFox-Setup-*.exe
+            obj-tiefox-win64-aarch64/dist/TieFox-*-win64-aarch64.zip
+            obj-tiefox-win64-aarch64/dist/SHA256SUMS.txt
+            obj-tiefox-win64-aarch64/dist/TOOLCHAIN-PROVENANCE.txt
+          if-no-files-found: error
