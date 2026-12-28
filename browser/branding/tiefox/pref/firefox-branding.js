@@ -361,6 +361,9 @@ pref("browser.ping-centre.telemetry", false);
 pref("browser.topsites.contile.endpoint", "");
 pref("browser.partnerlink.attributionURL", "");
 pref("browser.newtabpage.activity-stream.unifiedAds.endpoint", "");
+// userChrome.css support, on by default. This engine pref is the
+// single source of truth (TieFoxUserChrome migrates/clears the old
+// tiefox.userchrome.enabled mirror); do not add a second toggle.
 pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
 
 // --- TieFox Phase 1-M (bugcheck 2026-12-27) ---
