@@ -595,17 +595,45 @@ export const TieFoxInit = {
     }
     win.__tiefoxEggKeysInstalled = true;
     let buffer = "";
+    let bufferAt = 0;
+    const clearBuffer = () => {
+      buffer = "";
+    };
+    // Sequences must be typed promptly, in one place: blur and tab
+    // switches reset, and keys more than 2s apart do not chain.
+    win.addEventListener("blur", clearBuffer);
+    win.addEventListener("TabSelect", clearBuffer);
     win.addEventListener("keydown", event => {
       try {
         if (event.ctrlKey || event.metaKey || event.altKey) {
           buffer = "";
           return;
         }
+        // IME composition / dead keys never count.
+        if (event.isComposing || event.keyCode === 229) {
+          buffer = "";
+          return;
+        }
         const target = event.target;
         const tag = target?.tagName?.toUpperCase();
+        // Web content key events are retargeted to the <browser>
+        // element in the chrome window, so the input-field guard
+        // alone let typing "muse"/"tai" in a page input fire the
+        // eggs. Anything originating in content (browser element
+        // in the composed path) or in a text field is ignored;
+        // only browser-chrome focus counts.
+        const path = event.composedPath?.() || [];
+        const fromContent = path.some(
+          node =>
+            node?.localName === "browser" ||
+            node?.classList?.contains?.("browserStack")
+        );
         if (
+          fromContent ||
+          tag === "BROWSER" ||
           tag === "INPUT" ||
           tag === "TEXTAREA" ||
+          tag === "SELECT" ||
           target?.isContentEditable ||
           target?.closest?.("#urlbar")
         ) {
@@ -615,14 +643,23 @@ export const TieFoxInit = {
         if (!/^[a-z]$/i.test(event.key)) {
           return;
         }
+        const now = Date.now();
+        if (now - bufferAt > 2000) {
+          buffer = "";
+        }
+        bufferAt = now;
         buffer = (buffer + event.key.toLowerCase()).slice(-8);
         if (buffer.endsWith("tai")) {
           lazy.TieFoxEasterEggs.unlock("key-sequence-tai", win);
           buffer = "";
         } else if (buffer.endsWith("muse")) {
+          buffer = "";
+          // Disabled eggs stay disabled: no tab opens either.
+          if (!lazy.TieFoxEasterEggs.isEnabled()) {
+            return;
+          }
           lazy.TieFoxEasterEggs.unlock("muse-command", win);
           win.openTrustedLinkIn?.("about:tiefox", "tab");
-          buffer = "";
         }
       } catch {}
     });
