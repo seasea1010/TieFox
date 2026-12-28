@@ -16,6 +16,8 @@ const {
   parseListing,
   formatFtpSize,
   decideFtpLoad,
+  stashFtpCredential,
+  takeFtpCredential,
 } = ChromeUtils.importESModule(
   "moz-src:///browser/components/tiefox/TieFoxFtp.sys.mjs"
 );
@@ -159,4 +161,31 @@ add_task(function test_format_size() {
   Assert.equal(formatFtpSize(0), "0 B");
   Assert.equal(formatFtpSize(2048), "2.0 KiB");
   Assert.equal(formatFtpSize(-1), "-");
+});
+
+add_task(function test_decide_load_proxy_and_port() {
+  let plain = parseFtpUrl("ftp://ftp.example.com/");
+  Assert.equal(
+    decideFtpLoad(plain, { proxyConfigured: true }).reason,
+    "ftp-proxy"
+  );
+  let customPort = parseFtpUrl("ftp://ftp.example.com:2121/");
+  Assert.equal(
+    decideFtpLoad(customPort, { contentTriggered: true }).reason,
+    "ftp-port"
+  );
+  Assert.equal(decideFtpLoad(customPort, {}).action, "page");
+  Assert.equal(
+    decideFtpLoad(plain, { contentTriggered: true }).action,
+    "page"
+  );
+});
+
+add_task(function test_credential_stash_one_time() {
+  const token = stashFtpCredential("alice", "secret");
+  Assert.ok(!token.includes("secret"));
+  const entry = takeFtpCredential(token);
+  Assert.equal(entry.username, "alice");
+  Assert.equal(entry.password, "secret");
+  Assert.equal(takeFtpCredential(token), null);
 });
