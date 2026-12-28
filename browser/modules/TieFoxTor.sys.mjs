@@ -262,6 +262,13 @@ const RESTRICTIONS = [
   ["network.dns.disablePrefetch", "bool", true],
   ["network.prefetch-next", "bool", false],
   ["network.http.speculative-parallel-limit", "int", 0],
+  // OCSP checks and DoH lookups are system channels with no Tor
+  // container attributes; while a Tor window is open they would go
+  // direct and leak destinations. Disable both for the duration
+  // (saved/restored with the rest).
+  ["security.OCSP.enabled", "bool", false],
+  ["network.trr.mode", "int", 5],
+  ["media.navigator.enabled", "bool", false],
 ];
 
 let restrictionsApplied = false;
@@ -1959,7 +1966,10 @@ export const TieFoxTor = {
     }
     let torWin;
     try {
-      torWin = win.OpenBrowserWindow({ private: true });
+      // Start on about:blank so the initial (non-container) tab can
+      // never load a homepage/session page direct before setup()
+      // replaces it with the Tor-container tab.
+      torWin = win.OpenBrowserWindow({ private: true, url: "about:blank" });
     } catch (e) {
       console.error("TieFox Tor: failed to open window", e);
       if (!torWindows().length) {
