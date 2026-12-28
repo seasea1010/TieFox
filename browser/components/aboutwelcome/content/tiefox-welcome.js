@@ -211,15 +211,19 @@ function consentChoices() {
 }
 
 function renderSummary() {
-  const consent = consentChoices();
+  // Summarize what was actually saved, not unsaved checkbox state.
+  const consent = state.savedConsent || consentChoices();
   const items = [
     "安全系リストの更新：" + (consent.securityLists ? "オン" : "オフ"),
     "拡張機能の更新確認：" + (consent.updates ? "オン" : "オフ"),
     "検索サジェスト：" + (consent.searchSuggest ? "オン" : "オフ"),
     "動画再生用部品（Widevine等）の取得：" +
       (consent.widevine ? "オン" : "オフ"),
-    "検索エンジン：" + state.engine,
-    "同期：" + (state.sync === "firefox" ? "Firefox Sync" : "使わない"),
+    "検索エンジン：" + (state.savedEngine || state.engine),
+    "同期：" +
+      (state.sync === "firefox"
+        ? "Firefox Sync（サインインは別途）"
+        : "使わない"),
     "インポート：" + (state.imported ? "画面を開きました" : "しない"),
     "既定のブラウザ：" + (state.madeDefault ? "TieFoxに設定" : "変更なし"),
   ];
@@ -233,19 +237,39 @@ function renderSummary() {
 }
 
 async function applyStep(step) {
+  // Returns false when saving failed; the caller must not advance
+  // or mark the welcome complete on a failed save.
   if (step === 1) {
-    await send("consent", consentChoices());
+    const result = await send("consent", consentChoices());
+    if (!result?.ok) {
+      return false;
+    }
+    state.savedConsent = consentChoices();
   } else if (step === 2) {
-    await send("search", { engine: state.engine });
+    const result = await send("search", { engine: state.engine });
+    if (!result?.ok) {
+      return false;
+    }
+    state.savedEngine = state.engine;
   } else if (step === 3) {
     state.sync =
       document.querySelector('input[name="sync"]:checked')?.value || "none";
-    await send("sync", { choice: state.sync });
+    const result = await send("sync", { choice: state.sync });
+    if (!result?.ok) {
+      return false;
+    }
   }
+  return true;
 }
 
 async function finish() {
-  await send("finish", {});
+  const result = await send("finish", {});
+  if (!result?.ok) {
+    showNotice(
+      "完了状態を保存できませんでした。もう一度お試しください。"
+    );
+    return false;
+  }
   if (IS_WELCOME_WINDOW) {
     // 独立ウィンドウを閉じ、後ろの通常ウィンドウへ戻る
     // (復帰とフォーカスは TieFoxInit 側の unload ハンドラ)。
@@ -253,6 +277,7 @@ async function finish() {
   } else {
     window.location.href = "about:home";
   }
+  return true;
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -313,7 +338,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         await finish();
         return;
       }
-      await applyStep(state.step);
+      if (!(await applyStep(state.step))) {
+        return;
+      }
       state.step += 1;
       render();
       document
@@ -337,15 +364,27 @@ document.addEventListener("DOMContentLoaded", async () => {
       await finish();
       return;
     }
-    // Skipping keeps every background service off. That is a valid
-    // choice, and it is recorded so first-run does not nag again.
-    await send("consent", {
+    // "あとで決める" records an explicit all-off choice (background
+    // services stay off) so first-run does not nag again; every
+    // item can be turned on later in settings. If saving fails,
+    // do not finish.
+    const skipped = await send("consent", {
       securityLists: false,
       updates: false,
       searchSuggest: false,
       widevine: false,
       crashReports: false,
     });
+    if (!skipped?.ok) {
+      return;
+    }
+    state.savedConsent = {
+      securityLists: false,
+      updates: false,
+      searchSuggest: false,
+      widevine: false,
+      crashReports: false,
+    };
     await finish();
   });
 
@@ -364,7 +403,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   el("defaultButton").addEventListener("click", async () => {
     const result = await send("defaultBrowser", {});
     if (result?.ok) {
-      state.madeDefault = true;
+      state.madeDefault = !!result.isDefaultBrowser;
       el("defaultText").textContent = result.isDefaultBrowser
         ? "TieFoxが既定のブラウザになりました。"
         : "既定ブラウザの設定を開きました。OSの画面でTieFoxを選んでください。";
