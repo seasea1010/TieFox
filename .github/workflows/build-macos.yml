@@ -165,8 +165,13 @@ jobs:
       - name: Package
         run: |
           export PATH="$(brew --prefix llvm)/bin:$PATH" MOZCONFIG=$PWD/tiefox/mozconfig.macos MOZBUILD_STATE_PATH=$PWD/mozbuild
-          APP=$(ls -d obj-tiefox-macos/dist/bin/*.app | head -1); for x in content/tiefox-extensions/tieblock/manifest.json content/tiefox-extensions/ublock/manifest.json content/tiefox-extensions/cookie/manifest.json; do python3 -m zipfile -l "$APP/Contents/Resources/browser/omni.ja" | grep -q "$x" || { echo "::error::built-in add-on missing from browser omni.ja: $x"; exit 1; }; echo "built-in add-on in omni.ja: $x"; done
-          python3 -m zipfile -l "$APP/Contents/Resources/browser/omni.ja" > omni-list.txt; grep -Eq "(^|/)ja/.*browser\.ftl" omni-list.txt || { echo "::error::ja browser.ftl missing from browser omni.ja (English build?)"; grep -i "browser.ftl" omni-list.txt | head; exit 1; }; grep -Eq "(^|/)ja/.*brand\.ftl" omni-list.txt || { echo "::error::ja brand.ftl missing from browser omni.ja"; exit 1; }; echo "ja locale present in omni.ja"
+          # Dump the listing to a file before grepping: piping into
+          # grep -q under pipefail fails with SIGPIPE (141) when grep
+          # matches early in the large listing and closes the pipe,
+          # even though the entry is present.
+          APP=$(ls -d obj-tiefox-macos/dist/bin/*.app | head -1); python3 -m zipfile -l "$APP/Contents/Resources/browser/omni.ja" > omni-list.txt; for x in content/tiefox-extensions/tieblock/manifest.json content/tiefox-extensions/ublock/manifest.json content/tiefox-extensions/cookie/manifest.json; do grep -q "$x" omni-list.txt || { echo "::error::built-in add-on missing from browser omni.ja: $x"; echo "--- omni.ja tiefox-extensions entries:"; grep -i "tiefox-extensions" omni-list.txt | head -n 50 || true; echo "--- omni.ja builtin-addons manifest entries:"; grep -i "builtin-addons.*manifest.json" omni-list.txt | head -n 50 || true; exit 1; }; echo "built-in add-on in omni.ja: $x"; done
+          echo "tiefox-extensions files in omni.ja: $(grep -c 'content/tiefox-extensions/' omni-list.txt)"
+          grep -Eq "(^|/)ja/.*browser\.ftl" omni-list.txt || { echo "::error::ja browser.ftl missing from browser omni.ja (English build?)"; grep -i "browser.ftl" omni-list.txt | head; exit 1; }; grep -Eq "(^|/)ja/.*brand\.ftl" omni-list.txt || { echo "::error::ja brand.ftl missing from browser omni.ja"; exit 1; }; echo "ja locale present in omni.ja"
           time ./mach package
           VER=$(cat browser/config/version.txt); count=$(ls obj-tiefox-macos/dist/*.dmg | wc -l); test "$count" = 1 || { echo "::error::expected exactly one dmg, found $count"; ls -lh obj-tiefox-macos/dist/*.dmg; exit 1; }; mv obj-tiefox-macos/dist/*.dmg "obj-tiefox-macos/dist/TieFox-$VER.dmg"; ls -lh obj-tiefox-macos/dist/TieFox-*.dmg
           (cd obj-tiefox-macos/dist && shasum -a 256 TieFox-$VER.dmg > SHA256SUMS.txt && cat SHA256SUMS.txt)
