@@ -45,7 +45,12 @@ function render() {
   document.getElementById("progress-fill").style.width = percent + "%";
   const list = document.getElementById("achievement-list");
   list.textContent = "";
-  for (const egg of TieFoxEasterEggs.catalog) {
+  // Implemented eggs only, matching the progress denominator:
+  // planned ones used to pad the list with locked rows that can
+  // never be unlocked yet.
+  for (const egg of TieFoxEasterEggs.catalog.filter(
+    e => e.status === "implemented"
+  )) {
     const li = document.createElement("li");
     const done = unlocked.has(egg.id);
     if (!done) {
