@@ -462,7 +462,8 @@ bin/libfreebl_64int_3.so
 @BINPATH@/desktop-launcher/desktop-launcher@BIN_SUFFIX@
 #endif
 
-# TieFox: bundled extensions (Tieblock/uBlock/Cookie Switcher) live in
-# distribution/extensions; upstream only packages this for Mozilla
-# builds, which silently dropped them from TieFox installers.
-@RESPATH@/distribution/*
+# TieFox: bundled extensions (Tieblock/uBlock Origin/Cookie Switcher)
+# are built-in add-ons inside browser/omni.ja (browser/extensions/*),
+# registered by XPIProvider.installTieFoxBuiltinAddons. They must not
+# go back to distribution/extensions: distribution copies install into
+# the profile as removable foreign add-ons and shadow the built-ins.
