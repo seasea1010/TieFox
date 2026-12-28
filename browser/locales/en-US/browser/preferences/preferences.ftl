@@ -2156,7 +2156,7 @@ security-block-downloads =
     .accesskey = d
 
 security-block-uncommon-software =
-    .label = Warn you about unwanted and uncommon software
+    .label = Warn you about unwanted and uncommon software (unavailable in TieFox: no Safe Browsing API key)
     .accesskey = c
 
 ## Privacy Section - Certificates
