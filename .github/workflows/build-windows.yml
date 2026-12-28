@@ -302,10 +302,20 @@ jobs:
           # Startup smoke: headless screenshot of about:blank with a
           # throwaway profile. A browser that cannot start must not
           # ship green.
-          mkdir -p /tmp/tiefox-smoke-profile
-          timeout 120 ./obj-tiefox-win64/dist/bin/tiefox.exe --headless --profile /tmp/tiefox-smoke-profile --screenshot /tmp/tiefox-smoke.png about:blank || timeout 120 ./obj-tiefox-win64/dist/bin/firefox.exe --headless --profile /tmp/tiefox-smoke-profile --screenshot /tmp/tiefox-smoke.png about:blank
-          test -s /tmp/tiefox-smoke.png || { echo "::error::startup smoke screenshot missing"; exit 1; }
-          ls -lh /tmp/tiefox-smoke.png
+          # Windows paths for the .exe arguments: a POSIX /tmp path is
+          # rewritten by MSYS to C:/Users/.../Temp/... and the headless
+          # screenshot parser rejects it ("could not parse path"), so
+          # keep the profile/screenshot under the workspace and pass
+          # cygpath -w forms to the browser.
+          SMOKE_DIR="$GITHUB_WORKSPACE/tiefox-smoke"
+          mkdir -p "$SMOKE_DIR/profile"
+          SMOKE_PROFILE_WIN="$(cygpath -w "$SMOKE_DIR/profile")"
+          SMOKE_PNG_WIN="$(cygpath -w "$SMOKE_DIR/tiefox-smoke.png")"
+          SMOKE_EXE=./obj-tiefox-win64/dist/bin/tiefox.exe
+          [ -x "$SMOKE_EXE" ] || SMOKE_EXE=./obj-tiefox-win64/dist/bin/firefox.exe
+          timeout 120 "$SMOKE_EXE" --headless --profile "$SMOKE_PROFILE_WIN" --screenshot "$SMOKE_PNG_WIN" about:blank
+          test -s "$SMOKE_DIR/tiefox-smoke.png" || { echo "::error::startup smoke screenshot missing"; exit 1; }
+          ls -lh "$SMOKE_DIR/tiefox-smoke.png"
       - name: Sign browser binaries (self-signed)
         shell: pwsh
         env:
