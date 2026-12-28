@@ -16,6 +16,8 @@
   let playing = false;
   let position = 0;
   let last = 0;
+  let scrubbing = false;
+  let rafId = 0;
 
   function drawTai(x, y, scale, bounce) {
     ctx.save();
@@ -85,7 +87,9 @@
           ? "ネクタイをなびかせて"
           : "TieFoxで、よいブラウジングを";
     ctx.fillText(caption, W / 2, 58);
-    document.getElementById("seek").value = String(position);
+    if (!scrubbing) {
+      document.getElementById("seek").value = String(position);
+    }
     document.getElementById("time").textContent =
       (position / 1000).toFixed(1) + " / 12.0 秒";
   }
@@ -101,8 +105,17 @@
     }
     draw();
     if (playing) {
-      requestAnimationFrame(frame);
+      rafId = requestAnimationFrame(frame);
+    } else {
+      updatePlayLabel();
     }
+  }
+  function updatePlayLabel() {
+    document.getElementById("play").textContent = playing
+      ? "一時停止"
+      : position >= DURATION
+        ? "もう一度再生"
+        : "再生";
   }
   document.getElementById("play").addEventListener("click", () => {
     if (position >= DURATION) {
@@ -111,13 +124,26 @@
     playing = !playing;
     last = performance.now();
     if (playing) {
-      requestAnimationFrame(frame);
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+      }
+      rafId = requestAnimationFrame(frame);
     }
+    updatePlayLabel();
     draw();
   });
-  document.getElementById("seek").addEventListener("input", event => {
+  const seek = document.getElementById("seek");
+  seek.addEventListener("pointerdown", () => {
+    scrubbing = true;
+  });
+  window.addEventListener("pointerup", () => {
+    scrubbing = false;
+  });
+  seek.addEventListener("input", event => {
     position = Number(event.target.value);
+    last = performance.now();
     draw();
   });
+  updatePlayLabel();
   draw();
 })();
