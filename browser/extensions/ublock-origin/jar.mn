@@ -7,5 +7,5 @@
 # committed. XPIProvider.installTieFoxBuiltinAddons registers it as a
 # built-in add-on from resource://tiefox-ublock/ at startup.
 browser.jar:
-%   resource tiefox-ublock %content/tiefox-extensions/ublock/
+%   resource tiefox-ublock %content/tiefox-extensions/ublock/  contentaccessible=yes
     content/tiefox-extensions/ublock/ (addon/**)
