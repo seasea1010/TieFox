@@ -303,7 +303,12 @@ jobs:
           TIEFOX_REQUIRE_SIGNING: "1"
           TIEFOX_SIGNING_CERT_PFX_BASE64: ${{ secrets.TIEFOX_SIGNING_CERT_PFX_BASE64 }}
           TIEFOX_SIGNING_CERT_PASSWORD: ${{ secrets.TIEFOX_SIGNING_CERT_PASSWORD }}
-        run: ./tiefox/tools/sign-windows.ps1 -Files "obj-tiefox-win64/dist/bin/*.exe","obj-tiefox-win64/dist/bin/*.dll","obj-tiefox-win64/dist/bin/uninstall/*.exe"
+        # Recursive (**): DLLs/EXEs in subdirectories must not ship
+        # unsigned unnoticed. Microsoft-signed binaries (dxcompiler.dll
+        # etc.) keep their original signature; sign-windows.ps1 skips
+        # anything already signed by a third party and verifies the
+        # pinned TieFox certificate + timestamp on the rest.
+        run: ./tiefox/tools/sign-windows.ps1 -Files "obj-tiefox-win64/dist/bin/**/*.exe","obj-tiefox-win64/dist/bin/**/*.dll"
       - name: Package
         shell: bash
         run: |
@@ -381,6 +386,9 @@ jobs:
           TIEFOX_SIGNING_CERT_PASSWORD: ${{ secrets.TIEFOX_SIGNING_CERT_PASSWORD }}
         run: |
           ./tiefox/tools/sign-windows.ps1 -Files "obj-tiefox-win64/dist/TieFox-Setup-*.exe"
+          # Final-artifact verification: re-check the exact files that
+          # will be uploaded (pinned signer + timestamp + status).
+          ./tiefox/tools/sign-windows.ps1 -VerifyOnly -Files "obj-tiefox-win64/dist/TieFox-Setup-*.exe","obj-tiefox-win64/dist/bin/**/*.exe","obj-tiefox-win64/dist/bin/**/*.dll"
           # Signs both TieFox-Setup-<version>.exe (Fluent, canonical) and
           # TieFox-Setup-NSIS-<version>.exe (fallback). SHA-256 sums are
           # written after signing, because signing changes the bytes.
