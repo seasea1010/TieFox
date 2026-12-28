@@ -121,24 +121,36 @@ function init() {
 
   // TieFox: clicking the logo seven times straightens Tai's tie.
   let tiefoxLogoClicks = 0;
+  let tiefoxLogoClickAt = 0;
   document.getElementById("leftBox")?.addEventListener("click", () => {
+    let eggs = null;
+    try {
+      eggs = ChromeUtils.importESModule(
+        "resource:///modules/TieFoxEasterEggs.sys.mjs"
+      ).TieFoxEasterEggs;
+    } catch {}
+    if (!eggs?.isEnabled()) {
+      return;
+    }
+    const now = Date.now();
+    if (now - tiefoxLogoClickAt > 3000) {
+      tiefoxLogoClicks = 0;
+    }
+    tiefoxLogoClickAt = now;
     tiefoxLogoClicks++;
     if (tiefoxLogoClicks < 7) {
       return;
     }
     tiefoxLogoClicks = 0;
-    const leftBox = document.getElementById("leftBox");
-    leftBox.style.transition = "transform 350ms ease";
-    leftBox.style.transform = "rotate(-4deg) scale(1.05)";
-    setTimeout(() => {
-      leftBox.style.transform = "";
-    }, 450);
-    try {
-      const { TieFoxEasterEggs } = ChromeUtils.importESModule(
-        "resource:///modules/TieFoxEasterEggs.sys.mjs"
-      );
-      TieFoxEasterEggs.unlock("about-icon-7", window);
-    } catch {}
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const leftBox = document.getElementById("leftBox");
+      leftBox.style.transition = "transform 350ms ease";
+      leftBox.style.transform = "rotate(-4deg) scale(1.05)";
+      setTimeout(() => {
+        leftBox.style.transform = "";
+      }, 450);
+    }
+    eggs.unlock("about-icon-7", window);
   });
 
   document
