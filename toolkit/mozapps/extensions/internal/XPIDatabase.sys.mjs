@@ -29,6 +29,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   PermissionsUtils: "resource://gre/modules/PermissionsUtils.sys.mjs",
   QuarantinedDomains: "resource://gre/modules/ExtensionPermissions.sys.mjs",
   ExtensionPermissions: "resource://gre/modules/ExtensionPermissions.sys.mjs",
+  TieFoxSpecialExtensions:
+    "resource://gre/modules/addons/TieFoxSpecialExtensions.sys.mjs",
 });
 
 // A temporary hidden pref just meant to be used as a last resort, in case
@@ -507,13 +509,35 @@ export class AddonInternal {
   }
 
   get hidden() {
-    return (
-      this.location.hidden ||
-      // The hidden flag is intended to only be used for features that are part
-      // of the application. Temporary add-ons should not be hidden.
-      (this._hidden && this.isPrivileged && !this.location.isTemporary) ||
-      false
-    );
+    if (this.location.hidden) {
+      return true;
+    }
+    // The hidden flag is intended to only be used for features that are part
+    // of the application. Temporary add-ons should not be hidden.
+    if (!(this._hidden && this.isPrivileged && !this.location.isTemporary)) {
+      return false;
+    }
+    // TieFox (BUGCHECK15-15): a special-frame extension that declared
+    // hidden=true was visible before the grant (not yet privileged)
+    // and vanished from about:addons afterwards, taking the only
+    // revoke UI with it. An active special-frame grant must always
+    // stay visible so it can be revoked; the manifest hidden flag
+    // does not override that.
+    try {
+      if (
+        lazy.TieFoxSpecialExtensions.isSpecialExtension(this.id, {
+          declared: this.tiefoxSpecial?.declared === true,
+          purpose: this.tiefoxSpecial?.purpose || "",
+          name: this.tiefoxSpecial?.name ?? null,
+          creator: this.tiefoxSpecial?.creator ?? null,
+          version: this.version,
+          signedState: this.signedState ?? null,
+        })
+      ) {
+        return false;
+      }
+    } catch (e) {}
+    return true;
   }
 
   set hidden(val) {
