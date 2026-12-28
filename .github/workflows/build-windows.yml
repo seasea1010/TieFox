@@ -242,6 +242,20 @@ jobs:
               print("::error::WebGPU/RLBox not enabled by configure:", missing)
               sys.exit(1)
           PYEOF
+          # Built-in add-ons update with the app, never by
+          # themselves: strip update_url (Tieblock's points at a
+          # 404 updates.json; uBlock's would bypass the bundle).
+          python3 - <<'PYEOF'
+          import json
+          for path in ["browser/extensions/tieblock-origin/addon/manifest.json",
+                       "browser/extensions/ublock-origin/addon/manifest.json",
+                       "browser/extensions/cookie-switcher/addon/manifest.json"]:
+              m = json.load(open(path))
+              gecko = m.get("browser_specific_settings", {}).get("gecko", {})
+              if gecko.pop("update_url", None) is not None:
+                  json.dump(m, open(path, "w"), ensure_ascii=False, indent=2)
+                  print("stripped update_url from", path)
+          PYEOF
           time ./mach build
           sccache --show-stats || true
       - name: Built-in add-on version sync + startup smoke
