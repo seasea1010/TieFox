@@ -66,10 +66,10 @@ function maybeShowWelcomeWindow(win) {
     }
     welcomeWindowShown = true;
     let dialog = Services.ww.openWindow(
-      null,
+      win,
       "chrome://browser/content/aboutwelcome/aboutwelcome.html?tiefox-welcome-window=1",
       "_blank",
-      "chrome,dialog,centerscreen,resizable,width=800,height=780",
+      "chrome,dialog,modal,centerscreen,resizable,width=800,height=780",
       null
     );
     if (!dialog) {
@@ -230,6 +230,18 @@ export const TieFoxInit = {
       ) {
         (async () => {
           await Services.search.init();
+          // Before the welcome choice, do not send address-bar
+          // searches to Google by default: the welcome preselects
+          // DuckDuckGo, so match it until the user chooses.
+          if (
+            !Services.prefs.getBoolPref("tiefox.welcome.completed", false) &&
+            Services.search.defaultEngine?.name === "Google"
+          ) {
+            const ddg = Services.search.getEngineByName("DuckDuckGo");
+            if (ddg) {
+              Services.search.defaultEngine = ddg;
+            }
+          }
           const engines = await Services.search.getEngines();
           for (let engine of engines) {
             let host = "";
