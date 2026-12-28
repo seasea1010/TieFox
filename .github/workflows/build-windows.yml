@@ -37,6 +37,10 @@ jobs:
         # do not let cache bookkeeping fail the whole run.
         continue-on-error: true
         uses: mozilla-actions/sccache-action@v0.0.11
+        with:
+          # Post-run stats/annotation generation fails with sccache exit 2
+          # on this job; stats are already printed in the build steps.
+          disable_annotations: true
       - name: Bootstrap
         shell: bash
         run: |
@@ -376,7 +380,7 @@ jobs:
           } > obj-tiefox-win64/dist/TOOLCHAIN-PROVENANCE.txt
           cat obj-tiefox-win64/dist/TOOLCHAIN-PROVENANCE.txt
           sccache --show-stats || true
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "8.0.x"
       - name: Build Fluent installer (canonical TieFox-Setup)
@@ -399,7 +403,10 @@ jobs:
           if (-not ($names | Where-Object { $_ -match '(^|/)(tiefox|firefox)\.exe$' })) { throw "payload zip has no tiefox.exe/firefox.exe: $zip" }
           if (-not ($names | Where-Object { $_ -match '(^|/)dxcompiler\.dll$' })) { throw "payload zip has no dxcompiler.dll: $zip" }
           Copy-Item $zip tiefox/installer/TieFoxSetup/payload.zip -Force
-          dotnet publish tiefox/installer/TieFoxSetup/TieFoxSetup.csproj -c Release -r win-x64 --self-contained true -p:Version=$ver -p:PublishSingleFile=true -o publish-fluent
+          # IncludeAllContentForSelfExtract is required by Windows App SDK
+          # single-file validation; the SDK legacy-mode warning for it is
+          # filtered so it does not become a run annotation.
+          dotnet publish tiefox/installer/TieFoxSetup/TieFoxSetup.csproj -c Release -r win-x64 --self-contained true -p:Version=$ver -p:PublishSingleFile=true -o publish-fluent 2>&1 | Where-Object { $_ -notmatch 'IncludeAllContentForSelfExtract.*legacy compatibility' } | ForEach-Object { Write-Host $_ }
           if ($LASTEXITCODE -ne 0) { throw "dotnet publish of Fluent installer failed: $LASTEXITCODE" }
           $setup = "obj-tiefox-win64/dist/TieFox-Setup-$ver.exe"
           Copy-Item publish-fluent/TieFoxSetup.exe $setup -Force
