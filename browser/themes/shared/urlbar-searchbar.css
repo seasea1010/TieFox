@@ -578,6 +578,37 @@ toolbar[inactive="true"] .urlbar,
   #pageActionButton[multiple-children] {
     display: revert;
   }
+  /* TieFox: TieShields stays visible at narrow widths, like
+     Brave's lion; the other page actions still fold into "...". */
+  #pageActionButton[multiple-children] ~ #pageAction-urlbar-tieshields {
+    display: revert;
+  }
+}
+
+/* TieFox TieShields button states: greyed when shields are down
+   for the site, blocked-count badge like Brave's lion. */
+#pageAction-urlbar-tieshields {
+  position: relative;
+}
+#pageAction-urlbar-tieshields[data-tieshields-off] {
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+#pageAction-urlbar-tieshields[data-tieshields-count]::after {
+  content: attr(data-tieshields-count);
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  min-width: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: #6d4bd8;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  pointer-events: none;
 }
 
 @media (max-width: 550px) {
