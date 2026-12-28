@@ -191,6 +191,30 @@ const TIEFOX_CUSTOM_ENGINES = {
   },
 };
 
+// A same-named engine added by the user, an extension, or an import
+// must not silently receive searches meant for the engine named on
+// the welcome screen. Verify the submission host before trusting it.
+const TIEFOX_ENGINE_HOSTS = {
+  Google: ["google.com", "www.google.com"],
+  DuckDuckGo: ["duckduckgo.com", "www.duckduckgo.com"],
+  "Brave Search": ["search.brave.com"],
+  "Onion Search Engine": ["onionsearchengine.com"],
+  Mojeek: ["mojeek.com", "www.mojeek.com"],
+};
+
+function tiefoxEngineHostMatches(engine, name) {
+  let hosts = TIEFOX_ENGINE_HOSTS[name];
+  if (!engine || !hosts) {
+    return false;
+  }
+  try {
+    let host = engine.getSubmission("test").uri.host.toLowerCase();
+    return hosts.includes(host);
+  } catch {
+    return false;
+  }
+}
+
 function tiefoxSetBool(name, value) {
   Services.prefs.setBoolPref(name, !!value);
 }
@@ -239,6 +263,9 @@ const TIEFOX_CONSENT_BOOL_PREFS = [
   "browser.safebrowsing.malware.enabled",
   "browser.safebrowsing.phishing.enabled",
   "browser.safebrowsing.downloads.remote.enabled",
+  "browser.safebrowsing.downloads.remote.block_uncommon",
+  "browser.safebrowsing.downloads.remote.block_potentially_unwanted",
+  "browser.search.suggest.enabled.private",
   "nimbus.experiments.enabled",
   "nimbus.rollouts.enabled",
   "app.shield.optoutstudies.enabled",
@@ -470,6 +497,50 @@ async function handleTieFoxAction(data, browser) {
           // and need a Safe Browsing API key TieFox does not ship;
           // keep them off instead of pretending consent enables them.
           tiefoxSetBool("browser.safebrowsing.downloads.remote.enabled", false);
+        // The remote verdict those two prefs gate cannot run without
+        // an API key; keep them off so settings never show a
+        // protection that is not actually happening.
+        tiefoxSetBool(
+          "browser.safebrowsing.downloads.remote.block_uncommon",
+          false
+        );
+        tiefoxSetBool(
+          "browser.safebrowsing.downloads.remote.block_potentially_unwanted",
+          false
+        );
+        // Apply the Remote Settings choice now, not at the next poll
+        // (up to a day later) or restart. Turning consent off also
+        // drops the already-fetched search configuration so Mozilla
+        // partner codes do not keep being used after withdrawal;
+        // the bundled dump takes over on the next search-service
+        // load (engines already loaded keep running until restart).
+        try {
+          const { RemoteSettings } = ChromeUtils.importESModule(
+            "resource://services-settings/remote-settings.sys.mjs"
+          );
+          if (securityLists) {
+            RemoteSettings.pollChanges({
+              trigger: "tiefox-consent",
+            }).catch(e =>
+              lazy.log.debug(`TieFox Remote Settings poll failed: ${e}`)
+            );
+          } else {
+            for (let key of [
+              "search-config-v2",
+              "search-config-overrides-v2",
+            ]) {
+              RemoteSettings(key)
+                .db.clear()
+                .catch(e =>
+                  lazy.log.debug(
+                    `TieFox search config clear failed (${key}): ${e}`
+                  )
+                );
+            }
+          }
+        } catch (e) {
+          lazy.log.debug(`TieFox Remote Settings consent apply failed: ${e}`);
+        }
           // Remote Settings consent must not enable Nimbus experiments.
           tiefoxSetBool("nimbus.experiments.enabled", false);
           tiefoxSetBool("nimbus.rollouts.enabled", false);
@@ -526,6 +597,10 @@ async function handleTieFoxAction(data, browser) {
           // Search suggestions send typed text to the search engine.
           tiefoxSetBool("browser.search.suggest.enabled", searchSuggest);
           tiefoxSetBool("browser.urlbar.suggest.searches", searchSuggest);
+        // Suggestions stay off in private/Tor windows regardless of
+        // this consent; say so in the welcome summary instead of
+        // implying the toggle covers every window.
+        tiefoxSetBool("browser.search.suggest.enabled.private", false);
           // Crash reports: manual sending only, never automatic.
           tiefoxSetBool(
             "browser.tabs.crashReporting.sendReport",
@@ -576,19 +651,66 @@ async function handleTieFoxAction(data, browser) {
         }
         await lazy.SearchService.init();
         let engine = lazy.SearchService.getEngineByName(name);
+        if (engine && !tiefoxEngineHostMatches(engine, name)) {
+          // Same name, different destination: do not trust it. For
+          // engines we can define ourselves, add a clearly named
+          // TieFox copy; for Google/DuckDuckGo there is no safe
+          // fallback definition, so fail visibly instead.
+          engine = null;
+          if (TIEFOX_CUSTOM_ENGINES[name]) {
+            let def = {
+              ...TIEFOX_CUSTOM_ENGINES[name],
+              name: name + " (TieFox)",
+            };
+            delete def.alias;
+            engine =
+              lazy.SearchService.getEngineByName(def.name) &&
+              tiefoxEngineHostMatches(
+                lazy.SearchService.getEngineByName(def.name),
+                name
+              )
+                ? lazy.SearchService.getEngineByName(def.name)
+                : await lazy.SearchService.addUserEngine(def);
+          }
+        }
         if (!engine && TIEFOX_CUSTOM_ENGINES[name]) {
-          engine = await lazy.SearchService.addUserEngine(
-            TIEFOX_CUSTOM_ENGINES[name]
-          );
+          try {
+            engine = await lazy.SearchService.addUserEngine(
+              TIEFOX_CUSTOM_ENGINES[name]
+            );
+          } catch {
+            // Alias already taken by another engine: retry without it
+            // rather than failing the whole welcome choice.
+            let def = { ...TIEFOX_CUSTOM_ENGINES[name] };
+            delete def.alias;
+            engine = await lazy.SearchService.addUserEngine(def);
+          }
         }
         if (!engine) {
-          return { ok: false, error: "unknown-engine" };
+          return { ok: false, error: "engine-host-mismatch" };
         }
         await lazy.SearchService.setDefault(
           engine,
           lazy.SearchService.CHANGE_REASON.USER
         );
-        return { ok: true, engine: engine.name };
+        // The choice must cover private windows too: with a separate
+        // private default enabled, setDefault alone left private
+        // searches on the app default (Google-leaning) while the
+        // summary claimed the chosen engine. Tor windows swap the
+        // private default only while open and restore this value.
+        Services.prefs.setBoolPref(
+          "browser.search.separatePrivateDefault",
+          true
+        );
+        Services.prefs.setBoolPref(
+          "browser.search.separatePrivateDefault.ui.enabled",
+          true
+        );
+        await lazy.SearchService.setDefaultPrivate(
+          engine,
+          lazy.SearchService.CHANGE_REASON.USER
+        );
+        return { ok: true, engine: engine.name, privateEngine: engine.name };
       }
       case "sync": {
         if (!tiefoxConsentSaved()) {
