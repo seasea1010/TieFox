@@ -226,6 +226,26 @@ const EXTERNAL_REFUSED_PAGES = new Set([
   "tiefox-settings",
   "tie-game",
   "easter-video",
+  // Developer/diagnostic pages (BUGCHECK15-15): debugging was
+  // refused but its sibling devtools-toolbox and the other
+  // DevTools/profiler/diagnostic surfaces were not, so an external
+  // application could open them via tiefox://. The full
+  // allowlist conversion remains a separate follow-up.
+  "devtools-toolbox",
+  "logging",
+  "profiling",
+  "memory",
+  "processes",
+  "performance",
+  "serviceworkers",
+  "webrtc",
+  "url-classifier",
+  "third-party",
+  "windows-messages",
+  "glean",
+  "inference",
+  "webauthn",
+  "crashes",
 ]);
 
 function aboutModuleFlags(name) {
