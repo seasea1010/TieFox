@@ -46,39 +46,44 @@ jobs:
           sysroot=$(dirname "$(dirname "$inc")")
           echo "WASI_SYSROOT_PATH=$PWD/$sysroot" >> "$GITHUB_ENV"
           ls "$sysroot/include/wasm32-wasi" | head
+      - name: Bundle uBlock Origin as built-in add-on (before build)
+        run: |
+          # Built-in add-on, not distribution/extensions: unpack the
+          # pinned XPI into browser/extensions/ublock-origin/addon/
+          # before `mach build` so jar.mn packs it into browser.jar
+          # (resource://tiefox-ublock/); XPIProvider registers it at
+          # startup. Keep version in sync with installTieFoxBuiltinAddons.
+          curl -fL --retry 3 -o /tmp/ublock.xpi https://addons.mozilla.org/firefox/downloads/file/5456990/ublock_origin-1.78.2.xpi
+          echo "8e2ab7a53250b3543318fe5bf98c5017333296b5d24d6070add67142818d10fe  /tmp/ublock.xpi" | shasum -a 256 -c -
+          rm -rf browser/extensions/ublock-origin/addon
+          mkdir -p browser/extensions/ublock-origin/addon
+          python3 -m zipfile -e /tmp/ublock.xpi browser/extensions/ublock-origin/addon
+          python3 -c "import json; m=json.load(open('browser/extensions/ublock-origin/addon/manifest.json')); assert m['browser_specific_settings']['gecko']['id']=='uBlock0@raymondhill.net', m; assert m['version']=='1.78.2', m['version']; print('uBlock built-in manifest ok', m['version'])"
+      - name: Bundle Tieblock Origin as built-in add-on (before build)
+        env:
+          TIEBLOCK_REF: d4fbd758a9c905481b50c96c1fa1b89485e44eae
+        run: |
+          # Built-in add-on: unpack the pinned-source XPI into
+          # browser/extensions/tieblock-origin/addon/ before `mach build`
+          # so jar.mn packs it into browser.jar
+          # (resource://tiefox-tieblock/); XPIProvider registers it at
+          # startup (disableable, not uninstallable, no AMO signature
+          # needed). Keep version in sync with installTieFoxBuiltinAddons.
+          rm -rf tieblock-src
+          git clone https://github.com/seasea1010/Tieblock-Origin.git tieblock-src
+          git -C tieblock-src checkout "$TIEBLOCK_REF"
+          python3 tieblock-src/tools/validate-tieblock.py
+          make -C tieblock-src firefox
+          rm -rf browser/extensions/tieblock-origin/addon
+          mkdir -p browser/extensions/tieblock-origin/addon
+          python3 -m zipfile -e tieblock-src/dist/build/tieblock.firefox.xpi browser/extensions/tieblock-origin/addon
+          python3 -c "import json; m=json.load(open('browser/extensions/tieblock-origin/addon/manifest.json')); assert m['browser_specific_settings']['gecko']['id']=='tieblock-origin@seasea1010.github.io', m; assert m['version']=='1.77.5.1103', m['version']; print('Tieblock built-in manifest ok', m['version'])"
       - name: Build
         run: |
           export PATH="$(brew --prefix llvm)/bin:$PATH" MOZCONFIG=$PWD/tiefox/mozconfig.macos MOZBUILD_STATE_PATH=$PWD/mozbuild
           grep -q "with-wasi-sysroot" tiefox/mozconfig.macos || printf 'ac_add_options --with-wasi-sysroot=%s\nac_add_options --with-l10n-base=%s/l10n\nac_add_options --enable-ui-locale=ja\n' "$WASI_SYSROOT_PATH" "$PWD" >> tiefox/mozconfig.macos
           time ./mach build
           sccache --show-stats || true
-      - name: Bundle uBlock Origin (Firefox edition)
-        run: |
-          APP=$(ls -d obj-tiefox-macos/dist/bin/*.app | head -1); test -d "$APP" || { echo "::error::no .app bundle found"; exit 1; }
-          mkdir -p "$APP/Contents/Resources/distribution/extensions"
-          curl -fL --retry 3 -o "$APP/Contents/Resources/distribution/extensions/uBlock0@raymondhill.net.xpi" https://addons.mozilla.org/firefox/downloads/file/5456990/ublock_origin-1.78.2.xpi
-          echo "8e2ab7a53250b3543318fe5bf98c5017333296b5d24d6070add67142818d10fe  $APP/Contents/Resources/distribution/extensions/uBlock0@raymondhill.net.xpi" | shasum -a 256 -c -
-          ls -lh "$APP/Contents/Resources/distribution/extensions/"
-      - name: Bundle Tieblock Origin (standard blocker, interim distribution)
-        env:
-          TIEBLOCK_REF: d4fbd758a9c905481b50c96c1fa1b89485e44eae
-        run: |
-          # Interim wiring until the built-in (system) add-on + TieFox
-          # signing root land (see Tieblock-Origin docs/TIEFOX-INTEGRATION.md
-          # section 5): build the XPI from pinned source and place it in
-          # distribution/extensions next to uBlock Origin. NOTE: this XPI
-          # is unsigned, so a release-channel build will not auto-install
-          # it until signing is in place; distribution copies are also
-          # removable, unlike the planned built-in add-on.
-          rm -rf tieblock-src
-          git clone https://github.com/seasea1010/Tieblock-Origin.git tieblock-src
-          git -C tieblock-src checkout "$TIEBLOCK_REF"
-          python3 tieblock-src/tools/validate-tieblock.py
-          make -C tieblock-src firefox
-          APP=$(ls -d obj-tiefox-macos/dist/bin/*.app | head -1); test -d "$APP" || { echo "::error::no .app bundle found"; exit 1; }
-          mkdir -p "$APP/Contents/Resources/distribution/extensions"
-          cp tieblock-src/dist/build/tieblock.firefox.xpi "$APP/Contents/Resources/distribution/extensions/tieblock-origin@seasea1010.github.io.xpi"
-          ls -lh "$APP/Contents/Resources/distribution/extensions/"
       - name: Bundle Cookie Switcher (standard extension)
         run: |
           # Cookie Switcher v1.2.0 (cookie-switcher@seasea1010.github.io):
@@ -93,7 +98,8 @@ jobs:
       - name: Package
         run: |
           export PATH="$(brew --prefix llvm)/bin:$PATH" MOZCONFIG=$PWD/tiefox/mozconfig.macos MOZBUILD_STATE_PATH=$PWD/mozbuild
-          APP=$(ls -d obj-tiefox-macos/dist/bin/*.app | head -1); for x in uBlock0@raymondhill.net.xpi tieblock-origin@seasea1010.github.io.xpi cookie-switcher@seasea1010.github.io.xpi; do test -f "$APP/Contents/Resources/distribution/extensions/$x" || { echo "::error::bundled extension missing before package: $x"; exit 1; }; done
+          APP=$(ls -d obj-tiefox-macos/dist/bin/*.app | head -1); test -f "$APP/Contents/Resources/distribution/extensions/cookie-switcher@seasea1010.github.io.xpi" || { echo "::error::bundled Cookie Switcher missing before package"; exit 1; }
+          for x in content/tiefox-extensions/tieblock/manifest.json content/tiefox-extensions/ublock/manifest.json; do python3 -m zipfile -l "$APP/Contents/Resources/browser/omni.ja" | grep -q "$x" || { echo "::error::built-in add-on missing from browser omni.ja: $x"; exit 1; }; echo "built-in add-on in omni.ja: $x"; done
           time ./mach package
           VER=$(cat browser/config/version.txt); count=$(ls obj-tiefox-macos/dist/*.dmg | wc -l); test "$count" = 1 || { echo "::error::expected exactly one dmg, found $count"; ls -lh obj-tiefox-macos/dist/*.dmg; exit 1; }; mv obj-tiefox-macos/dist/*.dmg "obj-tiefox-macos/dist/TieFox-$VER.dmg"; ls -lh obj-tiefox-macos/dist/TieFox-*.dmg
           (cd obj-tiefox-macos/dist && shasum -a 256 TieFox-$VER.dmg > SHA256SUMS.txt && cat SHA256SUMS.txt)
