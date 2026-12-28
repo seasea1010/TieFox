@@ -32,6 +32,21 @@ const KNOWN = new Set([
   "tieblock",
   "easter-video",
   "protections",
+  "devtools-toolbox",
+  "logging",
+  "profiling",
+  "memory",
+  "processes",
+  "performance",
+  "serviceworkers",
+  "webrtc",
+  "url-classifier",
+  "third-party",
+  "windows-messages",
+  "glean",
+  "inference",
+  "webauthn",
+  "crashes",
 ]);
 const OPTS = { moduleExists: name => KNOWN.has(name) };
 
@@ -152,7 +167,28 @@ add_task(function test_external_gate_beats_safe_flag() {
   // about:logins / about:protections carry
   // URI_SAFE_FOR_UNTRUSTED_CONTENT; external loads must still be
   // refused before that flag is consulted.
-  for (const page of ["logins", "protections", "shields", "tieblock"]) {
+  for (const page of [
+    "logins",
+    "protections",
+    "shields",
+    "tieblock",
+    // Developer/diagnostic pages (BUGCHECK15-15).
+    "devtools-toolbox",
+    "logging",
+    "profiling",
+    "memory",
+    "processes",
+    "performance",
+    "serviceworkers",
+    "webrtc",
+    "url-classifier",
+    "third-party",
+    "windows-messages",
+    "glean",
+    "inference",
+    "webauthn",
+    "crashes",
+  ]) {
     const resolved = resolveInternalSpec("tiefox://" + page, OPTS);
     Assert.ok(resolved.ok, page);
     const refused = checkInternalLoad(resolved, {
