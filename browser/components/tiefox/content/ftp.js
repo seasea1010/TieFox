@@ -93,12 +93,13 @@
     // restriction list and TieShields checks all run again.
     let target = { ...parsed, path };
     let url = displayFtpUrl(target);
-    if (username && username !== "anonymous" && cameFromUrlCredential) {
+    if (username && username !== "anonymous" && password) {
       // Carry the login to the next directory through the one-time
       // stash again -- never by re-embedding the password in the
       // URL, where history/session restore would keep it. The
       // fragment carries only the expiring one-time token. Form
-      // logins stay in this page instead.
+      // logins are carried the same way, so form login survives
+      // directory navigation without a password in the URL.
       url +=
         "#tiefox-cred=" +
         encodeURIComponent(stashFtpCredential(username, password));
