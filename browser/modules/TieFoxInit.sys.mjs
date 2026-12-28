@@ -464,13 +464,15 @@ const INIT_STEPS = [
       // 既存プロファイル掃除 (一度だけ): 旧プロファイルに残った
       // Bing / Yahoo 系の組み込み検索エンジンを一覧から外す。
       // ユーザーが後から自分で追加し直したものは対象にしない。
-      if (
-        searchCleanupStarted ||
-        Services.prefs.getBoolPref(
-          "tiefox.search.excludedEnginesCleaned.v1",
-          false
-        )
-      ) {
+      const excludedCleaned = Services.prefs.getBoolPref(
+        "tiefox.search.excludedEnginesCleaned.v1",
+        false
+      );
+      const privateRepaired = Services.prefs.getBoolPref(
+        "tiefox.search.privateDefaultRepaired.v1",
+        false
+      );
+      if (searchCleanupStarted || (excludedCleaned && privateRepaired)) {
         return;
       }
       searchCleanupStarted = true;
@@ -515,6 +517,58 @@ const INIT_STEPS = [
               lazy.SearchService.CHANGE_REASON.USER
             );
           }
+        }
+        // One-time repair for profiles whose welcome ran before
+        // the welcome choice was applied to the private default:
+        // normal default is a non-Google welcome engine while the
+        // private default is still Google is exactly that bug's
+        // signature. New welcomes record the choice and mark this
+        // repaired, so a later intentional private=Google setting
+        // is never overridden. Defer while a Tor window's saved
+        // private engine is pending restore (crash recovery), so
+        // we judge the real private default, not the Tor swap.
+        if (welcomeCompleted() && !privateRepaired) {
+          const torSaved = Services.prefs.getStringPref(
+            "tiefox.tor.savedPrivateSearchEngine",
+            ""
+          );
+          if (!torSaved) {
+            const normal = lazy.SearchService.defaultEngine;
+            const welcomeEngines = [
+              "DuckDuckGo",
+              "Brave Search",
+              "Mojeek",
+              "Onion Search Engine",
+            ];
+            if (
+              normal &&
+              welcomeEngines.includes(normal.name) &&
+              lazy.SearchService.defaultPrivateEngine?.name === "Google"
+            ) {
+              Services.prefs.setBoolPref(
+                "browser.search.separatePrivateDefault",
+                true
+              );
+              Services.prefs.setBoolPref(
+                "browser.search.separatePrivateDefault.ui.enabled",
+                true
+              );
+              await lazy.SearchService.setDefaultPrivate(
+                normal,
+                lazy.SearchService.CHANGE_REASON.USER
+              );
+            }
+            Services.prefs.setBoolPref(
+              "tiefox.search.privateDefaultRepaired.v1",
+              true
+            );
+          }
+        }
+        if (excludedCleaned) {
+          // Only the repair above was outstanding; do not re-run
+          // the excluded-engine sweep (a Bing/Yahoo engine the
+          // user re-added on purpose must stay).
+          return;
         }
         for (let engine of engines) {
           let host = "";
