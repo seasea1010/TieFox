@@ -25,8 +25,25 @@
   let keys = new Set();
   let last = 0;
   let spawnTimer = 0;
+  let rafId = 0;
+  let tiesCollected = 0;
+  const isPrivate = (() => {
+    try {
+      const { PrivateBrowsingUtils } = ChromeUtils.importESModule(
+        "resource://gre/modules/PrivateBrowsingUtils.sys.mjs"
+      );
+      return PrivateBrowsingUtils.isContentWindowPrivate(window);
+    } catch {
+      return false;
+    }
+  })();
 
+  let sessionHigh = 0;
   function highScore() {
+    if (isPrivate) {
+      // Private windows leave no trace: session-only high score.
+      return sessionHigh;
+    }
     try {
       return Services.prefs.getIntPref("tiefox.tieGame.highScore", 0);
     } catch {
@@ -34,11 +51,15 @@
     }
   }
   function saveHighScore() {
-    try {
-      if (score > highScore()) {
-        Services.prefs.setIntPref("tiefox.tieGame.highScore", score);
-      }
-    } catch {}
+    if (isPrivate) {
+      sessionHigh = Math.max(sessionHigh, score);
+    } else {
+      try {
+        if (score > highScore()) {
+          Services.prefs.setIntPref("tiefox.tieGame.highScore", score);
+        }
+      } catch {}
+    }
     $("high").textContent = String(highScore());
   }
   function renderHud() {
@@ -171,6 +192,15 @@
       ties = ties.filter(t => {
         if (Math.hypot(t.x - player.x, t.y - player.y) < 34) {
           score += 10;
+          tiesCollected++;
+          if (tiesCollected === 10) {
+            try {
+              const { TieFoxEasterEggs } = ChromeUtils.importESModule(
+                "resource:///modules/TieFoxEasterEggs.sys.mjs"
+              );
+              TieFoxEasterEggs.unlock("tie-collect-game", window);
+            } catch {}
+          }
           if (score % 150 === 0) {
             level += 1;
           }
@@ -199,10 +229,17 @@
     }
     draw();
     if (running) {
-      requestAnimationFrame(step);
+      rafId = requestAnimationFrame(step);
     }
   }
   function start() {
+    // One loop only: repeated Start clicks used to stack
+    // requestAnimationFrame loops and multiply game speed.
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    tiesCollected = 0;
     score = 0;
     lives = 3;
     level = 1;
@@ -216,7 +253,7 @@
     $("status").textContent = "";
     renderHud();
     canvas.focus();
-    requestAnimationFrame(step);
+    rafId = requestAnimationFrame(step);
   }
   $("start").addEventListener("click", start);
   $("pause").addEventListener("click", () => {
@@ -238,6 +275,14 @@
   });
   window.addEventListener("keyup", event => {
     keys.delete(event.key.toLowerCase());
+  });
+  window.addEventListener("blur", () => {
+    // A missed keyup must not leave Tai moving forever.
+    keys.clear();
+    if (running && !paused) {
+      paused = true;
+      draw();
+    }
   });
   canvas.addEventListener("pointermove", event => {
     if (!running || paused || !(event.buttons & 1)) {
