@@ -219,7 +219,6 @@ export const TieShieldsStore = {
     if (this._initialized) {
       return;
     }
-    this._initialized = true;
     try {
       Services.prefs.setStringPref(
         "tiefox.tieshields.tieblockState",
@@ -269,6 +268,8 @@ export const TieShieldsStore = {
       },
       "http-on-modify-request"
     );
+    // Flag only after observers are registered: retryable on failure.
+    this._initialized = true;
   },
 
   _pauseTimer: null,
