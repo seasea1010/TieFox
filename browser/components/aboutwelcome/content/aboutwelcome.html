@@ -46,7 +46,7 @@
         <label class="choice">
           <input type="checkbox" id="consentSecurity" checked />
           <span><strong>安全系リストの更新</strong>
-          <small>フィッシング・マルウェア対策（Google Safe Browsing：URLのハッシュ照会をGoogleへ送ります）と、証明書失効などの安全系リスト（Mozilla Remote Settings）を更新します。オンにすると、証明書の失効確認（OCSP）で認証局へ証明書シリアルを送ることもあります。オフの間はOCSPも止まります。</small></span>
+          <small>証明書失効などの安全系リスト（Mozilla Remote Settings）を更新します。フィッシング・マルウェア対策（Safe Browsing）のリストは、TieFoxにはGoogleのAPIキーが同梱されていないため現在は取得されず、ダウンロードURLをGoogleへ送る照会も行いません（オンにしてもその通信は発生しません）。オンにすると、証明書の失効確認（OCSP）で認証局へ証明書シリアルを送ることもあります。オフの間はOCSPも止まります。</small></span>
         </label>
         <label class="choice">
           <input type="checkbox" id="consentUpdates" checked />
