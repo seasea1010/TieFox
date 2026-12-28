@@ -3343,6 +3343,11 @@ export var XPIProvider = {
         id: "uBlock0@raymondhill.net",
         version: "1.78.2",
         base: "resource://tiefox-ublock/",
+        // Tieblock is the standard blocker; uBlock Origin ships
+        // built-in but disabled so the two never double-block.
+        // The user can enable it in about:addons (and should then
+        // disable Tieblock). Applied once, then left alone.
+        defaultDisabledOnce: "tiefox.ublock.defaultDisabledApplied",
       },
       {
         id: "cookie-switcher@seasea1010.github.io",
@@ -3353,7 +3358,7 @@ export var XPIProvider = {
     if (!(lazy.enabledScopes & BuiltInLocation.scope)) {
       return;
     }
-    for (let { id, version, base } of addons) {
+    for (let { id, version, base, defaultDisabledOnce } of addons) {
       // Never let a leftover distribution copy be (re)installed into
       // the profile, where it would shadow the built-in add-on.
       Services.prefs.setBoolPref(PREF_BRANCH_INSTALLED_ADDON + id, true);
@@ -3361,7 +3366,11 @@ export var XPIProvider = {
       let existing = BuiltInLocation.get(id);
       if (
         shadow?.location === BuiltInLocation &&
-        existing?.version === version
+        existing?.version === version &&
+        !(
+          defaultDisabledOnce &&
+          !Services.prefs.getBoolPref(defaultDisabledOnce, false)
+        )
       ) {
         continue;
       }
@@ -3392,6 +3401,17 @@ export var XPIProvider = {
         let addon = await this.installBuiltinAddon(base);
         if (wasUserDisabled && addon && !addon.userDisabled) {
           addon.userDisabled = true;
+        }
+        if (
+          defaultDisabledOnce &&
+          addon &&
+          !Services.prefs.getBoolPref(defaultDisabledOnce, false)
+        ) {
+          addon.userDisabled = true;
+          Services.prefs.setBoolPref(defaultDisabledOnce, true);
+          logger.warn(
+            `Built-in add-on ${id} disabled by default (Tieblock is the standard blocker)`
+          );
         }
         return addon;
       })();
