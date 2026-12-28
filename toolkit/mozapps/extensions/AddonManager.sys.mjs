@@ -1302,9 +1302,20 @@ var AddonManagerInternal = {
 
   updatePromptHandler(info) {
     let oldPerms = info.existingAddon.userPermissions;
+    // TieFox allows permanent unsigned installs, but an unsigned
+    // update must never apply silently: an update_url could swap
+    // the code (or downgrade a signed add-on to unsigned) with no
+    // permission change and no prompt. Route it through the same
+    // permission prompt, which warns that it is unsigned.
+    let unsignedUpdate =
+      info.addon.signedState !== undefined &&
+      info.addon.signedState <= AddonManager.SIGNEDSTATE_MISSING;
     if (!oldPerms) {
-      // Updating from a legacy add-on, just let it proceed
-      return Promise.resolve();
+      if (!unsignedUpdate) {
+        // Updating from a legacy add-on, just let it proceed
+        return Promise.resolve();
+      }
+      oldPerms = { permissions: [], origins: [], data_collection: [] };
     }
 
     if (Services.policies?.isAddonRequiredByPolicy(info.existingAddon.id)) {
@@ -1325,6 +1336,7 @@ var AddonManagerInternal = {
 
     // If there are no new permissions, just go ahead with the update
     if (
+      !unsignedUpdate &&
       !difference.origins.length &&
       !difference.permissions.length &&
       (updateIsMigratingToDataCollectionPerms ||
