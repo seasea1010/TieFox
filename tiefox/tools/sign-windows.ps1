@@ -45,7 +45,7 @@ $ErrorActionPreference = "Stop"
 # file and tiefox/docs/UPDATE-AND-SIGNING.md.
 $PinnedThumbprint = "7CDD8749E52C29CD73A8BA0685A10B0D4CE8D4EA"
 $PinnedSha256 = "F8726112536460A52617E34BB4AD59E7484F8FCF1F2851DCFCFB6531142790BF"
-$PinnedSubject = "CN=seasea1010, O=TieFox, OU=TieFox Code Signing, C=JP"
+$PinnedSubject = "C=JP, OU=TieFox Code Signing, O=TieFox, CN=seasea1010"
 
 function Expand-Targets([string[]]$Patterns) {
   $targets = @()
