@@ -43,24 +43,64 @@ $("restriction-save").addEventListener("click", () => {
 // --- userChrome.css editor ---
 let editingKind = "userChrome";
 let cssDirty = false;
+let cssLoadFailed = false;
+let cssLoadGeneration = 0;
+let cssSaving = false;
+
+async function refreshBackupButton() {
+  try {
+    $("userchrome-restore").disabled =
+      cssSaving || !(await TieFoxUserChrome.hasBackup(editingKind));
+  } catch {
+    $("userchrome-restore").disabled = true;
+  }
+}
 
 async function loadCss(kind) {
   if (
     cssDirty &&
-    kind !== editingKind &&
-    !window.confirm("未保存の変更があります。破棄して切り替えますか？")
+    !window.confirm("未保存の変更があります。破棄して読み込み直しますか？")
   ) {
     return;
   }
+  // Generation token: a slow read for the previous kind must not
+  // land after a newer switch and overwrite the editor (which
+  // then saved one file's CSS over the other).
+  const generation = ++cssLoadGeneration;
   editingKind = kind;
   cssDirty = false;
-  $("userchrome-editor").value = await TieFoxUserChrome.read(kind);
-  $("userchrome-path").textContent =
-    kind === "userContent"
-      ? TieFoxUserChrome.userContentPath()
-      : TieFoxUserChrome.userChromePath();
-  $("userchrome-status").textContent = `${kind}.css を編集中`;
+  cssLoadFailed = false;
+  $("userchrome-editor").disabled = true;
+  $("userchrome-save").disabled = true;
+  $("userchrome-status").textContent = `${kind}.css を読み込んでいます…`;
+  const result = await TieFoxUserChrome.readDetailed(kind);
+  if (generation !== cssLoadGeneration) {
+    return; // superseded by a newer load
+  }
+  $("userchrome-path").textContent = result.path;
+  if (!result.ok) {
+    // Read failure is not an empty file. Keep Save disabled so
+    // the existing CSS cannot be overwritten with a blank editor.
+    cssLoadFailed = true;
+    $("userchrome-editor").value = "";
+    $("userchrome-editor").disabled = true;
+    $("userchrome-save").disabled = true;
+    $("userchrome-status").textContent =
+      "読み込みに失敗しました（既存のCSSは消していません）。" +
+      "保存は無効化しています。再読み込みするか、ファイルを確認してください: " +
+      result.error;
+    updateWarnings();
+    refreshBackupButton();
+    return;
+  }
+  $("userchrome-editor").value = result.css;
+  $("userchrome-editor").disabled = false;
+  $("userchrome-save").disabled = false;
+  $("userchrome-status").textContent = result.exists
+    ? `${kind}.css を編集中`
+    : `${kind}.css はまだありません（保存すると作成されます）`;
   updateWarnings();
+  refreshBackupButton();
 }
 
 function updateWarnings() {
@@ -83,18 +123,67 @@ $("userchrome-editor").addEventListener("input", () => {
   updateWarnings();
 });
 $("userchrome-save").addEventListener("click", async () => {
+  if (cssSaving || cssLoadFailed) {
+    return;
+  }
+  // Capture kind + text at click time; edits made while the write
+  // is in flight stay dirty instead of being marked saved.
+  const kind = editingKind;
+  const text = $("userchrome-editor").value;
+  cssSaving = true;
+  $("userchrome-save").disabled = true;
   try {
-    const path = await TieFoxUserChrome.write(
-      $("userchrome-editor").value,
-      editingKind
-    );
-    cssDirty = false;
+    const path = await TieFoxUserChrome.write(text, kind);
+    if (editingKind === kind && $("userchrome-editor").value === text) {
+      cssDirty = false;
+    }
     $("userchrome-status").textContent =
-      `保存しました: ${path}（次回起動時から反映）`;
+      `保存しました: ${path}（次回起動時から反映）` +
+      (cssDirty ? " ※保存中に加えた変更は未保存です" : "");
   } catch (e) {
     $("userchrome-status").textContent = "保存に失敗しました: " + e;
+  } finally {
+    cssSaving = false;
+    $("userchrome-save").disabled = cssLoadFailed;
+    refreshBackupButton();
   }
   updateWarnings();
+});
+$("userchrome-restore").addEventListener("click", async () => {
+  if (
+    cssDirty &&
+    !window.confirm("未保存の変更があります。バックアップ復元で破棄しますか？")
+  ) {
+    return;
+  }
+  if (
+    !window.confirm(
+      `${editingKind}.css を1世代前のバックアップ（.bak）に戻しますか？` +
+        "現在の内容も .bak に退避されるので、もう一度押せば戻せます。"
+    )
+  ) {
+    return;
+  }
+  try {
+    await TieFoxUserChrome.restoreBackup(editingKind);
+    cssDirty = false;
+    await loadCss(editingKind);
+    $("userchrome-status").textContent =
+      "バックアップから復元しました（次回起動時から反映）";
+  } catch (e) {
+    $("userchrome-status").textContent = "復元に失敗しました: " + e;
+  }
+});
+$("userchrome-restart").addEventListener("click", () => {
+  if (
+    window.confirm(
+      "TieFox を再起動しますか？保存したCSSは再起動後から反映されます。"
+    )
+  ) {
+    Services.startup.quit(
+      Services.startup.eAttemptQuit | Services.startup.eRestart
+    );
+  }
 });
 
 // --- Settings search (filters sections) ---
@@ -104,13 +193,20 @@ $("settings-search").addEventListener("input", event => {
     const haystack = (section.dataset.search || "") + " " + section.textContent;
     section.hidden = !!query && !haystack.toLowerCase().includes(query);
   }
-  if (query === "fox") {
-    TieFoxEasterEggs.unlock("settings-fox", window);
-    rainTies();
+  if (query === "fox" && TieFoxEasterEggs.isEnabled()) {
+    // Rain only when the achievement is newly unlocked (or in a
+    // private window, where unlock is session-only); typing fox
+    // again afterwards must not replay the effect every time.
+    if (TieFoxEasterEggs.unlock("settings-fox", window)) {
+      rainTies();
+    }
   }
 });
 
 function rainTies() {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    return;
+  }
   const layer = document.createElement("div");
   layer.className = "tie-rain";
   for (let i = 0; i < 28; i++) {
@@ -346,6 +442,34 @@ $("widevine-consent").addEventListener("change", () => {
   // media.eme.enabled の切り替えで GMPProvider が取得開始/削除を行う。
   Services.prefs.setBoolPref("media.eme.enabled", consent);
   refreshWidevine();
+
+// --- Easter egg toggles (previously about:config only) ---
+{
+  const enabledBox = $("eastereggs-enabled");
+  const soundBox = $("eastereggs-sound");
+  enabledBox.checked = Services.prefs.getBoolPref(
+    "tiefox.eastereggs.enabled",
+    true
+  );
+  soundBox.checked = Services.prefs.getBoolPref(
+    "tiefox.eastereggs.sound",
+    true
+  );
+  soundBox.disabled = !enabledBox.checked;
+  enabledBox.addEventListener("change", () => {
+    Services.prefs.setBoolPref(
+      "tiefox.eastereggs.enabled",
+      enabledBox.checked
+    );
+    soundBox.disabled = !enabledBox.checked;
+    $("eastereggs-status").textContent = enabledBox.checked
+      ? "隠し演出と実績を有効にしました"
+      : "隠し演出と実績を無効にしました（達成済みの記録は残ります）";
+  });
+  soundBox.addEventListener("change", () => {
+    Services.prefs.setBoolPref("tiefox.eastereggs.sound", soundBox.checked);
+  });
+}
 });
 refreshWidevine();
 
