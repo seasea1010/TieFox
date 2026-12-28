@@ -142,7 +142,6 @@ export const TieFoxSiteRestriction = {
     if (this._initialized || !globalThis.Services?.obs) {
       return;
     }
-    this._initialized = true;
     loadDomains();
     globalThis.Services.prefs.addObserver(PREF_DOMAINS, {
       observe: () => {
@@ -153,6 +152,9 @@ export const TieFoxSiteRestriction = {
       },
     });
     globalThis.Services.obs.addObserver(this, "http-on-modify-request");
+    // Flag only after the observers are really registered, so a
+    // failure leaves init() retryable (BUGCHECK15 fail-open fix).
+    this._initialized = true;
     this.sweepOpenTabs();
   },
 
