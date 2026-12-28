@@ -29,6 +29,26 @@
         "内部ページは tiefox://settings のように、スキームのあとにページ名を書きます。" +
         "ユーザー名やポート番号は付けられません。",
     },
+    "ftp-proxy": {
+      heading: "プロキシ設定のためFTPを開けません",
+      description:
+        "FTPは直接接続しかできないため、プロキシ設定を迂回してしまいます。" +
+        "安全のため接続を止めました。プロキシを切るか、別のFTPクライアントを使ってください。",
+    },
+    "ftp-port": {
+      heading: "このFTPポートには接続できません",
+      description:
+        "ウェブページのリンクから標準以外のFTPポートへ接続することは、" +
+        "ポートスキャン防止のため止めています。アドレスバーに直接入力すれば開けます。",
+    },
+    "ftp-disabled": {
+      heading: "FTPは無効になっています",
+      description: "設定でFTPが無効化されているため開けません。",
+    },
+    "invalid-ftp-url": {
+      heading: "FTPのアドレスが正しくありません",
+      description: "ftp:// または ftps:// のアドレスを確認してください。",
+    },
     "refused-page": {
       heading: "その内部ページはここから開けません",
       description:
