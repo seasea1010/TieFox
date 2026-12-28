@@ -291,10 +291,10 @@
 
       ; When the uninstaller is launched it copies itself to the temp directory
       ; so it won't be in use so it can delete itself.
-      ExecWait $R1
+      ExecWait $R1 $0
       ${DeleteFile} "$EXEDIR\uninstaller.exe"
       ${UnloadUAC}
-      SetErrorLevel 0
+      SetErrorLevel $0
       Quit ; Nothing initialized so no need to call OnEndCommon
 
     FunctionEnd
@@ -334,10 +334,7 @@
     ; Add the Firewall entries after an update
     Call AddFirewallEntries
 
-    ReadRegStr $0 HKLM "Software\mozilla.org\Mozilla" "CurrentVersion"
-    ${If} "$0" != "${GREVersion}"
-      WriteRegStr HKLM "Software\mozilla.org\Mozilla" "CurrentVersion" "${GREVersion}"
-    ${EndIf}
+    ; TieFox: do not overwrite real Firefox's mozilla.org CurrentVersion.
   ${EndIf}
 
   ${RemoveDeprecatedKeys}
