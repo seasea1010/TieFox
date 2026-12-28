@@ -23,6 +23,8 @@ jobs:
           fetch-depth: 1
       - name: sccache
         uses: mozilla-actions/sccache-action@v0.0.11
+        with:
+          disable_annotations: true
       - name: Install LLVM (lld) and zstd
         run: brew install llvm zstd
       - name: Bootstrap
