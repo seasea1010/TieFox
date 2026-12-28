@@ -57,7 +57,7 @@ public sealed partial class MainWindow : Window
         if (args.Contains("--uninstall"))
         {
             var quiet = args.Contains("--quiet");
-            Content.Loaded += async (_, _) =>
+            ((FrameworkElement)Content).Loaded += async (_, _) =>
             {
                 if (_autoUninstallStarted) return;
                 _autoUninstallStarted = true;
