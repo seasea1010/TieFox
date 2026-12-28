@@ -44,6 +44,16 @@
         <button id="login-anonymous" type="button">匿名で開く</button>
       </form>
 
+      <p id="progress-wrap" hidden>
+        <progress id="progress" max="100" value="0"></progress>
+        <span id="progress-text"></span>
+        <button id="transfer-cancel" type="button">中止</button>
+      </p>
+      <p id="saved-wrap" hidden>
+        <span id="saved-path"></span>
+        <button id="saved-open-folder" type="button">フォルダを開く</button>
+      </p>
+
       <section id="file-view" hidden>
         <h2 id="file-name"></h2>
         <p id="file-info" class="note"></p>
@@ -61,10 +71,6 @@
           <button id="login-button" type="button">別のユーザーでログイン</button>
           <input id="upload-input" type="file" hidden />
         </div>
-        <p id="progress-wrap" hidden>
-          <progress id="progress" max="100" value="0"></progress>
-          <span id="progress-text"></span>
-        </p>
         <table id="listing">
           <thead>
             <tr><th>名前</th><th>サイズ</th><th>更新日時</th><th>操作</th></tr>
