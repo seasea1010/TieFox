@@ -760,21 +760,43 @@ export class DevToolsStartup {
     // Register a channel for the URL in preferences. Also update the WebChannel if
     // the URL changes.
     const urlPref = "devtools.performance.recording.ui-base-url";
+    // TieFox (BUGCHECK15-15): profiler.firefox.com is a Mozilla
+    // service, so the WebChannel to it (which can enable the profiler
+    // popup and receive profile/symbolication traffic) is only
+    // registered after the per-device consent
+    // tiefox.consent.profilerUpload, given at first capture in
+    // openProfilerTab or deliberately in about:config. A localhost
+    // profiler front-end is the developer's own machine and needs no
+    // consent. Until then there is no channel at all, so the site
+    // cannot reach into the browser.
+    const consentPref = "tiefox.consent.profilerUpload";
 
     // This method is only run once per Firefox instance, so it should not be
     // strictly necessary to remove observers here.
     // eslint-disable-next-line mozilla/balanced-observers
     Services.prefs.addObserver(urlPref, registerWebChannel);
+    // eslint-disable-next-line mozilla/balanced-observers
+    Services.prefs.addObserver(consentPref, registerWebChannel);
 
     registerWebChannel();
 
     function registerWebChannel() {
       if (channel) {
         channel.stopListening();
+        channel = null;
+      }
+
+      const rawUrl = Services.prefs.getStringPref(urlPref);
+      const isLocalhost = /^http:\/\/localhost:\d+\/?$/.test(rawUrl);
+      if (
+        !isLocalhost &&
+        !Services.prefs.getBoolPref(consentPref, false)
+      ) {
+        return;
       }
 
       const urlForWebChannel = Services.io.newURI(
-        validateProfilerWebChannelUrl(Services.prefs.getStringPref(urlPref))
+        validateProfilerWebChannelUrl(rawUrl)
       );
 
       channel = new lazy.WebChannel("profiler.firefox.com", urlForWebChannel);
