@@ -692,7 +692,13 @@ function buildPanel(doc, win) {
 
   function refresh() {
     let entry = currentEntry();
-    let counts = TieShieldsStats.countsForBrowser(win.gBrowser.selectedBrowser);
+    let counts = { total: 0 };
+    try {
+      counts = TieShieldsStats.countsForBrowser(win.gBrowser.selectedBrowser);
+    } catch (e) {
+      // A stats failure must not blank the whole panel.
+      console.error("TieShields: blocked-count lookup failed", e);
+    }
     let usable = !!entry.site;
     let enabled = usable && entry.effectiveEnabled;
 
@@ -938,7 +944,22 @@ export const TieShieldsPanel = {
             return;
           }
           let win = buttonNode.documentGlobal;
-          let panel = panelForWindow(win);
+          let panel;
+          try {
+            panel = panelForWindow(win);
+          } catch (e) {
+            // Visible failure, not a silently dead button.
+            console.error("TieShields: panel creation failed", e);
+            try {
+              Services.prompt.alert(
+                win,
+                "TieShields",
+                "TieShields パネルを開けませんでした。\n\n" +
+                  String(e?.message || e)
+              );
+            } catch {}
+            return;
+          }
           if (panel.state == "open") {
             panel.hidePopup();
           } else {
