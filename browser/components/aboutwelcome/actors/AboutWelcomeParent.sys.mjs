@@ -306,9 +306,13 @@ async function handleTieFoxAction(data, browser) {
           );
         }
         // OCSP follows the same consent: on only with security lists.
-        // (security.OCSP.enabled is a bool pref; setIntPref threw and
-        // aborted the rest of the consent save.)
-        tiefoxSetBool("security.OCSP.enabled", securityLists);
+        // security.OCSP.enabled is a Uint32 pref (0=off, 1=DV+EV,
+        // 2=EV only; StaticPrefList.yaml) -- writing it as bool
+        // throws and would abort the rest of the consent save.
+        Services.prefs.setIntPref(
+          "security.OCSP.enabled",
+          securityLists ? 1 : 0
+        );
         tiefoxSetBool("browser.safebrowsing.malware.enabled", securityLists);
         tiefoxSetBool("browser.safebrowsing.phishing.enabled", securityLists);
         // Remote download checks send download metadata to Google
@@ -319,6 +323,30 @@ async function handleTieFoxAction(data, browser) {
         tiefoxSetBool("nimbus.experiments.enabled", false);
         tiefoxSetBool("nimbus.rollouts.enabled", false);
         tiefoxSetBool("app.shield.optoutstudies.enabled", false);
+        tiefoxSetBool("messaging-system.rsexperimentloader.enabled", false);
+        tiefoxSetBool("browser.preferences.experimental.hidden", true);
+        // Release built-in add-ons held back until consent (their
+        // filter-list fetches are background communication too).
+        try {
+          const { AddonManager } = ChromeUtils.importESModule(
+            "resource://gre/modules/AddonManager.sys.mjs"
+          );
+          for (let id of [
+            "tieblock-origin@seasea1010.github.io",
+            "cookie-switcher@seasea1010.github.io",
+          ]) {
+            let heldPref = "tiefox.builtin.consentHeld." + id;
+            if (Services.prefs.getBoolPref(heldPref, false)) {
+              let addon = await AddonManager.getAddonByID(id);
+              if (addon) {
+                addon.userDisabled = false;
+              }
+              Services.prefs.clearUserPref(heldPref);
+            }
+          }
+        } catch (e) {
+          lazy.log.debug(`TieFox builtin release failed: ${e}`);
+        }
         // Extension / system add-on update checks.
         tiefoxSetBool("extensions.update.enabled", updates);
         tiefoxSetBool("extensions.systemAddon.update.enabled", updates);
