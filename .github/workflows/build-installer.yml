@@ -77,6 +77,7 @@ jobs:
         if: env.DUMMY != '1'
         shell: pwsh
         env:
+          TIEFOX_REQUIRE_SIGNING: "1"
           TIEFOX_SIGNING_CERT_PFX_BASE64: ${{ secrets.TIEFOX_SIGNING_CERT_PFX_BASE64 }}
           TIEFOX_SIGNING_CERT_PASSWORD: ${{ secrets.TIEFOX_SIGNING_CERT_PASSWORD }}
         run: |
