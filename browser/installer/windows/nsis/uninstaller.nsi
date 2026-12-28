@@ -150,10 +150,11 @@ OutFile "helper.exe"
 !endif
 ShowUnInstDetails nevershow
 
-!define URLUninstallSurvey "https://qsurvey.mozilla.com/s3/FF-Desktop-Post-Uninstall?channel=${UpdateChannel}&version=${AppVersion}&osversion="
+; TieFox: no Mozilla survey. The finish-page checkbox opens our own site.
+!define URLUninstallSurvey "https://tiefox.pages.dev/"
 
 ; Support for the profile refresh feature
-!define URLProfileRefreshHelp "https://support.mozilla.org/kb/refresh-firefox-reset-add-ons-and-settings"
+!define URLProfileRefreshHelp "https://tiefox.pages.dev/wiki/faq.html"
 
 ; Arguments to add to the command line when launching FileMainEXE for profile refresh
 !define ArgsProfileRefresh "-reset-profile -migration -uninstaller-profile-refresh"
@@ -328,6 +329,8 @@ Function un.OpenRefreshHelpURL
 FunctionEnd
 
 Function un.SendUninstallPing
+  ; TieFox: never send an uninstall ping to Mozilla telemetry.
+  Return
   ; Notably, we only check the non-private AUMID here. There's no good reason
   ; to send the uninstall ping twice.
   ${If} $AppUserModelID == ""
@@ -477,7 +480,7 @@ Section "Uninstall"
   ${EndIf}
 
   ; Clean up old maintenance service logs
-  ${un.CleanMaintenanceServiceLogs} "Mozilla\Firefox"
+  ${un.CleanMaintenanceServiceLogs} "Mozilla\TieFox"
 
   ; Remove any app model id's stored in the registry for this install path
   DeleteRegValue HKCU "Software\Mozilla\${AppName}\TaskBarIDs" "$INSTDIR"
@@ -534,6 +537,26 @@ Section "Uninstall"
 
   ; Clean up "launch on login" registry key for this installation.
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Mozilla-${AppName}-$AppUserModelID"
+
+  ; TieFox mutual cleanup: if a Fluent (TieFoxSetup) install was
+  ; recorded for this same folder, remove its registration too, so
+  ; Settings does not keep listing a deleted browser. Only when it
+  ; points at $INSTDIR; another folder's Fluent install stays.
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TieFox" "InstallLocation"
+  ${If} "$0" == "$INSTDIR"
+    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TieFox"
+    DeleteRegKey HKCU "Software\TieFox"
+    ReadRegStr $0 HKCU "Software\Classes\TieFoxHTML\shell\open\command" ""
+    ${If} "$0" != ""
+      DeleteRegKey HKCU "Software\Classes\TieFoxHTML"
+    ${EndIf}
+    ReadRegStr $0 HKCU "Software\RegisteredApplications" "TieFox"
+    ${If} "$0" == "Software\TieFox\Capabilities"
+      DeleteRegValue HKCU "Software\RegisteredApplications" "TieFox"
+    ${EndIf}
+    Delete /REBOOTOK "$INSTDIR\TieFoxSetup.exe"
+    Delete /REBOOTOK "$INSTDIR\.tiefox-install-manifest.txt"
+  ${EndIf}
 
   ; Remove FirefoxBridge extension protocol handlers
   Push $1
@@ -735,7 +758,8 @@ Section "Uninstall"
   ; subsequently deleted after checking. If the value is found during startup
   ; the browser will offer to Reset Firefox. We use the UpdateChannel to match
   ; uninstalls of Firefox-release with reinstalls of Firefox-release, for example.
-  WriteRegStr HKCU "Software\Mozilla\Firefox" "Uninstalled-${UpdateChannel}" "True"
+  ; TieFox: record under our own key, not real Firefox's.
+  WriteRegStr HKCU "Software\Mozilla\TieFox" "Uninstalled-${UpdateChannel}" "True"
 
 !ifdef MOZ_MAINTENANCE_SERVICE
   ; Get the path the allowed cert is at and remove it
