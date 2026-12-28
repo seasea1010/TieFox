@@ -269,6 +269,7 @@ const CONFIG_PANES = Object.freeze({
     parent: "privacy",
     l10nId: "preferences-connection-header",
     groupIds: [
+      "tieshields",
       "httpsOnly",
       "networkProxy",
       "privacyPanel",
@@ -394,6 +395,7 @@ const CONFIG_PANES = Object.freeze({
       "history2",
       "nonTechnicalPrivacy2",
       "dnsOverHttps",
+      "tieshields",
       "connectionLink",
     ],
     module: "chrome://browser/content/preferences/config/privacy.mjs",
@@ -431,7 +433,8 @@ const CONFIG_PANES = Object.freeze({
     iconSrc: "chrome://browser/skin/preferences/mozilla-16.svg",
     groupIds: ["moreFromMozillaPromo", "moreFromMozillaProducts"],
     module: "chrome://browser/content/preferences/config/moreFromMozilla.mjs",
-    visible: () => NimbusFeatures.moreFromMozilla.getVariable("enabled"),
+    // TieFox: Mozilla product promotion is not shown.
+    visible: () => false,
     replaces: "moreFromMozilla",
   },
   tabsBrowsing: {
