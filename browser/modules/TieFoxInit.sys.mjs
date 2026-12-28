@@ -65,11 +65,19 @@ function maybeShowWelcomeWindow(win) {
       return;
     }
     welcomeWindowShown = true;
+    // Modal by default so browsing cannot start before the consent
+    // choice; tiefox.welcome.modal.enabled=false is the kill switch
+    // back to the non-modal standalone window.
+    let modal = Services.prefs.getBoolPref(
+      "tiefox.welcome.modal.enabled",
+      true
+    );
     let dialog = Services.ww.openWindow(
-      win,
+      modal ? win : null,
       "chrome://browser/content/aboutwelcome/aboutwelcome.html?tiefox-welcome-window=1",
       "_blank",
-      "chrome,dialog,modal,centerscreen,resizable,width=800,height=780",
+      "chrome,dialog,centerscreen,resizable,width=800,height=780" +
+        (modal ? ",modal=yes" : ""),
       null
     );
     if (!dialog) {
