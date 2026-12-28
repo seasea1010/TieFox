@@ -216,6 +216,11 @@ pref("browser.safebrowsing.malware.enabled", false);
 pref("browser.safebrowsing.phishing.enabled", false);
 pref("browser.safebrowsing.downloads.enabled", true);
 pref("browser.safebrowsing.downloads.remote.enabled", false);
+// The remote download verdict needs a Safe Browsing API key TieFox
+// does not ship, so the uncommon/unwanted checks it gates stay off
+// instead of looking enabled in settings while doing nothing.
+pref("browser.safebrowsing.downloads.remote.block_uncommon", false);
+pref("browser.safebrowsing.downloads.remote.block_potentially_unwanted", false);
 pref("browser.safebrowsing.provider.google4.dataSharing.enabled", false);
 pref("extensions.update.enabled", false);
 pref("extensions.systemAddon.update.enabled", false);
