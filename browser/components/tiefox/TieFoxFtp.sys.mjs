@@ -79,6 +79,34 @@ function prefString(name, fallback) {
   }
 }
 
+// One-time in-memory credential stash. A URL password must never be
+// re-embedded in a URL we hand to the UI (history, session restore
+// and the address bar would keep it). The handler stashes the
+// credential here and passes only a random one-time token to the
+// page; the page takes (and thereby destroys) it. Tokens expire.
+const credentialStash = new Map();
+export function stashFtpCredential(username, password) {
+  const token =
+    Date.now().toString(36) +
+    "-" +
+    Math.random().toString(36).slice(2) +
+    Math.random().toString(36).slice(2);
+  credentialStash.set(token, {
+    username: username || "",
+    password: password || "",
+    expires: Date.now() + 60000,
+  });
+  return token;
+}
+export function takeFtpCredential(token) {
+  const entry = credentialStash.get(token);
+  credentialStash.delete(token);
+  if (!entry || entry.expires < Date.now()) {
+    return null;
+  }
+  return entry;
+}
+
 /**
  * Parse an ftp/ftps URL spec into the pieces the client needs.
  * Returns null for anything that is not a usable ftp(s) URL.
@@ -387,6 +415,17 @@ export function decideFtpLoad(parsed, context = {}) {
   }
   if (context.restricted) {
     return { action: "blocked", host: parsed.host };
+  }
+  // FTP connects directly; with a proxy configured it would silently
+  // bypass the proxy (and leak the destination). Refuse instead.
+  if (context.proxyConfigured) {
+    return { action: "error", reason: "ftp-proxy" };
+  }
+  // A web page linking to a non-standard FTP port is a port-scan /
+  // service-probe shape. Typed/external loads may use any port.
+  const defaultPort = parsed.secure ? 990 : 21;
+  if (parsed.port !== defaultPort && context.contentTriggered) {
+    return { action: "error", reason: "ftp-port" };
   }
   // TieShields: a site the user pinned to HTTPS must not be reached
   // over plaintext FTP either. Upgrade the scheme; the page will
@@ -921,6 +960,10 @@ class FtpProtocolHandler {
       enabled: prefBool(FTP_PREFS.enabled, true),
       restricted,
       shieldsHttps,
+      // network.proxy.type: 0 = direct, anything else means the user
+      // expects traffic to go through a proxy/PAC/system setting.
+      proxyConfigured: prefInt("network.proxy.type", 0) !== 0,
+      contentTriggered: !systemTriggered && !loadInfo?.loadTriggeredFromExternal,
     });
     if (decision.action === "blocked") {
       return channelForAboutSpec(
@@ -940,19 +983,44 @@ class FtpProtocolHandler {
         loadInfo
       );
     }
-    // The page receives the URL without the password in its own
-    // address; a URL password is passed once through the query so
-    // ftp://user:pass@host/ links keep working, and the page strips
-    // it from the visible address immediately. It is never stored.
+    // The page receives the URL without credentials in its own
+    // address. A URL password is handed over through the one-time
+    // in-memory stash (token only in the query), never re-embedded
+    // in a URL that history/session restore could keep.
     let target = decision.parsed;
     let params = new URLSearchParams({
       url: displayFtpUrl(target),
     });
-    if (target.username) {
-      params.set("user", target.username);
+    // Directory navigation from the FTP page carries a one-time
+    // credential token in the fragment instead of a password.
+    let fragmentToken = null;
+    try {
+      const frag = new URL(uri.spec).hash;
+      const m = /^#tiefox-cred=(.+)$/.exec(frag);
+      if (m) {
+        fragmentToken = decodeURIComponent(m[1]);
+      }
+    } catch {}
+    const fragmentEntry = fragmentToken
+      ? takeFtpCredential(fragmentToken)
+      : null;
+    if (fragmentEntry) {
+      // Re-stash under a fresh token for the page (the fragment
+      // token is consumed here so it cannot be replayed from
+      // history).
+      const entry = fragmentEntry;
+      params.set("cred", stashFtpCredential(entry.username, entry.password));
+    } else if (target.username || target.hasPassword) {
+      params.set(
+        "cred",
+        stashFtpCredential(target.username, target.password)
+      );
     }
-    if (target.hasPassword) {
-      params.set("pass", target.password);
+    if (!systemTriggered && !loadInfo?.loadTriggeredFromExternal) {
+      // Link-triggered FTP must not auto-connect (a page could make
+      // the browser probe arbitrary FTP servers). The page shows a
+      // connect form first; typed/external loads connect directly.
+      params.set("autoconnect", "0");
     }
     if (decision.upgradedByShields) {
       params.set("upgraded", "1");
