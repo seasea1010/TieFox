@@ -220,6 +220,154 @@ function tiefoxIsWelcomeWindow(browser) {
   );
 }
 
+
+// BUGCHECK15 route 4: consent saving is atomic. Every pref the
+// consent step touches is snapshotted first; on any failure the
+// snapshot is restored (and any built-in released along the way is
+// re-held), so a half-applied consent with a recorded version can
+// never be left behind. Built-in release failure is an error, not
+// a swallowed debug log with a success result.
+const TIEFOX_CONSENT_BOOL_PREFS = [
+  "tiefox.consent.securityLists",
+  "tiefox.consent.updates",
+  "tiefox.consent.searchSuggest",
+  "tiefox.consent.widevine",
+  "tiefox.consent.crashReports",
+  "toolkit.telemetry.unified",
+  "datareporting.policy.dataSubmissionEnabled",
+  "datareporting.healthreport.uploadEnabled",
+  "browser.safebrowsing.malware.enabled",
+  "browser.safebrowsing.phishing.enabled",
+  "browser.safebrowsing.downloads.remote.enabled",
+  "nimbus.experiments.enabled",
+  "nimbus.rollouts.enabled",
+  "app.shield.optoutstudies.enabled",
+  "messaging-system.rsexperimentloader.enabled",
+  "browser.preferences.experimental.hidden",
+  "extensions.update.enabled",
+  "extensions.systemAddon.update.enabled",
+  "extensions.getAddons.cache.enabled",
+  "media.gmp-provider.enabled",
+  "media.gmp-manager.updateEnabled",
+  "media.eme.enabled",
+  "app.update.langpack.enabled",
+  "browser.search.suggest.enabled",
+  "browser.urlbar.suggest.searches",
+  "browser.tabs.crashReporting.sendReport",
+  "browser.crashReports.unsubmittedCheck.enabled",
+  "browser.crashReports.unsubmittedCheck.autoSubmit2",
+];
+const TIEFOX_CONSENT_INT_PREFS = [
+  "tiefox.consent.version",
+  "services.settings.poll_interval",
+  "security.OCSP.enabled",
+];
+const TIEFOX_CONSENT_STRING_PREFS = ["services.settings.server"];
+
+function tiefoxSnapshotPrefs() {
+  let snapshot = [];
+  for (let name of TIEFOX_CONSENT_BOOL_PREFS) {
+    snapshot.push({
+      name,
+      type: "bool",
+      hadUserValue: Services.prefs.prefHasUserValue(name),
+      value: Services.prefs.getBoolPref(name, false),
+    });
+  }
+  for (let name of TIEFOX_CONSENT_INT_PREFS) {
+    snapshot.push({
+      name,
+      type: "int",
+      hadUserValue: Services.prefs.prefHasUserValue(name),
+      value: Services.prefs.getIntPref(name, 0),
+    });
+  }
+  for (let name of TIEFOX_CONSENT_STRING_PREFS) {
+    snapshot.push({
+      name,
+      type: "string",
+      hadUserValue: Services.prefs.prefHasUserValue(name),
+      value: Services.prefs.getStringPref(name, ""),
+    });
+  }
+  return snapshot;
+}
+
+function tiefoxRestorePrefs(snapshot) {
+  for (let { name, type, hadUserValue, value } of snapshot) {
+    try {
+      if (!hadUserValue) {
+        Services.prefs.clearUserPref(name);
+      } else if (type === "bool") {
+        Services.prefs.setBoolPref(name, value);
+      } else if (type === "int") {
+        Services.prefs.setIntPref(name, value);
+      } else {
+        Services.prefs.setStringPref(name, value);
+      }
+    } catch (e) {
+      lazy.log.debug(`TieFox consent rollback failed for ${name}: ${e}`);
+    }
+  }
+}
+
+// Sync sign-in, the import wizard and the OS default-browser flow
+// used to open behind the modal welcome window (dead-end UI the
+// user could not reach until the gate closed). They are now queued
+// and executed after finish, once the modal is gone.
+let tiefoxPendingActions = { sync: false, import: false, defaultBrowser: false };
+
+function tiefoxConsentSaved() {
+  return Services.prefs.getIntPref("tiefox.consent.version", 0) >= 1;
+}
+
+async function tiefoxRunPendingActions(browser) {
+  let pending = tiefoxPendingActions;
+  tiefoxPendingActions = { sync: false, import: false, defaultBrowser: false };
+  let errors = [];
+  if (pending.sync) {
+    try {
+      await lazy.SpecialMessageActions.handleAction(
+        {
+          type: "SHOW_FIREFOX_ACCOUNTS",
+          data: { entrypoint: "tiefox-welcome", where: "tab" },
+        },
+        tiefoxTabBrowser(browser)
+      );
+    } catch (e) {
+      errors.push(`同期サインイン画面: ${e?.message || e}`);
+    }
+  }
+  if (pending.import) {
+    try {
+      await lazy.SpecialMessageActions.handleAction(
+        { type: "SHOW_MIGRATION_WIZARD" },
+        tiefoxTabBrowser(browser)
+      );
+    } catch (e) {
+      errors.push(`インポート画面: ${e?.message || e}`);
+    }
+  }
+  if (pending.defaultBrowser) {
+    try {
+      await lazy.ShellService.setAsDefault();
+    } catch (e) {
+      errors.push(`既定ブラウザ設定: ${e?.message || e}`);
+    }
+  }
+  if (errors.length) {
+    try {
+      let win = Services.wm.getMostRecentWindow("navigator:browser");
+      Services.prompt.alert(
+        win,
+        "TieFoxウェルカム",
+        "次の画面を開けませんでした。設定画面からやり直せます。\n\n" +
+          errors.join("\n")
+      );
+    } catch {}
+  }
+}
+
 async function handleTieFoxAction(data, browser) {
   try {
     switch (data?.action) {
@@ -278,107 +426,150 @@ async function handleTieFoxAction(data, browser) {
         // cannot enable it. Record false instead of promising a
         // manual-send flow that cannot send anywhere.
         const crashReports = false;
-        Services.prefs.setIntPref("tiefox.consent.version", 1);
-        tiefoxSetBool("tiefox.consent.securityLists", securityLists);
-        tiefoxSetBool("tiefox.consent.updates", updates);
-        tiefoxSetBool("tiefox.consent.searchSuggest", searchSuggest);
-        tiefoxSetBool("tiefox.consent.widevine", widevine);
-        tiefoxSetBool("tiefox.consent.crashReports", crashReports);
-        // Telemetry stays off no matter what was chosen.
-        tiefoxSetBool("toolkit.telemetry.unified", false);
-        tiefoxSetBool("datareporting.policy.dataSubmissionEnabled", false);
-        tiefoxSetBool("datareporting.healthreport.uploadEnabled", false);
-        // Safe Browsing + Remote Settings security lists.
-        if (securityLists) {
-          Services.prefs.setStringPref(
-            "services.settings.server",
-            "https://firefox.settings.services.mozilla.com/v1"
-          );
-          Services.prefs.setIntPref("services.settings.poll_interval", 86400);
-        } else {
-          Services.prefs.setStringPref(
-            "services.settings.server",
-            "data:,#remote-settings-dummy/v1"
-          );
-          Services.prefs.setIntPref(
-            "services.settings.poll_interval",
-            31536000
-          );
-        }
-        // OCSP follows the same consent: on only with security lists.
-        // security.OCSP.enabled is a Uint32 pref (0=off, 1=DV+EV,
-        // 2=EV only; StaticPrefList.yaml) -- writing it as bool
-        // throws and would abort the rest of the consent save.
-        Services.prefs.setIntPref(
-          "security.OCSP.enabled",
-          securityLists ? 1 : 0
-        );
-        tiefoxSetBool("browser.safebrowsing.malware.enabled", securityLists);
-        tiefoxSetBool("browser.safebrowsing.phishing.enabled", securityLists);
-        // Remote download checks send download metadata to Google
-        // and need a Safe Browsing API key TieFox does not ship;
-        // keep them off instead of pretending consent enables them.
-        tiefoxSetBool("browser.safebrowsing.downloads.remote.enabled", false);
-        // Remote Settings consent must not enable Nimbus experiments.
-        tiefoxSetBool("nimbus.experiments.enabled", false);
-        tiefoxSetBool("nimbus.rollouts.enabled", false);
-        tiefoxSetBool("app.shield.optoutstudies.enabled", false);
-        tiefoxSetBool("messaging-system.rsexperimentloader.enabled", false);
-        tiefoxSetBool("browser.preferences.experimental.hidden", true);
-        // Release built-in add-ons held back until consent (their
-        // filter-list fetches are background communication too).
+        const snapshot = tiefoxSnapshotPrefs();
+        const releasedBuiltins = [];
         try {
+          Services.prefs.setIntPref("tiefox.consent.version", 1);
+          tiefoxSetBool("tiefox.consent.securityLists", securityLists);
+          tiefoxSetBool("tiefox.consent.updates", updates);
+          tiefoxSetBool("tiefox.consent.searchSuggest", searchSuggest);
+          tiefoxSetBool("tiefox.consent.widevine", widevine);
+          tiefoxSetBool("tiefox.consent.crashReports", crashReports);
+          // Telemetry stays off no matter what was chosen.
+          tiefoxSetBool("toolkit.telemetry.unified", false);
+          tiefoxSetBool("datareporting.policy.dataSubmissionEnabled", false);
+          tiefoxSetBool("datareporting.healthreport.uploadEnabled", false);
+          // Safe Browsing + Remote Settings security lists.
+          if (securityLists) {
+            Services.prefs.setStringPref(
+              "services.settings.server",
+              "https://firefox.settings.services.mozilla.com/v1"
+            );
+            Services.prefs.setIntPref("services.settings.poll_interval", 86400);
+          } else {
+            Services.prefs.setStringPref(
+              "services.settings.server",
+              "data:,#remote-settings-dummy/v1"
+            );
+            Services.prefs.setIntPref(
+              "services.settings.poll_interval",
+              31536000
+            );
+          }
+          // OCSP follows the same consent: on only with security lists.
+          // security.OCSP.enabled is a Uint32 pref (0=off, 1=DV+EV,
+          // 2=EV only; StaticPrefList.yaml) -- writing it as bool
+          // throws and would abort the rest of the consent save.
+          Services.prefs.setIntPref(
+            "security.OCSP.enabled",
+            securityLists ? 1 : 0
+          );
+          tiefoxSetBool("browser.safebrowsing.malware.enabled", securityLists);
+          tiefoxSetBool("browser.safebrowsing.phishing.enabled", securityLists);
+          // Remote download checks send download metadata to Google
+          // and need a Safe Browsing API key TieFox does not ship;
+          // keep them off instead of pretending consent enables them.
+          tiefoxSetBool("browser.safebrowsing.downloads.remote.enabled", false);
+          // Remote Settings consent must not enable Nimbus experiments.
+          tiefoxSetBool("nimbus.experiments.enabled", false);
+          tiefoxSetBool("nimbus.rollouts.enabled", false);
+          tiefoxSetBool("app.shield.optoutstudies.enabled", false);
+          tiefoxSetBool("messaging-system.rsexperimentloader.enabled", false);
+          tiefoxSetBool("browser.preferences.experimental.hidden", true);
+          // Release built-in add-ons held back until consent.
+          // Tieblock fetches filter lists, so an all-off consent must
+          // NOT release it (that started filter fetches the consent
+          // text said would not happen); it stays held until updates
+          // or security-lists consent, a manual enable in
+          // about:addons, or a later consent change + restart
+          // (TieFoxInit re-checks the hold at every startup). Cookie
+          // Switcher does no background communication. A release
+          // failure fails the whole consent save (rolled back below)
+          // instead of being swallowed as success.
           const { AddonManager } = ChromeUtils.importESModule(
             "resource://gre/modules/AddonManager.sys.mjs"
           );
-          for (let id of [
-            "tieblock-origin@seasea1010.github.io",
-            "cookie-switcher@seasea1010.github.io",
+          for (let { id, needsCommConsent } of [
+            {
+              id: "tieblock-origin@seasea1010.github.io",
+              needsCommConsent: true,
+            },
+            {
+              id: "cookie-switcher@seasea1010.github.io",
+              needsCommConsent: false,
+            },
           ]) {
             let heldPref = "tiefox.builtin.consentHeld." + id;
-            if (Services.prefs.getBoolPref(heldPref, false)) {
+            if (!Services.prefs.getBoolPref(heldPref, false)) {
+              continue;
+            }
+            if (needsCommConsent && !updates && !securityLists) {
+              continue; // stays held; hold pref remains set
+            }
+            let addon = await AddonManager.getAddonByID(id);
+            if (!addon) {
+              throw new Error(`built-in add-on not found: ${id}`);
+            }
+            addon.userDisabled = false;
+            releasedBuiltins.push(id);
+            Services.prefs.clearUserPref(heldPref);
+          }
+          // Extension / system add-on update checks.
+          tiefoxSetBool("extensions.update.enabled", updates);
+          tiefoxSetBool("extensions.systemAddon.update.enabled", updates);
+          tiefoxSetBool("extensions.getAddons.cache.enabled", updates);
+          // Widevine / OpenH264 (GMP) は拡張機能更新とは別の同意。
+          tiefoxSetBool("media.gmp-provider.enabled", widevine);
+          tiefoxSetBool("media.gmp-manager.updateEnabled", widevine);
+          tiefoxSetBool("media.eme.enabled", widevine);
+          tiefoxSetBool("app.update.langpack.enabled", updates);
+          // Search suggestions send typed text to the search engine.
+          tiefoxSetBool("browser.search.suggest.enabled", searchSuggest);
+          tiefoxSetBool("browser.urlbar.suggest.searches", searchSuggest);
+          // Crash reports: manual sending only, never automatic.
+          tiefoxSetBool(
+            "browser.tabs.crashReporting.sendReport",
+            crashReports
+          );
+          tiefoxSetBool(
+            "browser.crashReports.unsubmittedCheck.enabled",
+            crashReports
+          );
+          tiefoxSetBool(
+            "browser.crashReports.unsubmittedCheck.autoSubmit2",
+            false
+          );
+        } catch (e) {
+          // Atomicity: no recorded consent version, no partial
+          // application, no silently released built-in.
+          tiefoxRestorePrefs(snapshot);
+          try {
+            const { AddonManager } = ChromeUtils.importESModule(
+              "resource://gre/modules/AddonManager.sys.mjs"
+            );
+            for (let id of releasedBuiltins) {
               let addon = await AddonManager.getAddonByID(id);
               if (addon) {
-                addon.userDisabled = false;
+                addon.userDisabled = true;
               }
-              Services.prefs.clearUserPref(heldPref);
+              Services.prefs.setBoolPref(
+                "tiefox.builtin.consentHeld." + id,
+                true
+              );
             }
+          } catch (rollbackError) {
+            lazy.log.debug(
+              `TieFox builtin rollback failed: ${rollbackError}`
+            );
           }
-        } catch (e) {
-          lazy.log.debug(`TieFox builtin release failed: ${e}`);
+          throw e;
         }
-        // Extension / system add-on update checks.
-        tiefoxSetBool("extensions.update.enabled", updates);
-        tiefoxSetBool("extensions.systemAddon.update.enabled", updates);
-        tiefoxSetBool("extensions.getAddons.cache.enabled", updates);
-        // Widevine / OpenH264 (GMP) は拡張機能更新とは別の同意。
-        // 同意なしでは GMPInstallManager 側でも取得を止める
-        // (media.gmp-provider.enabled だけでは CDMMissing 経由の
-        // 取得を止められないため)。同意オフで media.eme.enabled を
-        // 切ると、取得済み CDM は GMPProvider が削除する。
-        tiefoxSetBool("media.gmp-provider.enabled", widevine);
-        tiefoxSetBool("media.gmp-manager.updateEnabled", widevine);
-        tiefoxSetBool("media.eme.enabled", widevine);
-        tiefoxSetBool("app.update.langpack.enabled", updates);
-        // Search suggestions send typed text to the search engine.
-        tiefoxSetBool("browser.search.suggest.enabled", searchSuggest);
-        tiefoxSetBool("browser.urlbar.suggest.searches", searchSuggest);
-        // Crash reports: manual sending only, never automatic.
-        tiefoxSetBool(
-          "browser.tabs.crashReporting.sendReport",
-          crashReports
-        );
-        tiefoxSetBool(
-          "browser.crashReports.unsubmittedCheck.enabled",
-          crashReports
-        );
-        tiefoxSetBool(
-          "browser.crashReports.unsubmittedCheck.autoSubmit2",
-          false
-        );
         return { ok: true };
       }
       case "search": {
+        if (!tiefoxConsentSaved()) {
+          return { ok: false, error: "consent-required" };
+        }
         const name = String(data.engine || "");
         if (!TIEFOX_WELCOME_ENGINES.has(name)) {
           return { ok: false, error: "unknown-engine" };
@@ -400,6 +591,9 @@ async function handleTieFoxAction(data, browser) {
         return { ok: true, engine: engine.name };
       }
       case "sync": {
+        if (!tiefoxConsentSaved()) {
+          return { ok: false, error: "consent-required" };
+        }
         // Phase 1: Firefox Sync only, off unless chosen here.
         // Google Sync is a future, switchable alternative and is
         // shown disabled in the welcome page; anything that is not
@@ -407,32 +601,44 @@ async function handleTieFoxAction(data, browser) {
         const choice = data.choice === "firefox" ? "firefox" : "none";
         Services.prefs.setStringPref("tiefox.sync.choice", choice);
         if (choice === "firefox") {
-          await lazy.SpecialMessageActions.handleAction(
-            {
-              type: "SHOW_FIREFOX_ACCOUNTS",
-              data: { entrypoint: "tiefox-welcome", where: "tab" },
-            },
-            tiefoxTabBrowser(browser)
-          );
+          // Pre-consent shutdown forced this off; the explicit
+          // choice turns Sync back on. The sign-in screen itself is
+          // queued until after finish so it does not open behind
+          // the modal gate.
+          tiefoxSetBool("identity.fxaccounts.enabled", true);
+          tiefoxPendingActions.sync = true;
+        } else {
+          // "使わない" must actually stop Sync, including a migrated
+          // signed-in profile, not just record the choice.
+          tiefoxSetBool("identity.fxaccounts.enabled", false);
+          tiefoxPendingActions.sync = false;
         }
-        // "none" needs no action: Sync simply stays unconnected.
-        return { ok: true };
+        return { ok: true, deferred: choice === "firefox" };
       }
       case "import": {
-        await lazy.SpecialMessageActions.handleAction(
-          { type: "SHOW_MIGRATION_WIZARD" },
-          browser
-        );
-        return { ok: true };
+        if (!tiefoxConsentSaved()) {
+          return { ok: false, error: "consent-required" };
+        }
+        tiefoxPendingActions.import = true;
+        return { ok: true, deferred: true };
       }
       case "defaultBrowser": {
-        // SpecialMessageActions 経由だと window.getShellService() が
-        // 要るが、独立ウィンドウには無い。ShellService を直接呼ぶ
-        // (タブ表示でも同じ処理になる)。
-        await lazy.ShellService.setAsDefault();
-        return { ok: true, isDefaultBrowser: AboutWelcomeParent.isDefaultBrowser() };
+        if (!tiefoxConsentSaved()) {
+          return { ok: false, error: "consent-required" };
+        }
+        // Queued until after finish: the OS default-apps screen must
+        // not open behind the modal gate.
+        tiefoxPendingActions.defaultBrowser = true;
+        return {
+          ok: true,
+          deferred: true,
+          isDefaultBrowser: AboutWelcomeParent.isDefaultBrowser(),
+        };
       }
       case "finish": {
+        if (!tiefoxConsentSaved()) {
+          return { ok: false, error: "consent-required" };
+        }
         tiefoxSetBool("tiefox.welcome.completed", true);
         tiefoxSetBool(DID_SEE_ABOUT_WELCOME_PREF, true);
         if (tiefoxIsWelcomeWindow(browser)) {
@@ -447,6 +653,13 @@ async function handleTieFoxAction(data, browser) {
             } catch {}
           }, 300);
         }
+        // Queued Sync/import/default-browser screens open only after
+        // the modal gate has closed.
+        lazy.setTimeout(() => {
+          tiefoxRunPendingActions(browser).catch(e =>
+            lazy.log.debug(`TieFox pending welcome actions failed: ${e}`)
+          );
+        }, 600);
         return { ok: true };
       }
       default:
