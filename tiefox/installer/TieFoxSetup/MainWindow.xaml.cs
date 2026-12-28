@@ -123,7 +123,7 @@ public sealed partial class MainWindow : Window
         finally { _busy = false; InstallButton.IsEnabled = true; }
     }
 
-    private static string? ValidateTarget(string target)
+    private string? ValidateTarget(string target)
     {
         string full;
         try { full = Path.GetFullPath(target); } catch { return "パスとして解釈できません。"; }
@@ -139,14 +139,22 @@ public sealed partial class MainWindow : Window
             if (!string.IsNullOrEmpty(special) &&
                 string.Equals(full.TrimEnd(Path.DirectorySeparatorChar), special.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
                 return "システム／プロファイルフォルダそのものにはインストールできません。サブフォルダを指定してください。";
-        // Refuse a non-empty folder that is not an existing TieFox install,
-        // so we never take over (or later delete) someone else's files.
+        // Refuse a non-empty folder that is not an existing Fluent
+        // TieFox install (manifest present), so we never take over
+        // someone else's files. tiefox.exe/firefox.exe alone proves
+        // nothing: an NSIS install has no manifest and its folder
+        // must not be swapped away and deleted as "backup".
         if (Directory.Exists(full) && Directory.EnumerateFileSystemEntries(full).Any()
-            && !File.Exists(Path.Combine(full, ManifestName))
-            && !File.Exists(Path.Combine(full, "tiefox.exe")))
-            // A firefox.exe-only folder is a Firefox/NSIS install,
-            // not TieFox: never take it over.
-            return "既存のファイルがあるフォルダです。空のフォルダか、TieFoxのインストール先を指定してください。";
+            && !File.Exists(Path.Combine(full, ManifestName)))
+            return "既存のファイルがあるフォルダです。空のフォルダか、このセットアップでインストールしたTieFoxのフォルダを指定してください（NSIS版やFirefoxのフォルダは上書きできません）。";
+        // No double installs: installing elsewhere would orphan the
+        // existing install when the registry entry is overwritten.
+        var existing = InstalledDir();
+        if (existing != null &&
+            !string.Equals(Path.GetFullPath(existing).TrimEnd(Path.DirectorySeparatorChar),
+                           full.TrimEnd(Path.DirectorySeparatorChar),
+                           StringComparison.OrdinalIgnoreCase))
+            return $"既に {existing} にインストールされています。先にアンインストールするか、同じフォルダを指定して修復してください。";
         return null;
     }
 
@@ -330,27 +338,38 @@ public sealed partial class MainWindow : Window
             // and no uninstaller.
             // Delete exactly the files we installed (manifest), nothing else.
             var fullDir = Path.GetFullPath(dir);
+            var failedDeletes = 0;
             foreach (var rel in File.ReadAllLines(manifestPath))
             {
                 if (string.IsNullOrWhiteSpace(rel)) continue;
                 var dest = Path.GetFullPath(Path.Combine(fullDir, rel));
                 if (!dest.StartsWith(fullDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
-                try { if (File.Exists(dest)) File.Delete(dest); } catch { /* locked: leave it, reported below */ }
+                try { if (File.Exists(dest)) File.Delete(dest); }
+                catch { failedDeletes++; }
+                if (File.Exists(dest)) failedDeletes++;
             }
-            try { File.Delete(manifestPath); } catch { }
+            if (failedDeletes == 0)
+            {
+                try { File.Delete(manifestPath); } catch { failedDeletes++; }
+            }
             // Remove now-empty directories bottom-up; unknown files keep theirs.
             foreach (var sub in Directory.EnumerateDirectories(fullDir, "*", SearchOption.AllDirectories)
                          .OrderByDescending(d => d.Length))
                 try { Directory.Delete(sub, recursive: false); } catch { }
-            foreach (var lnk in new[] {
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "TieFox.lnk"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "TieFox.lnk") })
-                if (File.Exists(lnk)) File.Delete(lnk);
-            Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, throwOnMissingSubKey: false);
-            Registry.CurrentUser.DeleteSubKeyTree(@"Software\TieFox", throwOnMissingSubKey: false);
-            Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\TieFoxHTML", throwOnMissingSubKey: false);
-            using (var reg = Registry.CurrentUser.OpenSubKey(@"Software\RegisteredApplications", writable: true))
-                reg?.DeleteValue("TieFox", throwOnMissingValue: false);
+            // Registry/shortcuts only after every file is gone; a
+            // locked file keeps the uninstall entry for retry.
+            if (failedDeletes == 0)
+            {
+                foreach (var lnk in new[] {
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "TieFox.lnk"),
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "TieFox.lnk") })
+                    if (File.Exists(lnk)) File.Delete(lnk);
+                Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, throwOnMissingSubKey: false);
+                Registry.CurrentUser.DeleteSubKeyTree(@"Software\TieFox", throwOnMissingSubKey: false);
+                Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\TieFoxHTML", throwOnMissingSubKey: false);
+                using (var reg = Registry.CurrentUser.OpenSubKey(@"Software\RegisteredApplications", writable: true))
+                    reg?.DeleteValue("TieFox", throwOnMissingValue: false);
+            }
             var selfInDir = Environment.ProcessPath != null &&
                 Environment.ProcessPath.StartsWith(fullDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
             var remaining = Directory.Exists(fullDir) ? Directory.EnumerateFileSystemEntries(fullDir).ToList() : new List<string>();
