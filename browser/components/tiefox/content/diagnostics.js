@@ -41,6 +41,16 @@
     "nimbus.experiments.enabled",
     "browser.safebrowsing.malware.enabled",
     "browser.safebrowsing.downloads.remote.enabled",
+    "tiefox.consent.version",
+    "services.settings.server",
+    "security.OCSP.enabled",
+    "media.gmp-provider.enabled",
+    "privacy.trackingprotection.content.protection.enabled",
+    "privacy.resistFingerprinting",
+    "intl.multilingual.downloadEnabled",
+    "extensions.experiments.enabled",
+    "tiefox.specialExtensions.enabled",
+    "dom.ipc.processCount.webIsolated",
   ];
 
   function prefValue(name) {
@@ -109,7 +119,10 @@
               " active=" + addon.isActive +
               " appDisabled=" + addon.appDisabled +
               " userDisabled=" + addon.userDisabled +
-              " location=" + (addon.location ? addon.location.name : "?")
+              " location=" + (addon.location ? addon.location.name : "?") +
+              " visible=" + addon.visible +
+              " signedState=" + addon.signedState +
+              " scope=" + addon.scope
           )
           .join("\n");
       })
