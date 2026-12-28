@@ -218,12 +218,19 @@ let JSWINDOWACTORS = {
         DOMDocElementInserted: {},
       },
     },
-    matches: ["about:welcome"],
+    matches: ["about:welcome", "about:welcome?*"],
     remoteTypes: ["privilegedabout"],
 
-    // See Bug 1618306
-    // Remove this preference check when we turn on separate about:welcome for all users.
-    enablePreference: "browser.aboutwelcome.enabled",
+    // TieFox: no enablePreference gate here. Upstream gated this actor
+    // on browser.aboutwelcome.enabled (see Bug 1618306), but TieFox's
+    // about:welcome is the first-run consent gate and always renders
+    // (AboutRedirector no longer gates it on Nimbus/experiment state).
+    // With the gate, any profile carrying
+    // browser.aboutwelcome.enabled=false (migrated profile, older
+    // build, policy) got a welcome page whose AWSendToParent was never
+    // exported, so every choice failed to save. The pref may still
+    // control whether welcome is shown automatically; it must not
+    // break saving when the page is open.
   },
 
   AIChatContent: {

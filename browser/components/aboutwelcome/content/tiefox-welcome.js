@@ -49,10 +49,29 @@ const state = {
   sync: "none",
   imported: false,
   madeDefault: false,
-  actorAvailable: typeof window.AWSendToParent === "function",
+  // Set only after waiting for the AboutWelcome actor and still not
+  // finding it; cleared as soon as the actor shows up. Never snapshot
+  // actor availability once at script-evaluation time: the child actor
+  // exports AWSendToParent from actorCreated(), which can land after
+  // this script has already run (cold privilegedabout process on first
+  // run), and a cached "unavailable" would break saving for the whole
+  // page lifetime even though the actor arrived moments later.
+  actorMissing: false,
   previouslyCompleted: false,
   busy: false,
 };
+
+function actorReady() {
+  return typeof window.AWSendToParent === "function";
+}
+
+async function waitForActor(timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (!actorReady() && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  return actorReady();
+}
 
 function el(id) {
   return document.getElementById(id);
@@ -70,12 +89,18 @@ function showNotice(message) {
 }
 
 async function send(action, data) {
-  if (!state.actorAvailable) {
+  // Give the actor a chance to appear before declaring saving broken.
+  // The first wait is generous (cold start); once it has timed out,
+  // later sends only re-check briefly so navigation is not stalled,
+  // but they still recover if the actor arrives late.
+  if (!(await waitForActor(state.actorMissing ? 300 : 5000))) {
+    state.actorMissing = true;
     showNotice(
       "この画面から設定を保存できませんでした。設定画面から同じ内容を変更できます。"
     );
     return { ok: false, error: "actor-unavailable" };
   }
+  state.actorMissing = false;
   try {
     const result = await window.AWSendToParent("TIEFOX_ACTION", {
       action,
@@ -205,11 +230,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   buildEngineList();
   render();
 
-  if (!state.actorAvailable) {
-    showNotice(
-      "この画面から設定を保存できませんでした。設定画面から同じ内容を変更できます。"
-    );
-  } else {
+  {
+    // send() waits for the AboutWelcome actor before giving up, and
+    // only then shows the "cannot save from this screen" notice.
     const result = await send("getState", {});
     if (result?.ok) {
       state.previouslyCompleted = !!result.completed;
