@@ -88,7 +88,10 @@ pref("devtools.performance.recording.preset.remote", "web-developer");
 // homepage_welcome_url は空にして、初回タブに about:welcome を
 // 開かない。about:welcome 自体は手動で開けば今まで通りタブで使える。
 pref("startup.homepage_welcome_url", "");
-pref("tiefox.welcome.window.enabled", true);
+// No kill-switch prefs: tiefox.welcome.window.enabled /
+// tiefox.welcome.modal.enabled used to disable or de-modalize the
+// consent gate and are no longer read (TieFoxInit always shows the
+// modal gate until consent completes). Do not re-add them.
 pref("startup.homepage_welcome_url.additional", "");
 pref("startup.homepage_override_url", "");
 pref("browser.aboutwelcome.enabled", true);
@@ -141,6 +144,11 @@ pref("services.sync.prefs.sync.tiefox.consent.updates", false);
 pref("services.sync.prefs.sync.tiefox.consent.searchSuggest", false);
 pref("services.sync.prefs.sync.tiefox.consent.widevine", false);
 pref("services.sync.prefs.sync.tiefox.consent.crashReports", false);
+// Consent/completion are per-device: another device finishing the
+// welcome must never mark this device consented (or vice versa).
+pref("services.sync.prefs.sync.tiefox.welcome.completed", false);
+pref("services.sync.prefs.sync.tiefox.consent.version", false);
+pref("services.sync.prefs.sync.tiefox.sync.choice", false);
 pref("services.sync.prefs.sync.media.eme.enabled", false);
 pref("services.sync.prefs.sync.media.gmp-provider.enabled", false);
 pref("services.sync.prefs.sync.media.gmp-manager.updateEnabled", false);
@@ -406,5 +414,5 @@ pref("browser.preferences.experimental.hidden", true);
 // Language-pack list fetching is background communication: explicit
 // opt-in in Settings > Languages, default off.
 pref("intl.multilingual.downloadEnabled", false);
-// Welcome modal kill switch (modal by default; see TieFoxInit).
-pref("tiefox.welcome.modal.enabled", true);
+// Welcome modal has no kill switch (see TieFoxInit); the old
+// tiefox.welcome.modal.enabled pref is intentionally gone.
