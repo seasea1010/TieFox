@@ -11,6 +11,30 @@
 
 "use strict";
 
+// 独立ウィンドウ表示 (TieFoxInit が chrome ページとして開く) か、
+// 従来の about:welcome タブ表示か。ウィンドウ表示では AboutWelcome
+// actor が付かない (actor は about:welcome 専用) ので、spotlight と
+// 同じやり方で AboutWelcomeParent を直接呼ぶ AWSendToParent を用意
+// する。タブ表示では actor が export したものがそのまま使われる。
+const IS_WELCOME_WINDOW =
+  location.protocol === "chrome:" &&
+  new URLSearchParams(location.search).has("tiefox-welcome-window");
+
+if (IS_WELCOME_WINDOW && typeof window.AWSendToParent !== "function") {
+  try {
+    const { AboutWelcomeParent } = ChromeUtils.importESModule(
+      "resource:///actors/AboutWelcomeParent.sys.mjs"
+    );
+    const parent = new AboutWelcomeParent();
+    window.AWSendToParent = (name, data) =>
+      parent.onContentMessage(`AWPage:${name}`, data, {
+        documentGlobal: window,
+      });
+  } catch (e) {
+    console.error("TieFox welcome window parent setup failed", e);
+  }
+}
+
 // 決定 (2026-12-27): 候補は Google / DuckDuckGo / Brave Search /
 // Onion Search Engine + おすすめ1件。Yahoo と Bing は入れない。
 // おすすめは Mojeek: Google/Bing の結果を借りず自前のクローラーと
@@ -222,10 +246,19 @@ async function applyStep(step) {
 
 async function finish() {
   await send("finish", {});
-  window.location.href = "about:home";
+  if (IS_WELCOME_WINDOW) {
+    // 独立ウィンドウを閉じ、後ろの通常ウィンドウへ戻る
+    // (復帰とフォーカスは TieFoxInit 側の unload ハンドラ)。
+    window.close();
+  } else {
+    window.location.href = "about:home";
+  }
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
+  if (IS_WELCOME_WINDOW) {
+    document.documentElement.classList.add("tiefox-welcome-window");
+  }
   buildDots();
   buildEngineList();
   render();
@@ -320,7 +353,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     const result = await send("import", {});
     if (result?.ok) {
       state.imported = true;
-      showNotice("インポート画面を開きました。終わったらこのタブに戻ってください。");
+      showNotice(
+        IS_WELCOME_WINDOW
+          ? "インポート画面を開きました。終わったらこのウィンドウに戻ってください。"
+          : "インポート画面を開きました。終わったらこのタブに戻ってください。"
+      );
     }
   });
 
