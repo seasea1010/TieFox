@@ -8,5 +8,5 @@
 # XPIProvider.installTieFoxBuiltinAddons registers it as a built-in
 # add-on from resource://tiefox-cookie/ at startup.
 browser.jar:
-%   resource tiefox-cookie %content/tiefox-extensions/cookie/
+%   resource tiefox-cookie %content/tiefox-extensions/cookie/  contentaccessible=yes
     content/tiefox-extensions/cookie/ (addon/**)
