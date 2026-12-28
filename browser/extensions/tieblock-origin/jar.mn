@@ -1,0 +1,11 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+# The addon/ tree is unpacked from the pinned XPI by the build
+# workflows before `mach build` (see build-windows.yml); it is not
+# committed. XPIProvider.installTieFoxBuiltinAddons registers it as a
+# built-in add-on from resource://tiefox-tieblock/ at startup.
+browser.jar:
+%   resource tiefox-tieblock %content/tiefox-extensions/tieblock/
+    content/tiefox-extensions/tieblock/ (addon/**)
