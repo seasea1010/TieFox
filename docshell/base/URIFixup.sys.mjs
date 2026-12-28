@@ -337,12 +337,25 @@ URIFixup.prototype = {
     // scheme:// form is intercepted: "host:port", "user:pass@host",
     // single-letter Windows drive paths and plain search terms keep
     // their existing handling, as do known external protocols.
+    // TieFox: the same for an explicit scheme without "//"
+    // ("foobar:page"). Excluded so ordinary input keeps working:
+    // host:port / user:pass@host (rest starts with a digit or the
+    // authority contains "@"), single-letter drive paths (scheme
+    // length check), and well-known search operators ("site:..." is
+    // a search, not a scheme).
+    const SEARCH_OPERATORS = new Set([
+      "site", "inurl", "intitle", "intext", "filetype", "ext",
+      "cache", "related", "define", "info", "link", "allinurl",
+      "allintitle", "allintext", "before", "after", "source",
+    ]);
     if (
       fixupFlags & FIXUP_FLAG_FIX_SCHEME_TYPOS &&
       AppConstants.platform != "android" &&
       scheme.length >= 2 &&
       !canHandleProtocol &&
-      /^[a-z][a-z0-9+.-]*:\/\//i.test(uriString)
+      !SEARCH_OPERATORS.has(scheme) &&
+      (/^[a-z][a-z0-9+.-]*:\/\//i.test(uriString) ||
+        /^[a-z][a-z0-9+-]*:[^\s/@][^\s]*$/i.test(uriString))
     ) {
       info.fixedURI = info.preferredURI = Services.io.newURI(
         "tiefox://error?reason=unknown-scheme&input=" +
