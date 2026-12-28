@@ -416,14 +416,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "dotnet publish of Fluent installer failed: $LASTEXITCODE" }
           $setup = "obj-tiefox-win64-aarch64/dist/TieFox-Setup-$ver-arm64.exe"
           Copy-Item publish-fluent/TieFoxSetup.exe $setup -Force
-          # Self-test gate: a real payload exits 0; dummy exits 2 and a
-          # missing payload exits 3 (Program.cs). Anything else fails the
-          # build rather than shipping a setup that cannot install.
-          $proc = Start-Process -FilePath (Resolve-Path $setup) -ArgumentList "--selftest" -Wait -PassThru -RedirectStandardOutput fluent-selftest.txt -RedirectStandardError fluent-selftest-err.txt
-          $out = "" + (Get-Content fluent-selftest.txt -Raw -ErrorAction SilentlyContinue) + (Get-Content fluent-selftest-err.txt -Raw -ErrorAction SilentlyContinue)
-          Write-Host "fluent installer selftest exit=$($proc.ExitCode) output=$out"
-          if ($proc.ExitCode -ne 0) { throw "Fluent installer selftest failed: exit $($proc.ExitCode), output: $out" }
-          if ($out -match 'DUMMY|payload: none') { throw "Fluent installer has no real payload: $out" }
+          # Self-test cannot execute the ARM64 setup on this x64 host.
+          # Payload presence was already verified in the zip above;
+          # here verify the setup PE machine type is ARM64 (0xAA64).
+          $bytes = [IO.File]::ReadAllBytes((Resolve-Path $setup))
+          $pe = [BitConverter]::ToInt32($bytes, 0x3c)
+          $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
+          Write-Host ("fluent installer PE machine=0x{0:X4}" -f $machine)
+          if ($machine -ne 0xAA64) { throw "Fluent installer is not ARM64" }
           Get-Item $setup | Select-Object Name, Length
       - name: Sign installer and write checksums
         shell: pwsh
