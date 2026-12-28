@@ -1858,6 +1858,29 @@ function adoptDetachedTorWindows(exceptWin = null) {
   }
 }
 
+function isTorTab(tab, containerId) {
+  return (
+    Number(tab?.getAttribute?.("usercontextid") || 0) === containerId ||
+    tab?.linkedBrowser?.contentPrincipal?.originAttributes
+      ?.userContextId === containerId
+  );
+}
+
+// Close the Tor tabs; close the window itself only when nothing
+// else lives in it. Adoption failure used to close the whole
+// window, taking unrelated private tabs with it.
+function closeTorTabsOrWindow(win, containerId) {
+  const tabs = [...(win.gBrowser?.tabs || [])];
+  const torTabs = tabs.filter(tab => isTorTab(tab, containerId));
+  if (torTabs.length && torTabs.length < tabs.length) {
+    for (const tab of torTabs) {
+      win.gBrowser.removeTab(tab);
+    }
+  } else {
+    win.close();
+  }
+}
+
 function maybeAdoptTorWindow(win) {
   const containerId = getIntPref(PREF_CONTAINER_ID, 0);
   if (!containerId || !win || win.closed || win.__tiefoxTorWindow) {
@@ -1866,18 +1889,49 @@ function maybeAdoptTorWindow(win) {
   if (!windowHasTorTab(win, containerId)) {
     return false;
   }
+  // Mixed window: a Tor tab dragged into an existing private
+  // window that already holds ordinary tabs. Adopting it would
+  // rebrand the window as Tor while those tabs keep browsing
+  // direct. Refuse: close the Tor tab(s), leave the rest alone.
+  // Blank/new-tab placeholders (a fresh detached window's initial
+  // tab) do not count as ordinary tabs and are removed below.
+  const BLANK_URIS = new Set([
+    "about:blank",
+    "about:newtab",
+    "about:home",
+    "about:privatebrowsing",
+  ]);
+  const otherTabs = [...(win.gBrowser?.tabs || [])].filter(
+    tab => !isTorTab(tab, containerId)
+  );
+  const ordinaryTabs = otherTabs.filter(
+    tab => !BLANK_URIS.has(tab?.linkedBrowser?.currentURI?.spec || "")
+  );
+  if (ordinaryTabs.length) {
+    try {
+      for (const tab of [...win.gBrowser.tabs]) {
+        if (isTorTab(tab, containerId)) {
+          win.gBrowser.removeTab(tab);
+        }
+      }
+      Services.prompt.alert(
+        win,
+        "Torタブ",
+        "Torタブは通常のタブがあるウィンドウへは移動できないため、" +
+          "安全のため閉じました。Torウィンドウから開き直してください。"
+      );
+    } catch (e) {
+      console.error("TieFox Tor: closing mixed-window Tor tab failed", e);
+    }
+    return false;
+  }
   if (!isPrivateWindow(win)) {
     // Tor container outside a private window: history would be kept
     // and the proxy filter dead-ends the traffic. Close those tabs
     // visibly instead of leaving a broken, misleading tab behind.
     try {
       for (const tab of [...win.gBrowser.tabs]) {
-        if (
-          Number(tab?.getAttribute?.("usercontextid") || 0) ===
-            containerId ||
-          tab?.linkedBrowser?.contentPrincipal?.originAttributes
-            ?.userContextId === containerId
-        ) {
+        if (isTorTab(tab, containerId)) {
           win.gBrowser.removeTab(tab);
         }
       }
@@ -1897,7 +1951,7 @@ function maybeAdoptTorWindow(win) {
     // No consent or no fail-closed filter: never leave a browsable
     // Tor-container window behind.
     try {
-      win.close();
+      closeTorTabsOrWindow(win, containerId);
       Services.prompt.alert(
         null,
         "Torタブ",
@@ -1906,6 +1960,13 @@ function maybeAdoptTorWindow(win) {
     } catch {}
     return false;
   }
+  // Drop blank placeholder tabs so no direct-browsing tab remains
+  // in the adopted Tor window.
+  try {
+    for (const tab of otherTabs) {
+      win.gBrowser.removeTab(tab);
+    }
+  } catch {}
   markTorWindow(win);
   applyRestrictions();
   attachWindowUI(win, containerId);
@@ -1918,7 +1979,7 @@ function maybeAdoptTorWindow(win) {
       .then(result => {
         if (!result.ok) {
           try {
-            win.close();
+            closeTorTabsOrWindow(win, containerId);
           } catch {}
           Services.prompt.alert(
             null,
