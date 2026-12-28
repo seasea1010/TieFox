@@ -222,10 +222,16 @@ function renderSummary() {
     "検索エンジン：" + (state.savedEngine || state.engine),
     "同期：" +
       (state.sync === "firefox"
-        ? "Firefox Sync（サインインは別途）"
+        ? "Firefox Sync（完了後にサインイン画面を開きます）"
         : "使わない"),
-    "インポート：" + (state.imported ? "画面を開きました" : "しない"),
-    "既定のブラウザ：" + (state.madeDefault ? "TieFoxに設定" : "変更なし"),
+    "インポート：" +
+      (state.imported ? "完了後に画面を開きます" : "しない"),
+    "既定のブラウザ：" +
+      (state.madeDefault
+        ? "TieFoxに設定済み"
+        : state.defaultRequested
+          ? "完了後に設定画面を開きます"
+          : "変更なし"),
   ];
   const summary = el("summary");
   summary.textContent = "";
@@ -353,50 +359,94 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   el("backButton").addEventListener("click", () => {
+    if (state.busy) {
+      return;
+    }
     state.step = Math.max(0, state.step - 1);
     render();
   });
 
   el("skipButton").addEventListener("click", async () => {
-    if (state.previouslyCompleted) {
-      // Re-opening about:welcome later: skipping must not overwrite
-      // the choices the user already made.
-      await finish();
+    if (state.busy) {
       return;
     }
-    // "あとで決める" means defer, not an all-off decision: record
-    // nothing, mark nothing completed, and close. Background
-    // services stay off (the defaults) and the welcome returns on
-    // next launch so the choice remains the user's to make.
-    showNotice(
-      "あとで決めることにしました。同意するまでバックグラウンド通信はオフのままです。次回起動時にまた聞きます。"
-    );
-    if (IS_WELCOME_WINDOW) {
-      window.close();
-    } else {
-      window.location.href = "about:home";
+    state.busy = true;
+    try {
+      if (state.previouslyCompleted) {
+        // Re-opening about:welcome later: skipping must not overwrite
+        // the choices the user already made.
+        await finish();
+        return;
+      }
+      // "あとで決める" means defer, not an all-off decision and not
+      // consent-less browsing: record nothing, mark nothing
+      // completed, and close. In the startup gate window, closing
+      // without completing quits TieFox (TieFoxInit enforces this
+      // for the x button too); background services stay off and the
+      // welcome returns on next launch.
+      if (
+        IS_WELCOME_WINDOW &&
+        !window.confirm(
+          "同意をあとで決める場合、TieFoxは終了します。" +
+            "次回起動時にまた聞きます。終了しますか？"
+        )
+      ) {
+        return;
+      }
+      showNotice(
+        "あとで決めることにしました。同意するまでバックグラウンド通信はオフのままです。次回起動時にまた聞きます。"
+      );
+      if (IS_WELCOME_WINDOW) {
+        window.close();
+      } else {
+        window.location.href = "about:home";
+      }
+    } finally {
+      state.busy = false;
     }
   });
 
   el("importButton").addEventListener("click", async () => {
-    const result = await send("import", {});
-    if (result?.ok) {
-      state.imported = true;
-      showNotice(
-        IS_WELCOME_WINDOW
-          ? "インポート画面を開きました。終わったらこのウィンドウに戻ってください。"
-          : "インポート画面を開きました。終わったらこのタブに戻ってください。"
-      );
+    if (state.busy) {
+      return;
+    }
+    state.busy = true;
+    el("importButton").disabled = true;
+    try {
+      const result = await send("import", {});
+      if (result?.ok) {
+        state.imported = true;
+        // The wizard opens after the modal gate closes, not behind it.
+        showNotice(
+          "インポート画面は、このウェルカムを完了したあとに開きます。"
+        );
+      }
+    } finally {
+      state.busy = false;
+      el("importButton").disabled = false;
     }
   });
 
   el("defaultButton").addEventListener("click", async () => {
-    const result = await send("defaultBrowser", {});
-    if (result?.ok) {
-      state.madeDefault = !!result.isDefaultBrowser;
-      el("defaultText").textContent = result.isDefaultBrowser
-        ? "TieFoxが既定のブラウザになりました。"
-        : "既定ブラウザの設定を開きました。OSの画面でTieFoxを選んでください。";
+    if (state.busy) {
+      return;
+    }
+    state.busy = true;
+    el("defaultButton").disabled = true;
+    try {
+      const result = await send("defaultBrowser", {});
+      if (result?.ok) {
+        state.madeDefault = !!result.isDefaultBrowser;
+        state.defaultRequested = !result.isDefaultBrowser;
+        el("defaultText").textContent = result.isDefaultBrowser
+          ? "TieFoxが既定のブラウザになりました。"
+          : "既定ブラウザの設定画面は、このウェルカムを完了したあとに開きます。OSの画面でTieFoxを選んでください。";
+      }
+    } finally {
+      state.busy = false;
+      if (!state.madeDefault) {
+        el("defaultButton").disabled = false;
+      }
     }
   });
 });
