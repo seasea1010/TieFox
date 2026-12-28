@@ -251,11 +251,14 @@ async function applyStep(step) {
   // Returns false when saving failed; the caller must not advance
   // or mark the welcome complete on a failed save.
   if (step === 1) {
-    const result = await send("consent", consentChoices());
+    // Capture before the await: checkboxes stay toggleable while the
+    // save is in flight, and the summary must show what was saved.
+    const choices = consentChoices();
+    const result = await send("consent", choices);
     if (!result?.ok) {
       return false;
     }
-    state.savedConsent = consentChoices();
+    state.savedConsent = choices;
   } else if (step === 2) {
     if (!state.engine) {
       // Current default is outside the candidate list and the user
@@ -264,11 +267,12 @@ async function applyStep(step) {
       state.savedEngine = state.currentEngine || null;
       return true;
     }
-    const result = await send("search", { engine: state.engine });
+    const chosenEngine = state.engine;
+    const result = await send("search", { engine: chosenEngine });
     if (!result?.ok) {
       return false;
     }
-    state.savedEngine = state.engine;
+    state.savedEngine = chosenEngine;
   } else if (step === 3) {
     state.sync =
       document.querySelector('input[name="sync"]:checked')?.value || "none";
@@ -312,7 +316,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     const result = await send("getState", {});
     if (result?.ok) {
       state.previouslyCompleted = !!result.completed;
-      if (result.completed && result.consent) {
+      // Restore a saved consent even when the welcome was never
+      // finished (consent saved, then closed): falling back to the
+      // HTML defaults would silently overwrite the earlier choice
+      // (e.g. security lists the user turned off back on).
+      if ((result.completed || result.consentVersion >= 1) && result.consent) {
         el("consentSecurity").checked = !!result.consent.securityLists;
         el("consentUpdates").checked = !!result.consent.updates;
         el("consentSuggest").checked = !!result.consent.searchSuggest;
