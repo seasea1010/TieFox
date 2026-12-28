@@ -18,7 +18,7 @@ category first-startup-new-profile resource:///modules/AboutNewTabResourceMappin
 
 # Browser global components initializing before UI startup
 # TieFoxInit first: pre-consent communication shutdown, Tor proxy
-# filter and site restriction must be registered before SessionStore
+# proxy-filter and site restriction must be registered before SessionStore
 # or any other consumer can restore/load anything (BUGCHECK15).
 category browser-before-ui-startup resource:///modules/TieFoxInit.sys.mjs TieFoxInit.init
 category browser-before-ui-startup resource:///modules/sessionstore/SessionStore.sys.mjs SessionStore.init
