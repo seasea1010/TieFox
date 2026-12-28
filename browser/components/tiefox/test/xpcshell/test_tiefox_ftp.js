@@ -212,5 +212,8 @@ add_task(function test_dangerous_extension() {
   Assert.equal(ftpDangerousExtension("SETUP.MSI "), "msi");
   Assert.equal(ftpDangerousExtension("photo.jpg"), null);
   Assert.ok(isDangerousFtpDownloadName("addon.xpi"));
+  Assert.equal(ftpDangerousExtension("app.msixbundle"), "msixbundle");
+  Assert.equal(ftpDangerousExtension("app.apk"), "apk");
+  Assert.equal(ftpDangerousExtension("help.chm"), "chm");
   Assert.ok(!isDangerousFtpDownloadName("notes.txt"));
 });
