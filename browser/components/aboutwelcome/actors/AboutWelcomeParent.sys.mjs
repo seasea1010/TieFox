@@ -306,16 +306,19 @@ async function handleTieFoxAction(data, browser) {
           );
         }
         // OCSP follows the same consent: on only with security lists.
-        Services.prefs.setIntPref(
-          "security.OCSP.enabled",
-          securityLists ? 1 : 0
-        );
+        // (security.OCSP.enabled is a bool pref; setIntPref threw and
+        // aborted the rest of the consent save.)
+        tiefoxSetBool("security.OCSP.enabled", securityLists);
         tiefoxSetBool("browser.safebrowsing.malware.enabled", securityLists);
         tiefoxSetBool("browser.safebrowsing.phishing.enabled", securityLists);
-        tiefoxSetBool(
-          "browser.safebrowsing.downloads.remote.enabled",
-          securityLists
-        );
+        // Remote download checks send download metadata to Google
+        // and need a Safe Browsing API key TieFox does not ship;
+        // keep them off instead of pretending consent enables them.
+        tiefoxSetBool("browser.safebrowsing.downloads.remote.enabled", false);
+        // Remote Settings consent must not enable Nimbus experiments.
+        tiefoxSetBool("nimbus.experiments.enabled", false);
+        tiefoxSetBool("nimbus.rollouts.enabled", false);
+        tiefoxSetBool("app.shield.optoutstudies.enabled", false);
         // Extension / system add-on update checks.
         tiefoxSetBool("extensions.update.enabled", updates);
         tiefoxSetBool("extensions.systemAddon.update.enabled", updates);
