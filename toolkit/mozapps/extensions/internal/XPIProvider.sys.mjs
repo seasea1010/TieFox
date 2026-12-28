@@ -2803,6 +2803,7 @@ export var XPIProvider = {
           "1.4.2",
           "resource://default-theme/"
         );
+        this.installTieFoxBuiltinAddons();
       }
 
       resolveProviderReady(Promise.all(this.startupPromises));
@@ -3321,6 +3322,79 @@ export var XPIProvider = {
       }
     }
     return installed;
+  },
+
+  // TieFox standard blockers are built-in add-ons (browser/extensions/
+  // {tieblock-origin,ublock-origin}, packed into browser.jar by jar.mn
+  // and unpacked there by the build workflows before `mach build`), not
+  // distribution/extensions copies: built-in location add-ons show in
+  // about:addons and the extensions panel, can be disabled, and cannot
+  // be uninstalled. Keep versions in sync with the pinned XPI manifests;
+  // the workflows fail the build if they drift.
+  installTieFoxBuiltinAddons() {
+    const addons = [
+      {
+        id: "tieblock-origin@seasea1010.github.io",
+        version: "1.77.5.1103",
+        base: "resource://tiefox-tieblock/",
+      },
+      {
+        id: "uBlock0@raymondhill.net",
+        version: "1.78.2",
+        base: "resource://tiefox-ublock/",
+      },
+    ];
+    if (!(lazy.enabledScopes & BuiltInLocation.scope)) {
+      return;
+    }
+    for (let { id, version, base } of addons) {
+      // Never let a leftover distribution copy be (re)installed into
+      // the profile, where it would shadow the built-in add-on.
+      Services.prefs.setBoolPref(PREF_BRANCH_INSTALLED_ADDON + id, true);
+      let shadow = XPIStates.findAddon(id);
+      let existing = BuiltInLocation.get(id);
+      if (
+        shadow?.location === BuiltInLocation &&
+        existing?.version === version
+      ) {
+        continue;
+      }
+      let installed = (async () => {
+        let manifest = await fetch(base + "manifest.json").catch(() => null);
+        if (!manifest?.ok) {
+          logger.warn(`Built-in add-on ${id} not packed in this build; skipping`);
+          return null;
+        }
+        let wasUserDisabled = false;
+        if (shadow && shadow.location !== BuiltInLocation) {
+          // Migrate a profile copy installed by the old distribution
+          // wiring. Remove its database/state/file entries directly
+          // (no uninstall listeners) so extension storage survives.
+          XPIExports.XPIDatabase.syncLoadDB(false);
+          let old = await XPIExports.XPIDatabase.getVisibleAddonForID(id);
+          if (old && old.location !== BuiltInLocation) {
+            wasUserDisabled = old.userDisabled;
+            XPIExports.XPIDatabase.removeAddonMetadata(old);
+            old.location.removeAddon(id);
+            old.location.installer?.uninstallAddon(id);
+            XPIStates.save();
+            logger.warn(
+              `Migrated ${id} from ${old.location.name} to built-in location`
+            );
+          }
+        }
+        let addon = await this.installBuiltinAddon(base);
+        if (wasUserDisabled && addon && !addon.userDisabled) {
+          addon.userDisabled = true;
+        }
+        return addon;
+      })();
+      this.startupPromises.push(installed);
+      lazy.AsyncShutdown.appShutdownConfirmed.addBlocker(
+        `installTieFoxBuiltinAddons: ${id}`,
+        installed
+      );
+    }
   },
 
   getDependentAddons(aAddon) {
