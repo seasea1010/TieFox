@@ -230,3 +230,23 @@ code {
     text-align: center;
   }
 }
+
+/* 独立ウィンドウ表示: カードを窓いっぱいに広げ、タブ内ページでは
+   なく単体の設定ウィンドウらしく見せる。 */
+html.tiefox-welcome-window body {
+  padding: 0;
+  background: var(--card);
+}
+
+html.tiefox-welcome-window .card {
+  max-width: none;
+  min-height: 100vh;
+  border: none;
+  border-radius: 0;
+}
+
+html.tiefox-welcome-window .card > * {
+  max-width: 680px;
+  margin-left: auto;
+  margin-right: auto;
+}
