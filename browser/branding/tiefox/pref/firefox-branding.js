@@ -340,3 +340,24 @@ pref("tiefox.ftp.anonymousPassword", "tiefox@");
 pref("tiefox.ftp.connectTimeoutSec", 30);
 pref("tiefox.ftp.readTimeoutSec", 60);
 pref("tiefox.ftp.maxListingBytes", 4194304);
+
+// --- BUGCHECK10 follow-up ---
+// Consent-gated prefs must never flip via Sync from another device.
+pref("services.sync.prefs.sync.app.shield.optoutstudies.enabled", false);
+pref("services.sync.prefs.sync.nimbus.rollouts.enabled", false);
+pref("services.sync.prefs.sync.browser.safebrowsing.malware.enabled", false);
+pref("services.sync.prefs.sync.browser.safebrowsing.phishing.enabled", false);
+pref("services.sync.prefs.sync.browser.safebrowsing.downloads.enabled", false);
+pref("services.sync.prefs.sync.browser.safebrowsing.downloads.remote.block_potentially_unwanted", false);
+pref("services.sync.prefs.sync.extensions.update.enabled", false);
+pref("services.sync.prefs.sync.browser.search.update", false);
+pref("services.sync.prefs.sync.browser.urlbar.suggest.searches", false);
+pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.showSponsored", false);
+pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.showSponsoredTopSites", false);
+pref("messaging-system.rsexperimentloader.enabled", false);
+pref("browser.preferences.experimental.hidden", true);
+// Language-pack list fetching is background communication: explicit
+// opt-in in Settings > Languages, default off.
+pref("intl.multilingual.downloadEnabled", false);
+// Welcome modal kill switch (modal by default; see TieFoxInit).
+pref("tiefox.welcome.modal.enabled", true);
