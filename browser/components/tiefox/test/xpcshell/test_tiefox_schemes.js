@@ -4,7 +4,7 @@
 
 "use strict";
 
-const { resolveInternalSpec, INTERNAL_SCHEMES } = ChromeUtils.importESModule(
+const { resolveInternalSpec, checkInternalLoad, INTERNAL_SCHEMES } = ChromeUtils.importESModule(
   "moz-src:///browser/components/tiefox/TieFoxSchemes.sys.mjs"
 );
 
@@ -27,6 +27,11 @@ const KNOWN = new Set([
   "tiefox-about",
   "tiefox-error",
   "versions",
+  "shields",
+  "tie-game",
+  "tieblock",
+  "easter-video",
+  "protections",
 ]);
 const OPTS = { moduleExists: name => KNOWN.has(name) };
 
@@ -120,6 +125,44 @@ add_task(function test_handlers_registered() {
     Assert.ok(
       !(flags & Ci.nsIAboutModule.URI_SAFE_FOR_UNTRUSTED_CONTENT),
       "about:" + page + " must stay privileged"
+    );
+  }
+});
+
+add_task(function test_tiefox_own_pages() {
+  Assert.equal(
+    resolveInternalSpec("tiefox://shields", OPTS).aboutSpec,
+    "about:shields"
+  );
+  Assert.equal(
+    resolveInternalSpec("tiefox://tie-game", OPTS).aboutSpec,
+    "about:tie-game"
+  );
+  Assert.equal(
+    resolveInternalSpec("tiefox://tieblock", OPTS).aboutSpec,
+    "about:tieblock"
+  );
+  Assert.equal(
+    resolveInternalSpec("tiefox://easter-video", OPTS).aboutSpec,
+    "about:easter-video"
+  );
+});
+
+add_task(function test_external_gate_beats_safe_flag() {
+  // about:logins / about:protections carry
+  // URI_SAFE_FOR_UNTRUSTED_CONTENT; external loads must still be
+  // refused before that flag is consulted.
+  for (const page of ["logins", "protections", "shields", "tieblock"]) {
+    const resolved = resolveInternalSpec("tiefox://" + page, OPTS);
+    Assert.ok(resolved.ok, page);
+    const refused = checkInternalLoad(resolved, {
+      loadTriggeredFromExternal: true,
+      triggeringPrincipal: { isSystemPrincipal: true },
+      externalContentPolicyType: Ci.nsIContentPolicy.TYPE_DOCUMENT,
+    });
+    Assert.ok(
+      refused && refused.startsWith("about:tiefox-error?"),
+      page + " must be refused for external loads, got " + refused
     );
   }
 });
