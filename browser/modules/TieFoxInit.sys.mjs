@@ -46,6 +46,9 @@ ChromeUtils.defineESModuleGetters(lazy, {
   TieFoxSpecialExtensions:
     "resource://gre/modules/addons/TieFoxSpecialExtensions.sys.mjs",
   AddonManager: "resource://gre/modules/AddonManager.sys.mjs",
+  // lazy.SearchService no longer exists; the search service is this
+  // module singleton (same import AboutWelcomeParent uses).
+  SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
 });
 
 // ---------------------------------------------------------------------
@@ -238,7 +241,8 @@ async function syncBuiltinHolds() {
         Services.prefs.setBoolPref(heldPref, true);
         let addon = await lazy.AddonManager.getAddonByID(id);
         if (addon && !addon.userDisabled) {
-          addon.userDisabled = true;
+          // AddonWrapper.userDisabled is getter-only.
+          await addon.disable({ allowSystemAddons: true });
         }
       }
     } else if (Services.prefs.getBoolPref(heldPref, false)) {
@@ -246,7 +250,7 @@ async function syncBuiltinHolds() {
       if (!addon) {
         throw new Error(`built-in add-on not found: ${id}`);
       }
-      addon.userDisabled = false;
+      await addon.enable({ allowSystemAddons: true });
       Services.prefs.clearUserPref(heldPref);
     }
   }
@@ -471,8 +475,8 @@ const INIT_STEPS = [
       }
       searchCleanupStarted = true;
       try {
-        await Services.search.init();
-        const engines = await Services.search.getEngines();
+        await lazy.SearchService.init();
+        const engines = await lazy.SearchService.getEngines();
         // Explicit preference order; a partial-name match in list
         // order could Google-ify the default as a cleanup side
         // effect.
@@ -490,14 +494,25 @@ const INIT_STEPS = [
         // DuckDuckGo, so match it until the user chooses. Cover the
         // private default too.
         if (!welcomeCompleted()) {
-          const ddg = Services.search.getEngineByName("DuckDuckGo");
-          if (ddg && Services.search.defaultEngine?.name === "Google") {
-            Services.search.defaultEngine = ddg;
-          }
-          if (ddg && Services.search.defaultPrivateEngine?.name === "Google") {
-            await Services.search.setDefaultPrivate(
+          const ddg = lazy.SearchService.getEngineByName("DuckDuckGo");
+          if (ddg && lazy.SearchService.defaultEngine?.name === "Google") {
+            // defaultEngine is getter-only; setDefault is the setter.
+            await lazy.SearchService.setDefault(
               ddg,
-              Services.search.CHANGE_REASON.USER
+              lazy.SearchService.CHANGE_REASON.USER
+            );
+          }
+          if (
+            ddg &&
+            Services.prefs.getBoolPref(
+              "browser.search.separatePrivateDefault",
+              false
+            ) &&
+            lazy.SearchService.defaultPrivateEngine?.name === "Google"
+          ) {
+            await lazy.SearchService.setDefaultPrivate(
+              ddg,
+              lazy.SearchService.CHANGE_REASON.USER
             );
           }
         }
@@ -522,22 +537,34 @@ const INIT_STEPS = [
           if (!excluded) {
             continue;
           }
-          if (Services.search.defaultEngine?.name === engine.name) {
+          if (lazy.SearchService.defaultEngine?.name === engine.name) {
             const fallback = pickFallback(engine);
             if (fallback) {
-              Services.search.defaultEngine = fallback;
-            }
-          }
-          if (Services.search.defaultPrivateEngine?.name === engine.name) {
-            const fallback = pickFallback(engine);
-            if (fallback) {
-              await Services.search.setDefaultPrivate(
+              await lazy.SearchService.setDefault(
                 fallback,
-                Services.search.CHANGE_REASON.USER
+                lazy.SearchService.CHANGE_REASON.USER
               );
             }
           }
-          await Services.search.removeEngine(engine);
+          if (
+            Services.prefs.getBoolPref(
+              "browser.search.separatePrivateDefault",
+              false
+            ) &&
+            lazy.SearchService.defaultPrivateEngine?.name === engine.name
+          ) {
+            const fallback = pickFallback(engine);
+            if (fallback) {
+              await lazy.SearchService.setDefaultPrivate(
+                fallback,
+                lazy.SearchService.CHANGE_REASON.USER
+              );
+            }
+          }
+          await lazy.SearchService.removeEngine(
+            engine,
+            lazy.SearchService.CHANGE_REASON.CONFIG
+          );
         }
         Services.prefs.setBoolPref(
           "tiefox.search.excludedEnginesCleaned.v1",
