@@ -32,7 +32,13 @@ jobs:
           git clone --filter=blob:none --sparse https://github.com/mozilla-l10n/firefox-l10n.git l10n
           cd l10n && git sparse-checkout set ja && git checkout 7098ff573b1c7bd1983e7fbb8ac33f18717a923f
           cd .. && mkdir -p browser/branding/tiefox/locales/ja && cp -rn browser/branding/tiefox/locales/en-US/. browser/branding/tiefox/locales/ja/
+          # The cp above must not silently turn branding English: the
+          # in-repo ja brand.ftl has to be the one that survived.
+          grep -q "TieFoxはMozillaとは無関係" browser/branding/tiefox/locales/ja/brand.ftl || { echo "::error::ja branding brand.ftl missing or English"; exit 1; }
           python3 tiefox/l10n-ja-overrides/apply.py l10n
+          # No en-US fallback locale is packaged: any browser message
+          # without a ja counterpart would render as an empty label.
+          python3 tiefox/l10n-ja-overrides/check_missing.py l10n .
           # DevTools Japanese must actually be in the fetched l10n
           # (BUGCHECK15-15): without this, a broken sparse checkout
           # ships English DevTools silently.
@@ -103,7 +109,16 @@ jobs:
       - name: Build
         run: |
           export PATH="$(brew --prefix llvm)/bin:$PATH" MOZCONFIG=$PWD/tiefox/mozconfig.macos MOZBUILD_STATE_PATH=$PWD/mozbuild
-          grep -q "with-wasi-sysroot" tiefox/mozconfig.macos || printf 'ac_add_options --with-wasi-sysroot=%s\nac_add_options --with-l10n-base=%s/l10n\nac_add_options --enable-ui-locale=ja\n' "$WASI_SYSROOT_PATH" "$PWD" >> tiefox/mozconfig.macos
+          # Same contract as Windows: static options (including
+          # --enable-ui-locale=ja) live in the mozconfig, machine
+          # paths come via environment. The old printf-append meant
+          # a wasi line landing first silently produced an English
+          # build; assert instead of appending.
+          export WASI_SYSROOT="$WASI_SYSROOT_PATH" L10NBASEDIR="$PWD/l10n"
+          test -d "$L10NBASEDIR/ja" || { echo "::error::L10NBASEDIR has no ja checkout: $L10NBASEDIR"; exit 1; }
+          test -d "$WASI_SYSROOT/include" || { echo "::error::WASI_SYSROOT invalid: $WASI_SYSROOT"; exit 1; }
+          grep -Eq '^ac_add_options --enable-ui-locale=ja' tiefox/mozconfig.macos || { echo "::error::--enable-ui-locale=ja missing from mozconfig.macos (English build)"; exit 1; }
+          cat tiefox/mozconfig.macos
           python3 - <<'PYEOF'
           import json, sys
           provider = open("toolkit/mozapps/extensions/internal/XPIProvider.sys.mjs").read()
@@ -142,6 +157,7 @@ jobs:
         run: |
           export PATH="$(brew --prefix llvm)/bin:$PATH" MOZCONFIG=$PWD/tiefox/mozconfig.macos MOZBUILD_STATE_PATH=$PWD/mozbuild
           APP=$(ls -d obj-tiefox-macos/dist/bin/*.app | head -1); for x in content/tiefox-extensions/tieblock/manifest.json content/tiefox-extensions/ublock/manifest.json content/tiefox-extensions/cookie/manifest.json; do python3 -m zipfile -l "$APP/Contents/Resources/browser/omni.ja" | grep -q "$x" || { echo "::error::built-in add-on missing from browser omni.ja: $x"; exit 1; }; echo "built-in add-on in omni.ja: $x"; done
+          python3 -m zipfile -l "$APP/Contents/Resources/browser/omni.ja" > omni-list.txt; grep -Eq "(^|/)ja/.*browser\.ftl" omni-list.txt || { echo "::error::ja browser.ftl missing from browser omni.ja (English build?)"; grep -i "browser.ftl" omni-list.txt | head; exit 1; }; grep -Eq "(^|/)ja/.*brand\.ftl" omni-list.txt || { echo "::error::ja brand.ftl missing from browser omni.ja"; exit 1; }; echo "ja locale present in omni.ja"
           time ./mach package
           VER=$(cat browser/config/version.txt); count=$(ls obj-tiefox-macos/dist/*.dmg | wc -l); test "$count" = 1 || { echo "::error::expected exactly one dmg, found $count"; ls -lh obj-tiefox-macos/dist/*.dmg; exit 1; }; mv obj-tiefox-macos/dist/*.dmg "obj-tiefox-macos/dist/TieFox-$VER.dmg"; ls -lh obj-tiefox-macos/dist/TieFox-*.dmg
           (cd obj-tiefox-macos/dist && shasum -a 256 TieFox-$VER.dmg > SHA256SUMS.txt && cat SHA256SUMS.txt)
