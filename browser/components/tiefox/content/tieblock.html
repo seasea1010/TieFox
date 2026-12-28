@@ -1,0 +1,40 @@
+<!doctype html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src chrome:; object-src 'none'; base-uri 'none'"
+    />
+    <title>Tieblock Origin - TieFox</title>
+    <link rel="icon" type="image/png" href="chrome://branding/content/icon32.png" />
+    <link rel="stylesheet" href="chrome://browser/content/tiefox/tiefox.css" />
+    <script defer src="chrome://browser/content/tiefox/tieblock.js"></script>
+  </head>
+  <body>
+    <main>
+      <header class="tf-hero">
+        <h1>Tieblock Origin</h1>
+        <p class="lede">
+          TieFox標準の広告・トラッカーブロッカーです。組み込み拡張として
+          入っているため削除はできませんが、無効化はできます。
+          uBlock Originも組み込まれていますが、二重ブロックを避けるため
+          既定では無効です（使う場合はどちらか一方だけ有効にしてください）。
+        </p>
+      </header>
+      <section class="tf-card">
+        <h2>状態</h2>
+        <div id="addons">読み込んでいます…</div>
+        <p id="status" role="status"></p>
+        <p>
+          <a href="tiefox://extensions">拡張機能の一覧を開く</a> /
+          <a href="tiefox://shields">TieShields設定を開く</a>
+        </p>
+      </section>
+    </main>
+  </body>
+</html>
