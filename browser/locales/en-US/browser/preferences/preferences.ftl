@@ -2711,3 +2711,11 @@ tieshields-referrer-cap =
 tieshields-native-engine =
     .label = Native adblock engine (adblock-rust)
     .description = Blocks with the built-in engine instead of, or in addition to, Tieblock Origin. Running both can double-filter and break sites. May need a restart to take effect.
+
+tieshields-farbling =
+    .label = Fingerprint randomization (farbling)
+    .description = Randomize canvas, audio and similar fingerprint surfaces per session. Timezone and language are also spoofed, which can break some sites.
+
+tiefox-language-download-enabled =
+    .label = Allow fetching and downloading language packs
+    .description = When on, the list of available languages is fetched from Mozilla servers. While off, no language-related network requests are made.
