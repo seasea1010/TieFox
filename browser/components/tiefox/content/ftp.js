@@ -18,6 +18,8 @@
     parentFtpPath,
     formatFtpSize,
     TieFoxFtpClient,
+    stashFtpCredential,
+    takeFtpCredential,
   } = ChromeUtils.importESModule(
     "moz-src:///browser/components/tiefox/TieFoxFtp.sys.mjs"
   );
@@ -25,15 +27,20 @@
   const $ = id => document.getElementById(id);
   const params = new URLSearchParams(location.search);
   const parsed = parseFtpUrl(params.get("url") || "");
-  let username = params.get("user") || "";
-  let password = params.get("pass") || "";
+  // Credentials arrive via the one-time in-memory stash, never in
+  // the URL. Taking the token destroys it.
+  const stashed = params.get("cred")
+    ? takeFtpCredential(params.get("cred"))
+    : null;
+  let username = stashed?.username || "";
+  let password = stashed?.password || "";
+  const cameFromUrlCredential = !!stashed;
   let client = null;
   let currentDir = parsed ? parsed.path : "/";
   let currentEntries = [];
 
-  // The password arrived once in the query so ftp://user:pass@host/
-  // links work. Scrub it from the visible address right away; it is
-  // kept only in this closure and never stored anywhere.
+  // Scrub the query (including the one-time token) from the visible
+  // address right away; credentials live only in this closure.
   try {
     history.replaceState(null, "", displayFtpUrl(parsed));
   } catch {}
@@ -86,18 +93,15 @@
     // restriction list and TieShields checks all run again.
     let target = { ...parsed, path };
     let url = displayFtpUrl(target);
-    if (username && username !== "anonymous") {
-      // Carry the login in the URL only when the user typed it that
-      // way originally; a form login stays in this page instead.
-      if (params.get("user")) {
-        url = url.replace(
-          "://",
-          "://" +
-            encodeURIComponent(username) +
-            (password ? ":" + encodeURIComponent(password) : "") +
-            "@"
-        );
-      }
+    if (username && username !== "anonymous" && cameFromUrlCredential) {
+      // Carry the login to the next directory through the one-time
+      // stash again -- never by re-embedding the password in the
+      // URL, where history/session restore would keep it. The
+      // fragment carries only the expiring one-time token. Form
+      // logins stay in this page instead.
+      url +=
+        "#tiefox-cred=" +
+        encodeURIComponent(stashFtpCredential(username, password));
     }
     location.href = url;
   }
@@ -359,6 +363,15 @@
         "TieShields の設定により、平文 FTP から FTPS へ切り替えました。";
     }
 
+    // Link-triggered loads do not auto-connect: show the form so
+    // connecting is an explicit user action.
+    if (params.get("autoconnect") === "0") {
+      showLoginForm();
+      setStatus(
+        "リンクから開かれたFTPアドレスです。接続する場合はログインしてください。"
+      );
+      return;
+    }
     // A named user without a password gets the form first, so we
     // never send an empty password by accident.
     if (username && username !== "anonymous" && !password) {
