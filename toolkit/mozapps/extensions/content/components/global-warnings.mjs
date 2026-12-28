@@ -52,55 +52,63 @@ class GlobalWarnings extends MessageBarStackElement {
   }
 
   // TieFox: the special-frame warning bar is independent of the
-  // other global warnings and stays visible whenever a grant exists
-  // and the master switch is on. Hardcoded Japanese for Phase 1.
+  // other global warnings and stays visible whenever a grant record
+  // exists. It is deliberately NOT dismissable and carries a revoke
+  // button per grant (BUGCHECK15-15): a hidden=true special-frame
+  // extension, a grant on a built-in-location add-on, or a grant
+  // whose add-on was uninstalled has no reachable details page, so
+  // this bar is the revoke UI of last resort and must not be
+  // closable into unreachability. Hardcoded Japanese for Phase 1.
   refreshTieFoxSpecialWarning() {
     let existing = this.querySelector(
       '[warning-type="tiefox-special"]'
     );
-    if (!TieFoxSpecialExtensions.hasAnyGrant()) {
+    let entries = TieFoxSpecialExtensions.listEntries();
+    if (!entries.length) {
       existing?.remove();
       return;
     }
-    // Dismissible for the current grant set: closing the bar
-    // remembers this exact set; any grant change shows it again.
-    let signature = TieFoxSpecialExtensions.listEntries()
-      .map(e => `${e.id}@${e.version}@${e.grantedAt || ""}`)
-      .sort()
-      .join(",");
-    if (
-      Services.prefs.getStringPref(
-        "tiefox.specialExtensions.warningDismissedFor",
-        ""
-      ) === signature
-    ) {
-      existing?.remove();
-      return;
-    }
-    let names = TieFoxSpecialExtensions.listEntries()
+    let names = entries
       .map(e => `${e.name || e.id} ${e.version || ""}`.trim())
       .join("、");
     let message =
       `TieFox 特別枠の拡張が有効です（${names}）。` +
       TieFoxSpecialExtensions.WARNING_JA +
-      "無効化は各拡張の詳細画面で取り消すか、設定 " +
-      "tiefox.specialExtensions.enabled を false にしてください" +
+      (TieFoxSpecialExtensions.enabled
+        ? ""
+        : "（現在マスタースイッチはOFFで特権は止まっていますが、同意記録は残っています。）") +
+      "取り消しは右のボタンか、各拡張の詳細画面からできます" +
       "（反映は再起動後）。";
-    if (existing) {
-      existing.setAttribute("message", message);
-      return;
-    }
+    // Rebuild each time so revoke buttons always match the grant set.
+    existing?.remove();
     let bar = document.createElement("moz-message-bar");
     bar.setAttribute("warning-type", "tiefox-special");
     bar.setAttribute("message", message);
-    bar.setAttribute("dismissable", "true");
-    bar.addEventListener("message-bar:user-dismissed", () => {
-      Services.prefs.setStringPref(
-        "tiefox.specialExtensions.warningDismissedFor",
-        signature
-      );
-      bar.remove();
-    });
+    for (let entry of entries) {
+      let button = document.createElement("button");
+      button.setAttribute("slot", "actions");
+      button.textContent = `「${entry.name || entry.id}」の特別枠を取り消す`;
+      button.addEventListener("click", () => {
+        if (
+          !Services.prompt.confirm(
+            window,
+            "TieFox 特別枠",
+            `「${entry.name || entry.id}」(${entry.id}) の特別枠の同意を取り消しますか？` +
+              "特権を完全に外すには再起動が必要です。"
+          )
+        ) {
+          return;
+        }
+        TieFoxSpecialExtensions.revoke(entry.id);
+        this.refreshTieFoxSpecialWarning();
+        Services.prompt.alert(
+          window,
+          "TieFox 特別枠",
+          "特別枠を取り消しました。特権を完全に外すには再起動が必要です。"
+        );
+      });
+      bar.appendChild(button);
+    }
     this.appendChild(bar);
   }
 
