@@ -716,7 +716,7 @@ export const TieFoxInit = {
     win.addEventListener("TabSelect", clearBuffer);
     win.addEventListener("keydown", event => {
       try {
-        if (event.ctrlKey || event.metaKey || event.altKey) {
+        if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) {
           buffer = "";
           return;
         }
@@ -769,8 +769,12 @@ export const TieFoxInit = {
           if (!lazy.TieFoxEasterEggs.isEnabled()) {
             return;
           }
-          lazy.TieFoxEasterEggs.unlock("muse-command", win);
-          win.openTrustedLinkIn?.("about:tiefox", "tab");
+          // Open the Tai page only on the first unlock. Reopening
+          // a tab every time the letters happen to be typed in
+          // chrome focus was the reported misfire.
+          if (lazy.TieFoxEasterEggs.unlock("muse-command", win)) {
+            win.openTrustedLinkIn?.("about:tiefox", "tab");
+          }
         }
       } catch {}
     });
