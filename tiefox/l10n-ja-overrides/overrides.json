@@ -5756,15 +5756,15 @@
  {
   "file": "browser/browser/newtab/onboarding.ftl",
   "key": "onboarding-gratitude-security-and-privacy-subtitle",
-  "ja": "Mozilla Foundation が支援する { -brand-short-name } をご利用いただきありがとうございます。皆さまの支援により、インターネットをすべての人にとって安全で使いやすいものにする取り組みを続けています。",
-  "reason": "不自然な直訳",
+  "ja": "{ -brand-short-name } をご利用いただきありがとうございます。TieFoxはseasea1010が個人で開発しているブラウザで、Mozillaとは関係ありません。",
+  "reason": "ブランド置換でMozilla支援という嘘文になっていたため実態に修正",
   "before": "Mozilla Foundation による { -brand-short-name } をご使用くださりありがとうございます。あなたのご支援によって、私たちはインターネットをすべての人々のために安全でアクセシブルなものにすることができます。"
  },
  {
   "file": "browser/browser/newtab/onboarding.ftl",
   "key": "onboarding-refresh-gratitude-subtitle",
-  "ja": "{ -brand-short-name } をご利用いただきありがとうございます。非営利団体が支援する唯一の主要ブラウザーです。皆さまの支援により、インターネットをすべての人にとって安全で使いやすいものにする取り組みを続けています。",
-  "reason": "不自然な直訳",
+  "ja": "{ -brand-short-name } をご利用いただきありがとうございます。TieFoxはseasea1010が個人で開発しているブラウザで、Mozillaとは関係ありません。",
+  "reason": "ブランド置換で非営利支援という嘘文になっていたため実態に修正",
   "before": "{ -brand-short-name } をご使用いただきありがとうございます。非営利で支持された唯一のメジャーブラウザーです。あなたのご支援により、私たちはインターネットを安全ですべての人々がアクセスできるようにすることができます。"
  },
  {
@@ -6011,5 +6011,12 @@
   "ja": "tieshields-global-native-engine =\n    .label = ネイティブ広告ブロックエンジン（adblock-rust）",
   "add": true,
   "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/preferences/preferences.ftl",
+  "key": "browser-language-fetch-error",
+  "ja": "browser-language-fetch-error =\n    .message = ダウンロードできる言語の一覧を読み込めませんでした。接続を確認して、このページを開き直してください。",
+  "reason": "TieFox独自文字列でjaが無く空表示になっていた",
+  "add": true
  }
 ]
