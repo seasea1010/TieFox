@@ -16,7 +16,36 @@ const CONDITIONS = [
   ["morning6", "朝6時"],
 ];
 
+function isPrivateWindow() {
+  try {
+    const { PrivateBrowsingUtils } = ChromeUtils.importESModule(
+      "resource://gre/modules/PrivateBrowsingUtils.sys.mjs"
+    );
+    return PrivateBrowsingUtils.isContentWindowPrivate(window);
+  } catch {
+    return false;
+  }
+}
+
 function render() {
+  if (isPrivateWindow()) {
+    // No profile state leaks into a private window, and nothing
+    // here can mutate it (reset/try are disabled below).
+    document.getElementById("debug-progress").textContent =
+      "プライベートウィンドウでは実績の状態を表示・変更しません。通常ウィンドウで開いてください。";
+    document.getElementById("egg-rows").textContent = "";
+    document.getElementById("reset-achievements").disabled = true;
+    for (const button of document.querySelectorAll(
+      "#condition-buttons button"
+    )) {
+      button.disabled = true;
+    }
+    return;
+  }
+  if (!TieFoxEasterEggs.isEnabled()) {
+    document.getElementById("simulate-status").textContent =
+      "隠し演出と実績が無効化されています（TieFox設定で有効化できます）。試すボタンは動きません。";
+  }
   const unlocked = new Set(TieFoxEasterEggs.unlockedIds());
   const { unlocked: count, total, percent } = TieFoxEasterEggs.progress();
   document.getElementById("debug-progress").textContent =
@@ -80,9 +109,17 @@ for (const [condition, label] of CONDITIONS) {
 document
   .getElementById("reset-achievements")
   .addEventListener("click", () => {
-    TieFoxEasterEggs.reset();
-    document.getElementById("reset-status").textContent =
-      "実績をリセットしました";
+    if (
+      !window.confirm(
+        "達成済みの実績をすべてリセットしますか？この操作は戻せません。"
+      )
+    ) {
+      return;
+    }
+    const done = TieFoxEasterEggs.reset(window);
+    document.getElementById("reset-status").textContent = done
+      ? "実績をリセットしました"
+      : "リセットできませんでした（プライベートウィンドウでは実行できません）";
     render();
   });
 
