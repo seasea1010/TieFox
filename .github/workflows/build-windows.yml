@@ -244,12 +244,38 @@ jobs:
           PYEOF
           time ./mach build
           sccache --show-stats || true
+      - name: Built-in add-on version sync + startup smoke
+        shell: bash
+        run: |
+          # Versions live in three places (pinned XPI manifest,
+          # workflow assert, XPIProvider). Fail if XPIProvider drifts
+          # from the manifests actually packed.
+          python3 - <<'PYEOF'
+          import json, re, sys
+          provider = open("toolkit/mozapps/extensions/internal/XPIProvider.sys.mjs").read()
+          for name, path in [("tieblock", "browser/extensions/tieblock-origin/addon/manifest.json"),
+                             ("ublock", "browser/extensions/ublock-origin/addon/manifest.json"),
+                             ("cookie", "browser/extensions/cookie-switcher/addon/manifest.json")]:
+              version = json.load(open(path))["version"]
+              if f'version: "{version}"' not in provider:
+                  print(f"::error::{name} version {version} not in XPIProvider (drift)")
+                  sys.exit(1)
+              print(name, version, "in sync")
+          PYEOF
+          # Startup smoke: headless screenshot of about:blank with a
+          # throwaway profile. A browser that cannot start must not
+          # ship green.
+          mkdir -p /tmp/tiefox-smoke-profile
+          timeout 120 ./obj-tiefox-win64/dist/bin/tiefox.exe --headless --profile /tmp/tiefox-smoke-profile --screenshot /tmp/tiefox-smoke.png about:blank || timeout 120 ./obj-tiefox-win64/dist/bin/firefox.exe --headless --profile /tmp/tiefox-smoke-profile --screenshot /tmp/tiefox-smoke.png about:blank
+          test -s /tmp/tiefox-smoke.png || { echo "::error::startup smoke screenshot missing"; exit 1; }
+          ls -lh /tmp/tiefox-smoke.png
       - name: Sign browser binaries (self-signed)
         shell: pwsh
         env:
+          TIEFOX_REQUIRE_SIGNING: "1"
           TIEFOX_SIGNING_CERT_PFX_BASE64: ${{ secrets.TIEFOX_SIGNING_CERT_PFX_BASE64 }}
           TIEFOX_SIGNING_CERT_PASSWORD: ${{ secrets.TIEFOX_SIGNING_CERT_PASSWORD }}
-        run: ./tiefox/tools/sign-windows.ps1 -Files "obj-tiefox-win64/dist/bin/*.exe"
+        run: ./tiefox/tools/sign-windows.ps1 -Files "obj-tiefox-win64/dist/bin/*.exe","obj-tiefox-win64/dist/bin/*.dll","obj-tiefox-win64/dist/bin/uninstall/*.exe"
       - name: Package
         shell: bash
         run: |
@@ -319,6 +345,7 @@ jobs:
       - name: Sign installer and write checksums
         shell: pwsh
         env:
+          TIEFOX_REQUIRE_SIGNING: "1"
           TIEFOX_SIGNING_CERT_PFX_BASE64: ${{ secrets.TIEFOX_SIGNING_CERT_PFX_BASE64 }}
           TIEFOX_SIGNING_CERT_PASSWORD: ${{ secrets.TIEFOX_SIGNING_CERT_PASSWORD }}
         run: |
