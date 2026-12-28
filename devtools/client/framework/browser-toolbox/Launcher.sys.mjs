@@ -37,6 +37,84 @@ XPCOMUtils.defineLazyServiceGetters(lazy, {
 const Telemetry = require("resource://devtools/client/shared/telemetry.js");
 const EventEmitter = require("resource://devtools/shared/event-emitter.js");
 
+
+// TieFox (BUGCHECK15-15): the Browser Toolbox profile is a persistent
+// second profile inside the main profile directory. Upstream seeds it
+// with a snapshot of every user pref, which in TieFox includes the
+// special-frame grant registry, consent state, Tor/site-restriction
+// state, Sync account prefs, homepage and search choices. That
+// snapshot then outlives revocation/deletion in the main profile and
+// rides along in profile backups. Strip TieFox/account state from
+// the copied prefs.js -- on first creation, on overwrite, and on
+// every launch of an already-existing toolbox profile (so snapshots
+// made by older builds are cleaned too) -- and pin the toolbox
+// profile itself to "welcome done, special frame off" so it never
+// shows the consent window or activates grants on its own.
+const TIEFOX_TOOLBOX_PREF_DENY_PREFIXES = [
+  "tiefox.",
+  "services.sync.",
+  "identity.fxaccounts.",
+  "signon.",
+  "network.proxy.",
+  "browser.startup.homepage",
+  "browser.search.default",
+  "browser.search.selectedEngine",
+  "browser.search.privateDefault",
+];
+
+function scrubTieFoxSensitivePrefs(prefsFile) {
+  if (!prefsFile.exists()) {
+    return;
+  }
+  try {
+    let fis = Cc["@mozilla.org/network/file-input-stream;1"].createInstance(
+      Ci.nsIFileInputStream
+    );
+    fis.init(prefsFile, -1, 0, 0);
+    let sis = Cc["@mozilla.org/scriptableinputstream;1"].createInstance(
+      Ci.nsIScriptableInputStream
+    );
+    sis.init(fis);
+    let data = sis.read(sis.available());
+    sis.close();
+    fis.close();
+    let kept = data
+      .split("\n")
+      .filter(line => {
+        let match = /^user_pref\("([^"]+)",/.exec(line);
+        if (!match) {
+          return true;
+        }
+        return !TIEFOX_TOOLBOX_PREF_DENY_PREFIXES.some(prefix =>
+          match[1].startsWith(prefix)
+        );
+      })
+      .join("\n");
+    if (!kept.endsWith("\n")) {
+      kept += "\n";
+    }
+    kept +=
+      'user_pref("tiefox.welcome.completed", true);\n' +
+      'user_pref("tiefox.specialExtensions.enabled", false);\n' +
+      'user_pref("tiefox.specialExtensions.registry", "");\n';
+    let fos = Cc["@mozilla.org/network/file-output-stream;1"].createInstance(
+      Ci.nsIFileOutputStream
+    );
+    // WRONLY | CREATE | TRUNCATE, owner-only like a fresh prefs.js.
+    fos.init(prefsFile, 0x02 | 0x08 | 0x20, 0o600, 0);
+    fos.write(kept, kept.length);
+    fos.close();
+  } catch (ex) {
+    // Fail closed: a toolbox profile without copied prefs still
+    // works (defaults), a leaked grant/consent snapshot does not
+    // un-leak. Remove the file rather than launch with it.
+    dumpn("TieFox: failed to scrub toolbox prefs, removing: " + ex);
+    try {
+      prefsFile.remove(false);
+    } catch (e) {}
+  }
+}
+
 const processes = new Set();
 
 /**
@@ -217,6 +295,10 @@ export class BrowserToolboxLauncher extends EventEmitter {
       if (ex.result === Cr.NS_ERROR_FILE_ALREADY_EXISTS) {
         if (!overwritePreferences) {
           this.#dbgProfilePath = debuggingProfileDir.path;
+          // TieFox: clean snapshots left by older builds too.
+          let existingPrefs = debuggingProfileDir.clone();
+          existingPrefs.append("prefs.js");
+          scrubTieFoxSensitivePrefs(existingPrefs);
           return;
         }
         // Fall through and copy the current set of prefs to the profile.
@@ -264,6 +346,9 @@ export class BrowserToolboxLauncher extends EventEmitter {
       // always works:
       Services.prefs.savePrefFile(prefsFile);
     }
+    // TieFox: never seed the toolbox profile with grant/consent/
+    // account state (see scrubTieFoxSensitivePrefs).
+    scrubTieFoxSensitivePrefs(prefsFile);
 
     dumpn(
       "Finished creating the chrome toolbox user profile at: " +
