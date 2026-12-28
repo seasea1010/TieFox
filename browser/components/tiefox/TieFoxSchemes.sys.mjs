@@ -50,6 +50,10 @@ export const INTERNAL_ALIASES = {
   general: "preferences#general",
   "search-settings": "preferences#search",
   sync: "preferences#sync",
+  shields: "shields",
+  "tie-game": "tie-game",
+  tieblock: "tieblock",
+  "easter-video": "easter-video",
 };
 
 // Pages whose sub-views are addressed by fragment, so that
@@ -209,6 +213,8 @@ const EXTERNAL_REFUSED_PAGES = new Set([
   "networking",
   "certificate",
   "protections",
+  "shields",
+  "tieblock",
 ]);
 
 function aboutModuleFlags(name) {
@@ -235,6 +241,20 @@ export function checkInternalLoad(resolved, loadInfo) {
     return null; // error page itself is always loadable
   }
   let target = resolved.target;
+  // External-application gate first: some sensitive pages
+  // (about:logins, about:protections, about:shields) carry
+  // URI_SAFE_FOR_UNTRUSTED_CONTENT, so checking the safe flag first
+  // let OS protocol-handler loads straight through.
+  if (
+    loadInfo?.loadTriggeredFromExternal &&
+    EXTERNAL_REFUSED_PAGES.has(target)
+  ) {
+    return errorResult(
+      "refused-page",
+      "tiefox://" + resolved.name,
+      resolved.name
+    ).aboutSpec;
+  }
   let flags = aboutModuleFlags(target);
   let safeForUntrusted = !!(
     flags & Ci.nsIAboutModule.URI_SAFE_FOR_UNTRUSTED_CONTENT
@@ -252,12 +272,6 @@ export function checkInternalLoad(resolved, loadInfo) {
   if (
     loadInfo?.externalContentPolicyType ===
     Ci.nsIContentPolicy.TYPE_SUBDOCUMENT
-  ) {
-    return refuse("refused-page");
-  }
-  if (
-    loadInfo?.loadTriggeredFromExternal &&
-    EXTERNAL_REFUSED_PAGES.has(target)
   ) {
     return refuse("refused-page");
   }
@@ -329,6 +343,10 @@ const OWN_PAGES = {
   "tiefox-diagnostics": "chrome://browser/content/tiefox/diagnostics.html",
   "tiefox-about": "chrome://browser/content/tiefox/about.html",
   "tiefox-error": "chrome://browser/content/tiefox/error.html",
+  shields: "chrome://browser/content/preferences/preferences.xhtml#privacy",
+  "tie-game": "chrome://browser/content/tiefox/tie-game.html",
+  tieblock: "chrome://browser/content/tiefox/tieblock.html",
+  "easter-video": "chrome://browser/content/tiefox/easter-video.html",
 };
 
 class TieFoxAboutModule {
@@ -383,4 +401,20 @@ export class AboutVersionsModule extends TieFoxAboutModule {
 
 export class AboutTieFoxDiagnosticsModule extends TieFoxAboutModule {
   page = "tiefox-diagnostics";
+}
+
+export class AboutShieldsModule extends TieFoxAboutModule {
+  page = "shields";
+}
+
+export class AboutTieGameModule extends TieFoxAboutModule {
+  page = "tie-game";
+}
+
+export class AboutTieblockModule extends TieFoxAboutModule {
+  page = "tieblock";
+}
+
+export class AboutEasterVideoModule extends TieFoxAboutModule {
+  page = "easter-video";
 }
