@@ -97,8 +97,26 @@ jobs:
         run: |
           export PATH="$(brew --prefix llvm)/bin:$PATH" MOZCONFIG=$PWD/tiefox/mozconfig.macos MOZBUILD_STATE_PATH=$PWD/mozbuild
           grep -q "with-wasi-sysroot" tiefox/mozconfig.macos || printf 'ac_add_options --with-wasi-sysroot=%s\nac_add_options --with-l10n-base=%s/l10n\nac_add_options --enable-ui-locale=ja\n' "$WASI_SYSROOT_PATH" "$PWD" >> tiefox/mozconfig.macos
+          python3 - <<'PYEOF'
+          import json, sys
+          provider = open("toolkit/mozapps/extensions/internal/XPIProvider.sys.mjs").read()
+          for name, path in [("tieblock", "browser/extensions/tieblock-origin/addon/manifest.json"),
+                             ("ublock", "browser/extensions/ublock-origin/addon/manifest.json"),
+                             ("cookie", "browser/extensions/cookie-switcher/addon/manifest.json")]:
+              version = json.load(open(path))["version"]
+              if f'version: "{version}"' not in provider:
+                  print(f"::error::{name} version {version} not in XPIProvider (drift)")
+                  sys.exit(1)
+          print("built-in versions in sync")
+          PYEOF
           time ./mach build
           sccache --show-stats || true
+          # Startup smoke (headless screenshot, throwaway profile).
+          APP=$(ls -d obj-tiefox-macos/dist/bin/*.app | head -1)
+          BIN=$(ls "$APP/Contents/MacOS/" | head -1)
+          mkdir -p /tmp/tiefox-smoke-profile
+          "$APP/Contents/MacOS/$BIN" --headless --profile /tmp/tiefox-smoke-profile --screenshot /tmp/tiefox-smoke.png about:blank
+          test -s /tmp/tiefox-smoke.png || { echo "::error::startup smoke screenshot missing"; exit 1; }
       - name: Package
         run: |
           export PATH="$(brew --prefix llvm)/bin:$PATH" MOZCONFIG=$PWD/tiefox/mozconfig.macos MOZBUILD_STATE_PATH=$PWD/mozbuild
