@@ -979,7 +979,10 @@ static bool TieFoxIsTorContainer(const OriginAttributes& aOriginAttributes) {
   int32_t containerId = 0;
   Preferences::GetInt("tiefox.tor.containerId", &containerId);
   if (containerId <= 0 ||
-      aOriginAttributes.mUserContextId != static_cast<uint32_t>(containerId)) {
+      aOriginAttributes.mUserContextId != static_cast<uint32_t>(containerId) ||
+      aOriginAttributes.mPrivateBrowsingId == 0) {
+    // Tor container in a normal (non-private) window is not the Tor
+    // window: .onion stays blocked and history is not created.
     return false;
   }
   bool enabled = false;
