@@ -18,6 +18,9 @@ param(
 $ErrorActionPreference = "Stop"
 
 if (-not $env:TIEFOX_SIGNING_CERT_PFX_BASE64 -or -not $env:TIEFOX_SIGNING_CERT_PASSWORD) {
+  if ($env:TIEFOX_REQUIRE_SIGNING -eq "1") {
+    throw "sign-windows: signing secrets not set and TIEFOX_REQUIRE_SIGNING=1; refusing to ship unsigned."
+  }
   Write-Host "::warning::Signing secrets not set; leaving files unsigned."
   exit 0
 }
