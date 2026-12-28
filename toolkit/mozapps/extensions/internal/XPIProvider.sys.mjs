@@ -3492,7 +3492,7 @@ export var XPIProvider = {
           // compromised bundled add-on can be stopped without
           // waiting for a browser update.
           if (killSwitch && visible && !visible.userDisabled) {
-            visible.userDisabled = true;
+            await visible.setUserDisabled(true, true);
             logger.warn(`Built-in add-on ${id} disabled by kill switch`);
           }
           return visible?.wrapper || null;
@@ -3512,7 +3512,7 @@ export var XPIProvider = {
         }
         let addon = await this.installBuiltinAddon(base);
         if (addon && wasUserDisabled && !addon.userDisabled) {
-          addon.userDisabled = true;
+          await addon.disable({ allowSystemAddons: true });
         }
         if (addon && hash) {
           Services.prefs.setStringPref(hashPref, hash);
@@ -3537,7 +3537,7 @@ export var XPIProvider = {
           Services.prefs.getIntPref("tiefox.consent.version", 0) === 0 &&
           !addon.userDisabled
         ) {
-          addon.userDisabled = true;
+          await addon.disable({ allowSystemAddons: true });
           Services.prefs.setBoolPref(
             "tiefox.builtin.consentHeld." + id,
             true
@@ -3551,14 +3551,14 @@ export var XPIProvider = {
           addon &&
           !Services.prefs.getBoolPref(defaultDisabledOnce, false)
         ) {
-          addon.userDisabled = true;
+          await addon.disable({ allowSystemAddons: true });
           Services.prefs.setBoolPref(defaultDisabledOnce, true);
           logger.warn(
             `Built-in add-on ${id} disabled by default (Tieblock is the standard blocker)`
           );
         }
         if (killSwitch && addon && !addon.userDisabled) {
-          addon.userDisabled = true;
+          await addon.disable({ allowSystemAddons: true });
           logger.warn(`Built-in add-on ${id} disabled by kill switch`);
         }
         return addon;
