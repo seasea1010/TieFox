@@ -735,8 +735,10 @@ export class AddonDetails extends AboutAddonsHTMLElement {
       let message =
         TieFoxSpecialExtensions.WARNING_JA +
         "\n\nこの拡張を TieFox の特別枠に入れますか？\n\n" +
-        `名前: ${addon.name}\n` +
-        `作者: ${addon.creator?.name || identity.creator || "(不明)"}\n` +
+        `名前（表示）: ${addon.name}\n` +
+        `名前（manifest・同意対象）: ${identity.name || "(不明)"}\n` +
+        `作者（表示）: ${addon.creator?.name || "(不明)"}\n` +
+        `作者（manifest・同意対象）: ${identity.creator || "(不明)"}\n` +
         `ID: ${addon.id}\n` +
         `バージョン: ${identity.version}\n` +
         `署名: ${signedLabel}\n` +
