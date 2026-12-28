@@ -82,6 +82,7 @@ jobs:
           TIEFOX_SIGNING_CERT_PASSWORD: ${{ secrets.TIEFOX_SIGNING_CERT_PASSWORD }}
         run: |
           ./tiefox/tools/sign-windows.ps1 -Files "TieFox-Setup-*.exe"
+          ./tiefox/tools/sign-windows.ps1 -VerifyOnly -Files "TieFox-Setup-*.exe"
           $lines = Get-ChildItem TieFox-Setup-*.exe | Sort-Object Name | ForEach-Object {
             "{0}  {1}" -f (Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLower(), $_.Name
           }
