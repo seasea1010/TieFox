@@ -218,6 +218,14 @@ const EXTERNAL_REFUSED_PAGES = new Set([
   "tiefox-diagnostics",
   "versions",
   "tiefox-about",
+  // Easter-egg / Tai pages: hidden pages must not be openable by
+  // an external application handing TieFox a tiefox:// URL.
+  "tiefox",
+  "tidefox",
+  "tiefox-debug",
+  "tiefox-settings",
+  "tie-game",
+  "easter-video",
 ]);
 
 function aboutModuleFlags(name) {
@@ -358,7 +366,12 @@ class TieFoxAboutModule {
   getURIFlags() {
     let flags =
       Ci.nsIAboutModule.ALLOW_SCRIPT | Ci.nsIAboutModule.IS_SECURE_CHROME_UI;
-    if (this.page == "tiefox-error") {
+    if (
+      this.page == "tiefox-error" ||
+      this.page == "tie-game" ||
+      this.page == "easter-video"
+    ) {
+      // Hidden pages stay hidden: not listed on about:about.
       flags |= Ci.nsIAboutModule.HIDE_FROM_ABOUTABOUT;
     }
     // Deliberately no URI_SAFE_FOR_UNTRUSTED_CONTENT and no
