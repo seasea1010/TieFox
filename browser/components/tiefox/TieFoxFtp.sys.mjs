@@ -733,6 +733,11 @@ export class TieFoxFtpClient {
   }
 
   async _command(command, okCodes) {
+    // Command injection guard: CRLF in a username/password/path
+    // must never become extra FTP commands.
+    if (/[\r\n\0]/.test(command)) {
+      throw new FtpError("不正な文字を含むため送信しませんでした");
+    }
     this.log("> " + (/^PASS /i.test(command) ? "PASS ********" : command));
     this.control.writeLine(command);
     let reply = await this._readReply();
@@ -771,6 +776,10 @@ export class TieFoxFtpClient {
     } else {
       let reply = await this._command("EPSV", [229]);
       port = parseEpsvResponse(reply.lines.join(" "));
+    }
+    if (!port && this.parsed.host.includes(":")) {
+      // PASV cannot express IPv6; fail clearly instead.
+      throw new FtpError("このサーバーはEPSVに対応していないためIPv6でデータ接続できません");
     }
     if (!port) {
       let reply = await this._command("PASV", [227]);
