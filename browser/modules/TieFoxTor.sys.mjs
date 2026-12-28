@@ -604,9 +604,27 @@ function registerProxyFilter() {
     const proxyService = Cc[
       "@mozilla.org/network/protocol-proxy-service;1"
     ].getService(Ci.nsIProtocolProxyService);
+    // nsIProtocolProxyChannelFilter.applyFilter(channel, proxy,
+    // callback): there is no service argument (the old 4-arg form
+    // shifted everything and left callback undefined), and the
+    // SOCKS5 type string for newProxyInfo* is "socks", not "socks5"
+    // ("socks5" is rejected with NS_ERROR_INVALID_ARG).
+    const makeSocksProxy = (host, port, username, password) =>
+      proxyService.newProxyInfoWithAuth(
+        "socks",
+        host,
+        port,
+        username,
+        password,
+        "",
+        "",
+        Ci.nsIProxyInfo.TRANSPARENT_PROXY_RESOLVES_HOST,
+        0,
+        null
+      );
     const filter = {
       QueryInterface: ChromeUtils.generateQI(["nsIProtocolProxyChannelFilter"]),
-      applyFilter(service, channel, defaultProxyInfo, callback) {
+      applyFilter(channel, defaultProxyInfo, callback) {
         // Identify Tor channels first. If identification itself fails
         // we cannot prove this is a Tor channel, so keep the default
         // decision for ordinary browsing.
@@ -632,18 +650,7 @@ function registerProxyFilter() {
         // container list in a normal window) would leave history;
         // fail closed instead of browsing there.
         if (originAttributes?.privateBrowsingId !== 1) {
-          const deadEnd = service.newProxyInfo(
-            "socks5",
-            "127.0.0.1",
-            9,
-            "",
-            "",
-            0,
-            Ci.nsIProxyInfo.TRANSPARENT_PROXY_RESOLVES_HOST,
-            0,
-            null
-          );
-          callback.onProxyFilterResult(deadEnd);
+          callback.onProxyFilterResult(makeSocksProxy("127.0.0.1", 9, "", ""));
           return;
         }
         try {
@@ -654,32 +661,16 @@ function registerProxyFilter() {
           try {
             host = channel.URI?.host || "";
           } catch {}
-          const proxyInfo = service.newProxyInfo(
-            "socks5",
+          const proxyInfo = makeSocksProxy(
             socksHost(),
             socksPort(),
             host ? "tiefox-" + host : "",
-            host ? "tiefox" : "",
-            0,
-            Ci.nsIProxyInfo.TRANSPARENT_PROXY_RESOLVES_HOST,
-            0,
-            null
+            host ? "tiefox" : ""
           );
           callback.onProxyFilterResult(proxyInfo);
         } catch (e) {
           console.error("TieFox Tor: proxy filter error", e);
-          const deadEnd = service.newProxyInfo(
-            "socks5",
-            "127.0.0.1",
-            9,
-            "",
-            "",
-            0,
-            Ci.nsIProxyInfo.TRANSPARENT_PROXY_RESOLVES_HOST,
-            0,
-            null
-          );
-          callback.onProxyFilterResult(deadEnd);
+          callback.onProxyFilterResult(makeSocksProxy("127.0.0.1", 9, "", ""));
         }
       },
     };
