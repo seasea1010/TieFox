@@ -62,6 +62,44 @@ async function openProfilerTab({ profilerViewMode, defaultPanel }) {
     UI_BASE_URL_PREF,
     UI_BASE_URL_DEFAULT
   );
+  // TieFox (BUGCHECK15-15): a captured profile contains URLs, stack
+  // traces and other browsing details. Handing it to a remote
+  // profiler front-end (profiler.firefox.com is Mozilla's) needs the
+  // per-device consent tiefox.consent.profilerUpload, asked here at
+  // first capture and remembered. A localhost front-end is the
+  // developer's own machine and is not gated. Declining discards
+  // this capture; nothing is sent.
+  if (
+    !/^http:\/\/localhost:\d+\/?$/.test(baseUrl) &&
+    !Services.prefs.getBoolPref("tiefox.consent.profilerUpload", false)
+  ) {
+    let host = baseUrl;
+    try {
+      host = Services.io.newURI(baseUrl).host;
+    } catch (e) {}
+    let parent =
+      Services.wm.getMostRecentBrowserWindow() ||
+      Services.wm.getMostRecentWindow("devtools:toolbox");
+    let agreed = Services.prompt.confirm(
+      parent,
+      "TieFox プロファイラの送信確認",
+      "取得したプロファイル（開いていたページのURL、スタックトレース等を含みます）を " +
+        host +
+        " で表示するために送信します。" +
+        (host === "profiler.firefox.com"
+          ? "これは Mozilla のサービスです。TieFox の同意ゲートの外にあったため、初回だけ確認しています。"
+          : "") +
+        "\n\n許可すると、次回からは確認なしで送信します" +
+        "（about:config の tiefox.consent.profilerUpload を false に戻すと再び確認します）。" +
+        "\nキャンセルすると、このプロファイルは送信されず破棄されます。"
+    );
+    if (!agreed) {
+      throw new Error(
+        "TieFox: profiler upload declined by user; profile discarded, nothing sent."
+      );
+    }
+    Services.prefs.setBoolPref("tiefox.consent.profilerUpload", true);
+  }
   // Allow tests to override the path.
   const baseUrlPath = Services.prefs.getStringPref(
     UI_BASE_URL_PATH_PREF,
