@@ -28,6 +28,19 @@
     "tiefox.welcome.completed",
     "intl.accept_languages",
     "general.useragent.compatMode.firefox",
+    "tiefox.consent.securityLists",
+    "tiefox.consent.updates",
+    "tiefox.consent.searchSuggest",
+    "tiefox.consent.widevine",
+    "tiefox.tieshields.enabled",
+    "tiefox.tor.enabled",
+    "tiefox.tor.consent",
+    "tiefox.tor.containerId",
+    "media.eme.enabled",
+    "network.proxy.type",
+    "nimbus.experiments.enabled",
+    "browser.safebrowsing.malware.enabled",
+    "browser.safebrowsing.downloads.remote.enabled",
   ];
 
   function prefValue(name) {
@@ -118,6 +131,23 @@
           }
         }
         return lines.join("\n");
+      })
+    );
+    parts.push(
+      await section("検索・同期", async () => {
+        let engine = "(不明)";
+        try {
+          await Services.search.init();
+          engine = Services.search.defaultEngine?.name || "(なし)";
+        } catch (e) {
+          engine = "(取得失敗: " + e.message + ")";
+        }
+        return [
+          "defaultEngine: " + engine,
+          "syncChoice: " + prefValue("tiefox.sync.choice"),
+          "siteRestrictionDomains: " +
+            (prefValue("tiefox.siteRestriction.domains") ? "(設定あり)" : "(空)"),
+        ].join("\n");
       })
     );
     parts.push(
