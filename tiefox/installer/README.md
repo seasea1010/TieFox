@@ -16,8 +16,13 @@ AccentButton等）製のセットアップ。成果物名は `TieFox-Setup-<vers
 - デスクトップ／スタートメニューのショートカット、インストール後の起動は
   トグルで選択。アンインストール情報（HKCU）を登録し、セットアップ自身を
   インストール先へコピーして `--uninstall` で削除できる。
-- 既定ブラウザ化はWindowsの仕様上インストーラーから直接設定できないため、
-  「既定のブラウザ設定を開く」ボタンで `ms-settings:defaultapps` を開く。
+- 既定ブラウザ登録は本体が期待する形（`FirefoxURL/HTML/PDF-<install hash>`
+  ProgID、.pdf・mailto含むCapabilities、StartMenuInternet、
+  RegisteredApplications、TaskBarIDs）をHKCUへ登録する。NSIS版と
+  同じ形なので、本体内の「既定にする」も設定画面の候補も一本化される。
+  旧Fluent登録と、exeが消えた古い登録は掃除する。直接既定化は
+  Windowsの仕様上できないため、「既定のブラウザ設定を開く」ボタンで
+  `ms-settings:defaultapps` を開く。
 - ペイロードが無いビルドは警告を出し、インストールできない（無言で
   成功したふりをしない）。
 
@@ -51,6 +56,11 @@ AccentButton等）製のセットアップ。成果物名は `TieFox-Setup-<vers
 Fluent版が配布の本命で、成果物名 `TieFox-Setup-<version>.exe` はFluent版。
 NSIS版は `TieFox-Setup-NSIS-<version>.exe` と明示して、ビルド成果物の
 確認・予備としてだけ残す（正規のセットアップとして渡さない）。
+
+アンインストールは失敗したら成功表示にせず、登録・マニフェスト・
+再試行ボタンを残す。ジャンクション経由の削除は拒否し、プロファイル
+削除はチェックした場合だけ。セットアップ自身はcmd.exeを使わず
+一時コピー経由で終了後に削除する。QuietUninstallString対応。
 
 安全性: ペイロードは埋め込みのみ（隣のpayload.zipは読まない）。
 インストールはステージングへ展開してから入れ替え（失敗時は旧版へロールバック）、
