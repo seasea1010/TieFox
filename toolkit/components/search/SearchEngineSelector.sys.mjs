@@ -48,12 +48,85 @@ const lazy = XPCOMUtils.declareLazy({
 // ---------------------------------------------------------------------------
 
 function tiefoxIsExcludedEngineId(identifier) {
+  // Identifiers are documented as lowercase, but do not let a future
+  // "Bing" / "Yahoo-JP" record slip past the exclusion on case alone.
+  let id = String(identifier || "").toLowerCase().replace(/\*$/, "");
   return (
-    identifier === "bing" ||
-    identifier?.startsWith("bing-") ||
-    identifier === "yahoo" ||
-    identifier?.startsWith("yahoo-")
+    id === "bing" ||
+    id.startsWith("bing-") ||
+    id === "yahoo" ||
+    id.startsWith("yahoo-")
   );
+}
+
+// Engines the welcome screen offers. Remote Settings must not be able
+// to retarget these under the name the user picked -- neither through
+// a same-identifier record in search-config-v2 (pinned below) nor
+// through search-config-overrides-v2 params/partnerCode/clickUrl.
+const TIEFOX_CANDIDATE_ENGINE_IDS = new Set([
+  "google",
+  "ddg",
+  "brave-search",
+  "mojeek",
+  "onion-search-engine",
+]);
+
+// Strip Mozilla partner attribution from candidate engines: TieFox is
+// not Firefox ESR, so searches must not carry firefox-b-e / ftsa style
+// partner codes (revenue attribution and a fingerprint). Params whose
+// value is the partner-code placeholder go with it, so we never send
+// an empty client=/t= either.
+function tiefoxStripPartnerAttribution(node) {
+  if (Array.isArray(node)) {
+    return node
+      .filter(
+        item =>
+          !(
+            item &&
+            typeof item === "object" &&
+            typeof item.value === "string" &&
+            item.value.includes("{partnerCode}")
+          )
+      )
+      .map(tiefoxStripPartnerAttribution);
+  }
+  if (node && typeof node === "object") {
+    let out = {};
+    for (let [key, value] of Object.entries(node)) {
+      if (
+        key === "partnerCode" ||
+        key === "telemetrySuffix" ||
+        key === "clickUrl"
+      ) {
+        continue;
+      }
+      out[key] = tiefoxStripPartnerAttribution(value);
+    }
+    return out;
+  }
+  return node;
+}
+
+function tiefoxAdjustSearchOverrides(overrides) {
+  if (!Array.isArray(overrides)) {
+    return overrides;
+  }
+  let adjusted = [];
+  for (let record of overrides) {
+    let id = String(record?.identifier || "").toLowerCase();
+    // Candidate and excluded engines: no remote override at all.
+    if (TIEFOX_CANDIDATE_ENGINE_IDS.has(id) || tiefoxIsExcludedEngineId(id)) {
+      continue;
+    }
+    // Other engines keep param/partner updates, but a click-reporting
+    // URL is never accepted from Remote Settings.
+    if (record && typeof record === "object" && "clickUrl" in record) {
+      record = { ...record };
+      delete record.clickUrl;
+    }
+    adjusted.push(record);
+  }
+  return adjusted;
 }
 
 const TIEFOX_INJECTED_ENGINES = [
@@ -70,6 +143,13 @@ const TIEFOX_INJECTED_ENGINES = [
       urls: {
         search: {
           base: "https://search.brave.com/search",
+          searchTermParamName: "q",
+        },
+        // Without a suggestions URL, consenting to search suggestions
+        // silently did nothing for this engine. Endpoint format needs
+        // on-device confirmation.
+        suggestions: {
+          base: "https://search.brave.com/api/suggest",
           searchTermParamName: "q",
         },
       },
@@ -89,6 +169,10 @@ const TIEFOX_INJECTED_ENGINES = [
       urls: {
         search: {
           base: "https://www.mojeek.com/search",
+          searchTermParamName: "q",
+        },
+        suggestions: {
+          base: "https://www.mojeek.com/suggest",
           searchTermParamName: "q",
         },
       },
@@ -128,6 +212,14 @@ function tiefoxAdjustSearchConfiguration(configuration) {
     ) {
       continue;
     }
+    if (
+      record.recordType === "engine" &&
+      TIEFOX_CANDIDATE_ENGINE_IDS.has(
+        String(record.identifier || "").toLowerCase()
+      )
+    ) {
+      record = tiefoxStripPartnerAttribution(structuredClone(record));
+    }
     if (record.recordType === "defaultEngines") {
       record = structuredClone(record);
       if (tiefoxIsExcludedEngineId(record.globalDefault)) {
@@ -144,8 +236,15 @@ function tiefoxAdjustSearchConfiguration(configuration) {
       for (let entry of record.orders) {
         if (Array.isArray(entry.order)) {
           entry.order = entry.order.filter(
-            id => !tiefoxIsExcludedEngineId(id.replace(/\*$/, ""))
+            id => !tiefoxIsExcludedEngineId(id)
           );
+          // Injected engines are not in upstream orders and sank to
+          // the end of the settings list; place them near the top,
+          // matching the welcome screen order.
+          let injectedIds = TIEFOX_INJECTED_ENGINES.map(e => e.identifier);
+          entry.order = entry.order.filter(id => !injectedIds.includes(id));
+          let at = Math.min(2, entry.order.length);
+          entry.order.splice(at, 0, "mojeek", "brave-search", "onion-search-engine");
         }
       }
     }
@@ -231,7 +330,15 @@ export class SearchEngineSelector {
       this.#getConfiguration(),
       this.#getConfigurationOverrides(),
     ]);
-    let remoteSettingsData = await this.#getConfigurationPromise;
+    let remoteSettingsData;
+    try {
+      remoteSettingsData = await this.#getConfigurationPromise;
+    } catch (e) {
+      // Do not cache a rejected promise forever: one transient
+      // failure must not break search configuration until restart.
+      this.#getConfigurationPromise = null;
+      throw e;
+    }
     this.#configuration = tiefoxAdjustSearchConfiguration(
       remoteSettingsData[0]
     );
@@ -260,7 +367,9 @@ export class SearchEngineSelector {
       JSON.stringify({ data: this.#configuration })
     );
     this.#selector.setConfigOverrides(
-      JSON.stringify({ data: remoteSettingsData[1] })
+      JSON.stringify({
+        data: tiefoxAdjustSearchOverrides(remoteSettingsData[1]),
+      })
     );
 
     return this.#configuration;
@@ -531,7 +640,9 @@ export class SearchEngineSelector {
    *   The new configuration object
    */
   _onConfigurationOverridesUpdated({ data: { current } }) {
-    this.#selector.setConfigOverrides(JSON.stringify({ data: current }));
+    this.#selector.setConfigOverrides(
+      JSON.stringify({ data: tiefoxAdjustSearchOverrides(current) })
+    );
 
     lazy.logConsole.debug("Search configuration overrides updated remotely");
     if (this.#changeListener) {
