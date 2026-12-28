@@ -91,6 +91,55 @@ function sanitizeSiteEntry(raw) {
   return entry;
 }
 
+
+// Conservative de-AMP / debounce unwrapping. Returns the canonical
+// URL string or null. Only well-known redirector shapes whose target
+// is carried in a query parameter, plus Google AMP cache URLs.
+function unwrapRedirectorURL(uri) {
+  let url;
+  try {
+    url = new URL(uri.spec);
+  } catch {
+    return null;
+  }
+  let host = url.hostname.toLowerCase();
+  let paramTarget = name => {
+    let value = url.searchParams.get(name);
+    return value && /^https?:\/\//i.test(value) ? value : null;
+  };
+  if (
+    (host === "l.facebook.com" || host === "lm.facebook.com") &&
+    url.pathname.startsWith("/l.php")
+  ) {
+    return paramTarget("u");
+  }
+  if (host === "out.reddit.com" || host === "out.redditmail.com") {
+    return paramTarget("url");
+  }
+  if (host === "steamcommunity.com" && url.pathname.startsWith("/linkfilter")) {
+    return paramTarget("url");
+  }
+  if (host === "www.youtube.com" && url.pathname === "/redirect") {
+    return paramTarget("q");
+  }
+  if (host === "www.google.com" && url.pathname.startsWith("/url")) {
+    return paramTarget("q") || paramTarget("url");
+  }
+  let ampMatch =
+    /^\/amp\/s\/(.+)$/.exec(url.pathname) ||
+    (host.endsWith(".cdn.ampproject.org")
+      ? /^\/c\/s\/(.+)$/.exec(url.pathname)
+      : null);
+  if (ampMatch) {
+    return "https://" + ampMatch[1] + url.search;
+  }
+  if (/\/amp\/?$/.test(url.pathname)) {
+    url.pathname = url.pathname.replace(/\/amp\/?$/, "/");
+    return url.href;
+  }
+  return null;
+}
+
 export const TieShieldsStore = {
   _cache: null,
 
@@ -299,6 +348,23 @@ export const TieShieldsStore = {
       }
       return;
     }
+    // De-AMP / debounce (Brave Shields parity), top-level only:
+    // unwrap known redirectors and AMP cache URLs to the canonical
+    // page before the request leaves. Conservative list only.
+    try {
+      let isDocument =
+        channel.loadInfo?.externalContentPolicyType ===
+        Ci.nsIContentPolicy.TYPE_DOCUMENT;
+      if (isDocument && dest.effectiveEnabled) {
+        let unwrapped = unwrapRedirectorURL(uri);
+        if (unwrapped && unwrapped !== uri.spec) {
+          channel.redirectTo(Services.io.newURI(unwrapped));
+          return;
+        }
+      }
+    } catch (e) {
+      console.error("TieShields: de-AMP/debounce failed", e);
+    }
     let topHost = null;
     try {
       topHost =
@@ -387,6 +453,18 @@ export const TieShieldsStore = {
       return null;
     }
     site = site.toLowerCase();
+    // A pause is temporary by definition: cap at 24h so a stale or
+    // externally supplied far-future timestamp cannot become an
+    // indefinite shields-off.
+    if (update && Number.isFinite(update.pausedUntil)) {
+      update = {
+        ...update,
+        pausedUntil: Math.min(
+          update.pausedUntil,
+          Date.now() + 24 * 60 * 60 * 1000
+        ),
+      };
+    }
     let data = this._load();
     let merged = sanitizeSiteEntry({
       ...(data.sites[site] || {}),
