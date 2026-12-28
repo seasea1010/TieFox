@@ -46,6 +46,11 @@ public static class Program
         return 0;
     }
 
+    private const int MoveFileDelayUntilReboot = 0x4;
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern bool MoveFileEx(string existingFileName, string? newFileName, int flags);
+
     private static int SelfDeleteCleanup(int parentPid, string dir)
     {
         try
@@ -74,6 +79,27 @@ public static class Program
             // Remove the install dir only if it is now empty; unknown
             // files the user added are never force-deleted here.
             try { Directory.Delete(fullDir, recursive: false); } catch { }
+            // This helper is itself a temp copy; a running exe cannot
+            // delete itself, so leaving it (and its temp folder)
+            // behind was residue from every uninstall. Queue both
+            // for deletion at next reboot instead. Only do this for
+            // the exact shape ScheduleSelfDelete creates
+            // (%TEMP%\tiefox-setup-<guid>\TieFoxSetup.exe).
+            try
+            {
+                var self = Environment.ProcessPath;
+                var selfDir = self == null ? null : Path.GetDirectoryName(self);
+                var tempRoot = Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar);
+                if (self != null && selfDir != null
+                    && string.Equals(Path.GetFileName(self), "TieFoxSetup.exe", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(Path.GetDirectoryName(selfDir), tempRoot, StringComparison.OrdinalIgnoreCase)
+                    && Path.GetFileName(selfDir).StartsWith("tiefox-setup-", StringComparison.OrdinalIgnoreCase))
+                {
+                    MoveFileEx(self, null, MoveFileDelayUntilReboot);
+                    MoveFileEx(selfDir, null, MoveFileDelayUntilReboot);
+                }
+            }
+            catch { /* residue in %TEMP% is harmless if this fails */ }
             return 0;
         }
         catch { return 1; }
