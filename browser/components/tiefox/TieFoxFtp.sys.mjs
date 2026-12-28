@@ -387,6 +387,62 @@ export function parseListing(text, { mlsd = false, now = Date.now() } = {}) {
   return entries;
 }
 
+const FTP_DANGEROUS_EXTENSIONS = new Set([
+  "exe", "msi", "msp", "msm", "bat", "cmd", "com", "scr", "pif",
+  "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "msc",
+  "jar", "xpi", "crx", "dmg", "pkg", "deb", "rpm", "appimage",
+  "sh", "bash", "dll", "sys", "reg", "lnk", "url", "hta", "cpl",
+  "inf", "gadget", "vxd", "scf", "ins", "isp", "jnt", "lib",
+  "mde", "nsh", "sct", "shb", "shs", "u3p", "vb", "vsmacros",
+  "workflow", "xbap", "xamlx", "application", "deploy", "appref-ms",
+]);
+
+/** Extension (lowercase, no dot) that makes a download dangerous. */
+export function ftpDangerousExtension(name) {
+  let base = String(name || "").split(/[\\/]/).pop() || "";
+  // Double extensions ("file.txt.exe", "file.exe.txt" tricks and
+  // trailing-dot/space variants) are judged by every suffix, not
+  // just the last one Windows happens to show.
+  let parts = base.replace(/[. ]+$/, "").toLowerCase().split(".");
+  for (let part of parts.slice(1)) {
+    if (FTP_DANGEROUS_EXTENSIONS.has(part)) {
+      return part;
+    }
+  }
+  return null;
+}
+
+export function isDangerousFtpDownloadName(name) {
+  return !!ftpDangerousExtension(name);
+}
+
+/**
+ * Make a server-supplied name safe to create on the local disk,
+ * especially Windows: forbidden characters, reserved device names,
+ * trailing dots/spaces, and bidi controls that disguise the real
+ * extension (U+202E and friends).
+ */
+export function sanitizeFtpLocalName(name) {
+  let clean = String(name || "")
+    .split(/[\\/]/)
+    .pop()
+    .replace(/[\u202a-\u202e\u2066-\u2069\u200e\u200f\ufeff]/g, "")
+    .replace(/[<>:"/\\|?*\0-\x1f\x7f]/g, "_")
+    .replace(/[. ]+$/, "")
+    .trim();
+  if (!clean || clean === "." || clean === "..") {
+    clean = "download";
+  }
+  let stem = clean.split(".")[0].toUpperCase();
+  if (
+    ["CON", "PRN", "AUX", "NUL"].includes(stem) ||
+    /^(COM|LPT)[1-9]$/.test(stem)
+  ) {
+    clean = "_" + clean;
+  }
+  return clean;
+}
+
 export function formatFtpSize(bytes) {
   if (!Number.isFinite(bytes) || bytes < 0) {
     return "-";
@@ -657,6 +713,8 @@ export class TieFoxFtpClient {
     this.features = new Set();
     this.loggedInAs = null;
     this._queue = Promise.resolve();
+    this._activeData = null;
+    this._aborted = false;
   }
 
   // One control connection: serialize operations so concurrent
@@ -808,10 +866,14 @@ export class TieFoxFtpClient {
    */
   async _transfer(command, onChunk, maxBytes = Infinity) {
     let data = await this._openDataSocket();
+    this._activeData = data;
     try {
       let reply = await this._command(command, [125, 150]);
       let total = await data.readAll(onChunk, maxBytes);
       data.close();
+      if (this._aborted) {
+        throw new FtpError("転送を中止しました");
+      }
       let done = await this._readReply();
       if (![226, 250].includes(done.code)) {
         throw new FtpError(done.text, done.code);
@@ -819,8 +881,33 @@ export class TieFoxFtpClient {
       return total;
     } catch (e) {
       data.close();
+      if (this._aborted && !/中止/.test(e.message || "")) {
+        throw new FtpError("転送を中止しました");
+      }
       throw e;
+    } finally {
+      if (this._activeData === data) {
+        this._activeData = null;
+      }
     }
+  }
+
+  /**
+   * Abort an in-progress transfer. FTP ABOR needs a second control
+   * channel in practice, so this closes the data and control
+   * sockets; the client is unusable afterwards and callers must
+   * reconnect. That is still strictly better than the previous
+   * state, where the only way to stop was closing the tab.
+   */
+  abort() {
+    this._aborted = true;
+    try {
+      this._activeData?.close();
+    } catch {}
+    try {
+      this.control?.close();
+    } catch {}
+    this.control = null;
   }
 
   async list(dirPath) {
@@ -894,14 +981,20 @@ export class TieFoxFtpClient {
   async _upload(path, bytes, onProgress = null) {
     // Upload to a temp name first: STOR truncates the destination
     // immediately, so a failed upload would destroy the original.
-    const tempPath =
-      path + ".tiefox-uploading-" + Math.random().toString(36).slice(2, 10);
+    const suffix = Math.random().toString(36).slice(2, 10);
+    const tempPath = path + ".tiefox-uploading-" + suffix;
+    const backupPath = path + ".tiefox-backup-" + suffix;
     let data = await this._openDataSocket();
+    this._activeData = data;
+    let originalMovedAside = false;
     try {
       await this._command("STOR " + tempPath, [125, 150]);
       const CHUNK = 64 * 1024;
       let sent = 0;
       for (let offset = 0; offset < bytes.length; offset += CHUNK) {
+        if (this._aborted) {
+          throw new FtpError("転送を中止しました");
+        }
         let slice = bytes.subarray(offset, offset + CHUNK);
         data.writeBytes(slice);
         sent += slice.length;
@@ -910,23 +1003,81 @@ export class TieFoxFtpClient {
         }
       }
       data.close();
+      if (this._aborted) {
+        throw new FtpError("転送を中止しました");
+      }
       let done = await this._readReply();
       if (![226, 250].includes(done.code)) {
         throw new FtpError(done.text, done.code);
       }
       // Replace the original only now that the upload completed.
+      // Never DELE the original first: if the rename then failed,
+      // the old code deleted the temp file too and both copies were
+      // gone. Most servers rename over an existing file; for those
+      // that do not, move the original aside, rename, and only then
+      // delete the backup.
       try {
-        await this._command("DELE " + path, [250]);
-      } catch {}
-      await this._command("RNFR " + tempPath, [350]);
-      await this._command("RNTO " + path, [250]);
-      return sent;
+        await this._command("RNFR " + tempPath, [350]);
+        await this._command("RNTO " + path, [250]);
+        return sent;
+      } catch (renameError) {
+        if (this._aborted) {
+          throw renameError;
+        }
+        // Rename-over refused (or the file does not exist yet and
+        // something else failed). Move the original aside; if that
+        // fails the original is still intact at `path`.
+        await this._command("RNFR " + path, [350]);
+        await this._command("RNTO " + backupPath, [250]);
+        originalMovedAside = true;
+        try {
+          await this._command("RNFR " + tempPath, [350]);
+          await this._command("RNTO " + path, [250]);
+        } catch (e) {
+          // Put the original back; keep the uploaded temp file on
+          // the server and name it in the error so the new content
+          // is recoverable instead of silently deleted.
+          try {
+            await this._command("RNFR " + backupPath, [350]);
+            await this._command("RNTO " + path, [250]);
+            originalMovedAside = false;
+          } catch {}
+          throw new FtpError(
+            "置き換えに失敗しました。新しい内容はサーバー上の " +
+              tempPath +
+              " に残っています" +
+              (originalMovedAside
+                ? "。元のファイルは " + backupPath + " にあります"
+                : "。元のファイルはそのままです") +
+              " (" +
+              (e.message || e) +
+              ")"
+          );
+        }
+        try {
+          await this._command("DELE " + backupPath, [250]);
+        } catch {}
+        return sent;
+      }
     } catch (e) {
       data.close();
-      try {
-        await this._command("DELE " + tempPath, [250]);
-      } catch {}
+      // Clean up the temp file only when the original is known to
+      // still be at `path` (upload never completed, or replacement
+      // never started). If the original was moved aside, deleting
+      // the temp could destroy the only new copy.
+      if (!originalMovedAside && !this._aborted) {
+        try {
+          await this._command("DELE " + tempPath, [250]);
+        } catch {}
+      }
+      if (this._aborted && !/中止/.test(e.message || "")) {
+        throw new FtpError("転送を中止しました");
+      }
       throw e;
+    } finally {
+      if (this._activeData === data) {
+        this._activeData = null;
+      }
     }
   }
 
