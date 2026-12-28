@@ -25,7 +25,11 @@
 #include <wchar.h>
 #include <windows.h>
 
-#define APP_REG_NAME_BASE L"Firefox-"
+// TieFox: must match AppRegName in defines.nsi.in and the Fluent
+// installer's RegisteredApplications name ("TieFox-<install hash>").
+// With the upstream "Firefox-" base, the default-apps Settings deep
+// link pointed at a registration that does not exist.
+#define APP_REG_NAME_BASE L"TieFox-"
 
 static bool IsWindowsLogonConnected() {
   WCHAR userName[UNLEN + 1];
