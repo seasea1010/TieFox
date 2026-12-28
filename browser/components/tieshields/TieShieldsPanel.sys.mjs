@@ -509,7 +509,7 @@ function buildPanel(doc, win) {
     }),
     outlineButton(doc, "全体設定", () => {
       panel.hidePopup();
-      win.openPreferences("privacy");
+      win.openPreferences("privacy-tieshields");
     })
   );
   let tryOff = h(
