@@ -334,14 +334,26 @@ jobs:
           export PATH="/c/Program Files/7-Zip:/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
           test -f obj-tiefox-win64/dist/bin/dxcompiler.dll || { echo "::error::dxcompiler.dll missing from dist/bin; WebGPU would ship broken"; exit 1; }
           ls -lh obj-tiefox-win64/dist/bin/dxcompiler.dll
+          # Loose chrome check (before packaging): the jar.mn entries
+          # must have landed under dist/bin/browser/chrome/browser/
+          # content/tiefox-extensions/<name>/ or they cannot reach
+          # browser/omni.ja. Warning + listing only here; the omni.ja
+          # check below is the authoritative failure.
+          for x in tieblock ublock cookie; do f="obj-tiefox-win64/dist/bin/browser/chrome/browser/content/tiefox-extensions/$x/manifest.json"; if [ -f "$f" ]; then echo "built-in add-on loose in dist/bin: $f ($(find "$(dirname "$f")" -type f | wc -l) files)"; else echo "::warning::built-in add-on loose file not at expected path: $f"; find obj-tiefox-win64/dist/bin -path '*tiefox-extensions*' -name manifest.json; ls obj-tiefox-win64/dist/bin/browser/chrome/browser/content/ 2>/dev/null || true; ls obj-tiefox-win64/dist/bin/browser/chrome/browser/builtin-addons/ 2>/dev/null || true; fi; done
           time ./mach package
           # omni.ja only exists after packaging (loose chrome before):
           # locate it in the staged tree and verify built-ins + ja.
           OMNI=$(find obj-tiefox-win64/dist -path '*browser/omni.ja' | head -1); test -n "$OMNI" || { echo "::error::browser omni.ja not found after package"; find obj-tiefox-win64/dist -name 'omni.ja'; exit 1; }; echo "omni.ja: $OMNI"
-          for x in content/tiefox-extensions/tieblock/manifest.json content/tiefox-extensions/ublock/manifest.json content/tiefox-extensions/cookie/manifest.json; do 7z l "$OMNI" | tr '\\' '/' | grep -q "$x" || { echo "::error::built-in add-on missing from browser omni.ja: $x"; exit 1; }; echo "built-in add-on in omni.ja: $x"; done
+          # Dump the listing to a file before grepping: piping 7z into
+          # grep -q under pipefail (the GitHub bash default) fails with
+          # SIGPIPE (141) when grep matches early in the large listing
+          # and closes the pipe, even though the entry is present.
+          7z l "$OMNI" | tr '\\' '/' > omni-list.txt
+          for x in content/tiefox-extensions/tieblock/manifest.json content/tiefox-extensions/ublock/manifest.json content/tiefox-extensions/cookie/manifest.json; do grep -q "$x" omni-list.txt || { echo "::error::built-in add-on missing from browser omni.ja: $x"; echo "--- omni.ja tiefox-extensions entries:"; grep -i "tiefox-extensions" omni-list.txt | head -n 50 || true; echo "--- omni.ja builtin-addons manifest entries:"; grep -i "builtin-addons.*manifest.json" omni-list.txt | head -n 50 || true; exit 1; }; echo "built-in add-on in omni.ja: $x"; done
+          echo "tiefox-extensions files in omni.ja: $(grep -c 'content/tiefox-extensions/' omni-list.txt)"
           # The ja locale must actually be inside omni.ja, not just
           # fetched: an English build must fail here, not ship.
-          7z l "$OMNI" > omni-list.txt; grep -Eq "(^|[/\\])ja[/\\].*browser\.ftl" omni-list.txt || { echo "::error::ja browser.ftl missing from browser omni.ja (English build?)"; grep -i "browser.ftl" omni-list.txt | head; exit 1; }; grep -Eq "(^|[/\\])ja[/\\].*brand\.ftl" omni-list.txt || { echo "::error::ja brand.ftl missing from browser omni.ja"; exit 1; }; echo "ja locale present in omni.ja: $(grep -Ec '(^|[/\\])ja[/\\].*\.ftl' omni-list.txt) ftl files"
+          grep -Eq "(^|[/\\])ja[/\\].*browser\.ftl" omni-list.txt || { echo "::error::ja browser.ftl missing from browser omni.ja (English build?)"; grep -i "browser.ftl" omni-list.txt | head; exit 1; }; grep -Eq "(^|[/\\])ja[/\\].*brand\.ftl" omni-list.txt || { echo "::error::ja brand.ftl missing from browser omni.ja"; exit 1; }; echo "ja locale present in omni.ja: $(grep -Ec '(^|[/\\])ja[/\\].*\.ftl' omni-list.txt) ftl files"
           # mach package emits the NSIS installer. It is NOT the canonical
           # TieFox-Setup-<version>.exe: that name belongs to the Fluent
           # (WinUI 3) installer built in the next step from this run's own
@@ -351,7 +363,7 @@ jobs:
           # Post-package artifact verification (proposal): dxcompiler.dll
           # must still be in dist/bin and inside the shipped zip.
           test -f obj-tiefox-win64/dist/bin/dxcompiler.dll || { echo "::error::dxcompiler.dll missing from dist/bin after package; WebGPU would ship broken"; exit 1; }
-          for z in obj-tiefox-win64/dist/TieFox-*-win64.zip; do [ -e "$z" ] || continue; 7z l "$z" | grep -q 'dxcompiler.dll' || { echo "::error::dxcompiler.dll not inside $z; WebGPU would ship broken"; exit 1; }; echo "dxcompiler.dll present in $z"; done
+          for z in obj-tiefox-win64/dist/TieFox-*-win64.zip; do [ -e "$z" ] || continue; 7z l "$z" > zip-list.txt; grep -q 'dxcompiler.dll' zip-list.txt || { echo "::error::dxcompiler.dll not inside $z; WebGPU would ship broken"; exit 1; }; echo "dxcompiler.dll present in $z"; done
           # Toolchain provenance in the artifact (proposal item 4): pinned
           # task IDs instead of .latest, plus the shipped dll hash.
           {
