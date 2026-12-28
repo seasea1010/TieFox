@@ -48,7 +48,12 @@ pref("devtools.selfxss.count", 5);
 // ===========================================================================
 
 // --- ウェルカム / 同意ゲート ---
-pref("startup.homepage_welcome_url", "about:welcome");
+// ウェルカムはタブではなく独立ウィンドウで出す (TieFoxInit が
+// tiefox.welcome.completed=false の初回起動で開く)。そのため
+// homepage_welcome_url は空にして、初回タブに about:welcome を
+// 開かない。about:welcome 自体は手動で開けば今まで通りタブで使える。
+pref("startup.homepage_welcome_url", "");
+pref("tiefox.welcome.window.enabled", true);
 pref("startup.homepage_welcome_url.additional", "");
 pref("startup.homepage_override_url", "");
 pref("browser.aboutwelcome.enabled", true);
