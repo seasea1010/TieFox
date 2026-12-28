@@ -143,8 +143,9 @@ public sealed partial class MainWindow : Window
         // so we never take over (or later delete) someone else's files.
         if (Directory.Exists(full) && Directory.EnumerateFileSystemEntries(full).Any()
             && !File.Exists(Path.Combine(full, ManifestName))
-            && !File.Exists(Path.Combine(full, "tiefox.exe"))
-            && !File.Exists(Path.Combine(full, "firefox.exe")))
+            && !File.Exists(Path.Combine(full, "tiefox.exe")))
+            // A firefox.exe-only folder is a Firefox/NSIS install,
+            // not TieFox: never take it over.
             return "既存のファイルがあるフォルダです。空のフォルダか、TieFoxのインストール先を指定してください。";
         return null;
     }
@@ -276,6 +277,23 @@ public sealed partial class MainWindow : Window
         sc.Save();
     }
 
+    private static void ScheduleSelfDelete(string dir)
+    {
+        try
+        {
+            var self = Environment.ProcessPath;
+            if (self == null) return;
+            var cmd = $"/c ping 127.0.0.1 -n 3 > nul & del /f /q \"{self}\" & rmdir \"{dir}\"";
+            Process.Start(new ProcessStartInfo("cmd.exe", cmd)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WorkingDirectory = Path.GetTempPath(),
+            });
+        }
+        catch { /* leftover setup exe is harmless; user was told */ }
+    }
+
     private async void OnUninstall(object sender, RoutedEventArgs e)
     {
         // Only ever uninstall the directory recorded in the registry, never
@@ -295,15 +313,21 @@ public sealed partial class MainWindow : Window
         if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
         try
         {
-            foreach (var lnk in new[] {
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "TieFox.lnk"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "TieFox.lnk") })
-                if (File.Exists(lnk)) File.Delete(lnk);
-            Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, throwOnMissingSubKey: false);
-            Registry.CurrentUser.DeleteSubKeyTree(@"Software\TieFox", throwOnMissingSubKey: false);
-            Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\TieFoxHTML", throwOnMissingSubKey: false);
-            using (var reg = Registry.CurrentUser.OpenSubKey(@"Software\RegisteredApplications", writable: true))
-                reg?.DeleteValue("TieFox", throwOnMissingValue: false);
+            // Refuse while the browser is running from this dir.
+            foreach (var proc in Process.GetProcessesByName("tiefox"))
+            {
+                try
+                {
+                    var exePath = proc.MainModule?.FileName;
+                    if (exePath != null && exePath.StartsWith(Path.GetFullPath(dir) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    { Show(InfoBarSeverity.Error, "アンインストールできません", "TieFoxが起動中です。閉じてからもう一度実行してください。"); return; }
+                }
+                catch { }
+            }
+            // Delete files FIRST and registry entries LAST: if file
+            // deletion fails, the uninstall entry must survive so the
+            // user can retry instead of being left with orphan files
+            // and no uninstaller.
             // Delete exactly the files we installed (manifest), nothing else.
             var fullDir = Path.GetFullPath(dir);
             foreach (var rel in File.ReadAllLines(manifestPath))
@@ -318,6 +342,15 @@ public sealed partial class MainWindow : Window
             foreach (var sub in Directory.EnumerateDirectories(fullDir, "*", SearchOption.AllDirectories)
                          .OrderByDescending(d => d.Length))
                 try { Directory.Delete(sub, recursive: false); } catch { }
+            foreach (var lnk in new[] {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "TieFox.lnk"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "TieFox.lnk") })
+                if (File.Exists(lnk)) File.Delete(lnk);
+            Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, throwOnMissingSubKey: false);
+            Registry.CurrentUser.DeleteSubKeyTree(@"Software\TieFox", throwOnMissingSubKey: false);
+            Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\TieFoxHTML", throwOnMissingSubKey: false);
+            using (var reg = Registry.CurrentUser.OpenSubKey(@"Software\RegisteredApplications", writable: true))
+                reg?.DeleteValue("TieFox", throwOnMissingValue: false);
             var selfInDir = Environment.ProcessPath != null &&
                 Environment.ProcessPath.StartsWith(fullDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
             var remaining = Directory.Exists(fullDir) ? Directory.EnumerateFileSystemEntries(fullDir).ToList() : new List<string>();
@@ -326,10 +359,19 @@ public sealed partial class MainWindow : Window
                 try { Directory.Delete(fullDir, recursive: false); } catch { }
                 Show(InfoBarSeverity.Success, "アンインストールしました", "TieFoxを削除しました。");
             }
+            else if (selfInDir && remaining.Count == 1 &&
+                     string.Equals(Path.GetFileName(remaining[0]), "TieFoxSetup.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                // Only our own setup copy remains: schedule its
+                // deletion after this process exits.
+                ScheduleSelfDelete(fullDir);
+                Show(InfoBarSeverity.Success, "アンインストールしました",
+                    "TieFoxを削除しました。セットアップ自身も終了後に削除されます。");
+            }
             else
             {
-                // Our own setup exe (and anything unknown) remains; tell the
-                // user exactly what is left instead of force-deleting it.
+                // Unknown files remain; tell the user exactly what is
+                // left instead of force-deleting it.
                 Show(InfoBarSeverity.Warning, "アンインストールしました（一部残っています）",
                     "次の項目は削除せず残しました。不要なら手動で削除してください: " + string.Join(", ", remaining.Select(Path.GetFileName)));
             }
