@@ -405,23 +405,61 @@ function loadSearchService() {
 
 let torSearchApplied = false;
 
+function torEngineHostMatches(engine, definition) {
+  try {
+    let host = engine.getSubmission("test").uri.host.toLowerCase();
+    return host === new URL(definition.url).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+function isTorSearchEngineName(name) {
+  return Object.values(TOR_SEARCH_ENGINES).some(
+    d => d.name === name || d.name + " (TieFox)" === name
+  );
+}
+
 async function applyTorSearchEngine() {
   const definition = TOR_SEARCH_ENGINES[torSearchEngineId()];
   const searchService = loadSearchService();
   await searchService.init();
   let engine = searchService.getEngineByName(definition.name);
+  if (engine && !torEngineHostMatches(engine, definition)) {
+    // Same name, different destination (user/extension/import): in
+    // the Tor context the destination identity matters, so never
+    // trust it. Add a clearly named TieFox copy instead.
+    let copyName = definition.name + " (TieFox)";
+    let copy = searchService.getEngineByName(copyName);
+    engine =
+      copy && torEngineHostMatches(copy, definition)
+        ? copy
+        : await searchService.addUserEngine({
+            name: copyName,
+            url: definition.url,
+          });
+  }
   if (!engine) {
-    engine = await searchService.addUserEngine({
-      name: definition.name,
-      url: definition.url,
-      alias: definition.alias,
-    });
+    try {
+      engine = await searchService.addUserEngine({
+        name: definition.name,
+        url: definition.url,
+        alias: definition.alias,
+      });
+    } catch {
+      // Alias taken by another engine must not make the Tor window
+      // unopenable; the alias is only a shortcut.
+      engine = await searchService.addUserEngine({
+        name: definition.name,
+        url: definition.url,
+      });
+    }
   }
   if (!getStringPref(PREF_SAVED_PRIVATE_SEARCH, "")) {
     const current = await searchService.getDefaultPrivate();
     Services.prefs.setStringPref(
       PREF_SAVED_PRIVATE_SEARCH,
-      current && current.name !== definition.name
+      current && !isTorSearchEngineName(current.name)
         ? current.name
         : "__tiefox_none__"
     );
@@ -447,19 +485,32 @@ async function restoreTorSearchEngine() {
   if (!saved) {
     return;
   }
-  if (saved === "__tiefox_none__") {
-    try {
-      Services.prefs.clearUserPref(PREF_SAVED_PRIVATE_SEARCH);
-    } catch {}
-    return;
-  }
   const searchService = loadSearchService();
   await searchService.init();
-  // If the saved engine is gone, fall back to the normal default
-  // instead of leaving the Tor .onion engine as private default.
-  const engine =
-    searchService.getEngineByName(saved) ||
-    (await searchService.getDefault());
+  // Never leave a Tor .onion engine as the private default after the
+  // Tor window closes -- including the "__tiefox_none__" case (the
+  // private default already was a Tor engine when we applied) and
+  // the saved-engine-deleted case. Fall back to a privacy-leaning
+  // candidate before the normal default, so closing Tor does not
+  // silently Google-ify private search.
+  let engine = null;
+  if (saved !== "__tiefox_none__" && !isTorSearchEngineName(saved)) {
+    engine = searchService.getEngineByName(saved);
+  }
+  if (!engine) {
+    for (let name of ["Mojeek", "DuckDuckGo", "Brave Search"]) {
+      engine = searchService.getEngineByName(name);
+      if (engine) {
+        break;
+      }
+    }
+  }
+  if (!engine) {
+    engine = await searchService.getDefault();
+    if (engine && isTorSearchEngineName(engine.name)) {
+      engine = null;
+    }
+  }
   if (engine) {
     await searchService.setDefaultPrivate(
       engine,
@@ -2118,20 +2169,51 @@ export const TieFoxTor = {
     if (!TOR_SEARCH_ENGINES[id]) {
       return { ok: false, reason: "unknown-engine" };
     }
+    const prevId = getStringPref(PREF_SEARCH_ENGINE, "duckduckgo");
+    const prevChosen = getBoolPref(PREF_SEARCH_ENGINE_CHOSEN, false);
     Services.prefs.setStringPref(PREF_SEARCH_ENGINE, id);
     Services.prefs.setBoolPref(PREF_SEARCH_ENGINE_CHOSEN, true);
     if (torWindows().length) {
-      await applyTorSearchEngine();
+      try {
+        await applyTorSearchEngine();
+      } catch (e) {
+        // Roll the prefs back so the settings UI, the recorded
+        // choice, and the engine actually in use stay in agreement.
+        Services.prefs.setStringPref(PREF_SEARCH_ENGINE, prevId);
+        Services.prefs.setBoolPref(PREF_SEARCH_ENGINE_CHOSEN, prevChosen);
+        console.error("TieFox Tor: failed to apply search engine", e);
+        return {
+          ok: false,
+          reason: "search-engine-unavailable",
+          message: String(e?.message || e),
+        };
+      }
     }
     notifyState();
     return { ok: true, searchEngine: id };
   },
 
-  // Open a Tor window. Never opens an unprotected window: without
-  // consent it opens the settings section instead; if Tor cannot be
-  // started, or the container/private attributes cannot be verified
-  // on the new tab, nothing browsable is left behind.
+  // Open a Tor window. The first-run search-engine choice is only
+  // recorded once a window actually opened: if container creation,
+  // the Tor download, startup, or search-engine application fails,
+  // the choice is rolled back so the prompt is shown again next
+  // time (same as cancelling it).
   async openTorWindow(win) {
+    const prevChosen = getBoolPref(PREF_SEARCH_ENGINE_CHOSEN, false);
+    const prevEngine = getStringPref(PREF_SEARCH_ENGINE, "duckduckgo");
+    const result = await this._openTorWindow(win);
+    if (!result?.ok && !prevChosen) {
+      Services.prefs.setBoolPref(PREF_SEARCH_ENGINE_CHOSEN, false);
+      Services.prefs.setStringPref(PREF_SEARCH_ENGINE, prevEngine);
+    }
+    return result;
+  },
+
+  // Never opens an unprotected window: without consent it opens the
+  // settings section instead; if Tor cannot be started, or the
+  // container/private attributes cannot be verified on the new tab,
+  // nothing browsable is left behind.
+  async _openTorWindow(win) {
     if (!isConsentedAndEnabled()) {
       try {
         win.openTrustedLinkIn("about:tiefox-settings#tor", "tab");
