@@ -332,13 +332,16 @@ jobs:
         shell: bash
         run: |
           export PATH="/c/Program Files/7-Zip:/c/Program Files/NASM:/c/Program Files/LLVM/bin:/c/mozilla-build/bin:/c/mozilla-build/msys/bin:$PATH"
-          for x in content/tiefox-extensions/tieblock/manifest.json content/tiefox-extensions/ublock/manifest.json content/tiefox-extensions/cookie/manifest.json; do 7z l obj-tiefox-win64/dist/bin/browser/omni.ja | grep -q "$x" || { echo "::error::built-in add-on missing from browser omni.ja: $x"; exit 1; }; echo "built-in add-on in omni.ja: $x"; done
-          # The ja locale must actually be inside omni.ja, not just
-          # fetched: an English build must fail here, not ship.
-          7z l obj-tiefox-win64/dist/bin/browser/omni.ja > omni-list.txt; grep -Eq "(^|[/\\])ja[/\\].*browser\.ftl" omni-list.txt || { echo "::error::ja browser.ftl missing from browser omni.ja (English build?)"; grep -i "browser.ftl" omni-list.txt | head; exit 1; }; grep -Eq "(^|[/\\])ja[/\\].*brand\.ftl" omni-list.txt || { echo "::error::ja brand.ftl missing from browser omni.ja"; exit 1; }; echo "ja locale present in omni.ja: $(grep -Ec '(^|[/\\])ja[/\\].*\.ftl' omni-list.txt) ftl files"
           test -f obj-tiefox-win64/dist/bin/dxcompiler.dll || { echo "::error::dxcompiler.dll missing from dist/bin; WebGPU would ship broken"; exit 1; }
           ls -lh obj-tiefox-win64/dist/bin/dxcompiler.dll
           time ./mach package
+          # omni.ja only exists after packaging (loose chrome before):
+          # locate it in the staged tree and verify built-ins + ja.
+          OMNI=$(find obj-tiefox-win64/dist -path '*browser/omni.ja' | head -1); test -n "$OMNI" || { echo "::error::browser omni.ja not found after package"; find obj-tiefox-win64/dist -name 'omni.ja'; exit 1; }; echo "omni.ja: $OMNI"
+          for x in content/tiefox-extensions/tieblock/manifest.json content/tiefox-extensions/ublock/manifest.json content/tiefox-extensions/cookie/manifest.json; do 7z l "$OMNI" | grep -q "$x" || { echo "::error::built-in add-on missing from browser omni.ja: $x"; exit 1; }; echo "built-in add-on in omni.ja: $x"; done
+          # The ja locale must actually be inside omni.ja, not just
+          # fetched: an English build must fail here, not ship.
+          7z l "$OMNI" > omni-list.txt; grep -Eq "(^|[/\\])ja[/\\].*browser\.ftl" omni-list.txt || { echo "::error::ja browser.ftl missing from browser omni.ja (English build?)"; grep -i "browser.ftl" omni-list.txt | head; exit 1; }; grep -Eq "(^|[/\\])ja[/\\].*brand\.ftl" omni-list.txt || { echo "::error::ja brand.ftl missing from browser omni.ja"; exit 1; }; echo "ja locale present in omni.ja: $(grep -Ec '(^|[/\\])ja[/\\].*\.ftl' omni-list.txt) ftl files"
           # mach package emits the NSIS installer. It is NOT the canonical
           # TieFox-Setup-<version>.exe: that name belongs to the Fluent
           # (WinUI 3) installer built in the next step from this run's own
