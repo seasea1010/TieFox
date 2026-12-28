@@ -12,8 +12,115 @@ import { TieFoxSiteRestriction } from "resource:///modules/TieFoxSiteRestriction
 import { TieFoxUserChrome } from "resource:///modules/TieFoxUserChrome.sys.mjs";
 import { TieFoxEasterEggs } from "resource:///modules/TieFoxEasterEggs.sys.mjs";
 import { TieFoxTor } from "resource:///modules/TieFoxTor.sys.mjs";
+import { BrowserWindowTracker } from "resource:///modules/BrowserWindowTracker.sys.mjs";
+import { PrivateBrowsingUtils } from "resource://gre/modules/PrivateBrowsingUtils.sys.mjs";
 
 let initialized = false;
+
+// ウェルカム独立ウィンドウ: このセッションで既に出したかと、
+// 開いているウィンドウ自体。二重起動と、閉じた直後の再表示を防ぐ。
+// 完了せずに閉じた場合は tiefox.welcome.completed が false のまま
+// なので、次回起動でまた出る (同意していない間、通信系は切れたまま)。
+let welcomeWindowShown = false;
+let welcomeWindow = null;
+
+function maybeShowWelcomeWindow(win) {
+  try {
+    if (welcomeWindowShown || !win || win.closed) {
+      return;
+    }
+    if (welcomeWindow && !welcomeWindow.closed) {
+      welcomeWindow.focus();
+      return;
+    }
+    if (
+      !Services.prefs.getBoolPref("tiefox.welcome.window.enabled", true) ||
+      !Services.prefs.getBoolPref("browser.aboutwelcome.enabled", true) ||
+      Services.prefs.getBoolPref("tiefox.welcome.completed", false)
+    ) {
+      return;
+    }
+    // プライベートウィンドウでは出さない (通常ウィンドウで出す)。
+    if (PrivateBrowsingUtils.isWindowPrivate(win)) {
+      return;
+    }
+    // 旧プロファイルの復元等で about:welcome タブが既に開いている
+    // 場合は、タブ側の流れを邪魔しない。
+    let browsers = win.gBrowser?.browsers || [];
+    if (
+      browsers.some(b => b.currentURI?.spec === "about:welcome")
+    ) {
+      welcomeWindowShown = true;
+      return;
+    }
+    welcomeWindowShown = true;
+    let dialog = Services.ww.openWindow(
+      null,
+      "chrome://browser/content/aboutwelcome/aboutwelcome.html?tiefox-welcome-window=1",
+      "_blank",
+      "chrome,dialog,centerscreen,resizable,width=800,height=780",
+      null
+    );
+    if (!dialog) {
+      throw new Error("welcome window did not open");
+    }
+    welcomeWindow = dialog;
+    // 独立ウィンドウらしく、通常ウィンドウは後ろに引っ込める
+    // (Windows のみ。他OSではダイアログを前面に出すだけ)。
+    // ダイアログが実際に読み込めてから最小化するので、開けなかった
+    // 場合に通常ウィンドウだけ消えることはない。
+    let minimizedMain = false;
+    dialog.addEventListener(
+      "load",
+      () => {
+        try {
+          if (
+            Services.appinfo.OS === "WINNT" &&
+            !win.closed &&
+            win.windowState !== win.STATE_MINIMIZED
+          ) {
+            win.minimize();
+            minimizedMain = true;
+          }
+          dialog.focus();
+        } catch (e) {
+          console.error("TieFox welcome window focus failed", e);
+        }
+      },
+      { once: true }
+    );
+    // 完了でも × で閉じても、通常ウィンドウへ戻る。
+    dialog.addEventListener(
+      "unload",
+      () => {
+        if (welcomeWindow === dialog) {
+          welcomeWindow = null;
+        }
+        try {
+          if (!win.closed) {
+            if (minimizedMain) {
+              win.restore();
+            }
+            win.focus();
+          } else if (!BrowserWindowTracker.getTopWindow()) {
+            // 通常ウィンドウが先に閉じられていたら、新しく開く。
+            BrowserWindowTracker.openWindow();
+          }
+        } catch (e) {
+          console.error("TieFox welcome window return failed", e);
+        }
+      },
+      { once: true }
+    );
+  } catch (e) {
+    // ウィンドウで出せなかったら、同意ゲート自体は失わないよう
+    // 従来通りタブで開く。
+    console.error("TieFox welcome window failed, falling back to tab", e);
+    try {
+      win.openTrustedLinkIn?.("about:welcome", "tab");
+    } catch {}
+  }
+}
 
 export const TieFoxInit = {
   init() {
@@ -60,6 +167,7 @@ export const TieFoxInit = {
   },
 
   initWindow(win) {
+    maybeShowWelcomeWindow(win);
     try {
       TieFoxTor.initWindow(win);
     } catch (e) {
