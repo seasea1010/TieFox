@@ -20,6 +20,8 @@
     TieFoxFtpClient,
     stashFtpCredential,
     takeFtpCredential,
+    sanitizeFtpLocalName,
+    ftpDangerousExtension,
   } = ChromeUtils.importESModule(
     "moz-src:///browser/components/tiefox/TieFoxFtp.sys.mjs"
   );
@@ -38,6 +40,8 @@
   let client = null;
   let currentDir = parsed ? parsed.path : "/";
   let currentEntries = [];
+  let transferBusy = false;
+  let lastSavedFile = null;
 
   // Scrub the query (including the one-time token) from the visible
   // address right away; credentials live only in this closure.
@@ -89,6 +93,10 @@
   }
 
   function navigate(path) {
+    if (transferBusy) {
+      setStatus("転送中です。終わるか中止してから移動してください。");
+      return;
+    }
     // Real navigation through the ftp handler, so history, the
     // restriction list and TieShields checks all run again.
     let target = { ...parsed, path };
@@ -221,6 +229,48 @@
     return button;
   }
 
+  // Follow the same save-location settings as normal downloads
+  // (browser.download.*) instead of always showing a picker.
+  function downloadDirectory() {
+    try {
+      let folderList = Services.prefs.getIntPref(
+        "browser.download.folderList",
+        1
+      );
+      if (folderList === 2) {
+        return Services.prefs.getComplexValue(
+          "browser.download.dir",
+          Ci.nsIFile
+        );
+      }
+      if (folderList === 0) {
+        return Services.dirsvc.get("Desk", Ci.nsIFile);
+      }
+      return Services.dirsvc.get("DfltDwnld", Ci.nsIFile);
+    } catch {
+      return null;
+    }
+  }
+
+  function uniqueFileIn(dir, leafName) {
+    let file = dir.clone();
+    file.append(leafName);
+    if (!file.exists()) {
+      return file;
+    }
+    let dot = leafName.lastIndexOf(".");
+    let stem = dot > 0 ? leafName.slice(0, dot) : leafName;
+    let ext = dot > 0 ? leafName.slice(dot) : "";
+    for (let i = 1; i < 1000; i++) {
+      let candidate = dir.clone();
+      candidate.append(stem + " (" + i + ")" + ext);
+      if (!candidate.exists()) {
+        return candidate;
+      }
+    }
+    return file;
+  }
+
   function pickSaveFile(suggestedName) {
     return new Promise((resolve, reject) => {
       let picker = Cc["@mozilla.org/filepicker;1"].createInstance(
@@ -232,33 +282,144 @@
         Ci.nsIFilePicker.modeSave
       );
       picker.defaultString = suggestedName;
+      try {
+        picker.displayDirectory =
+          Services.prefs.getComplexValue(
+            "browser.download.lastDir",
+            Ci.nsIFile
+          ) || downloadDirectory();
+      } catch {
+        try {
+          picker.displayDirectory = downloadDirectory();
+        } catch {}
+      }
       picker.appendFilters(Ci.nsIFilePicker.filterAll);
       picker.open(result => {
         if (result === Ci.nsIFilePicker.returnCancel || !picker.file) {
           resolve(null);
         } else {
+          try {
+            Services.prefs.setComplexValue(
+              "browser.download.lastDir",
+              Ci.nsIFile,
+              picker.file.parent
+            );
+          } catch {}
           resolve(picker.file);
         }
       });
     });
   }
 
+  async function resolveSaveFile(localName) {
+    let useDownloadDir = true;
+    try {
+      useDownloadDir = Services.prefs.getBoolPref(
+        "browser.download.useDownloadDir",
+        true
+      );
+    } catch {}
+    if (useDownloadDir) {
+      let dir = downloadDirectory();
+      if (dir) {
+        return uniqueFileIn(dir, localName);
+      }
+    }
+    return pickSaveFile(localName);
+  }
+
+  function confirmDangerousDownload(name) {
+    let ext = ftpDangerousExtension(name);
+    let bidi = /[\u202a-\u202e\u2066-\u2069]/.test(name);
+    if (!ext && !bidi && parsed.secure) {
+      return true;
+    }
+    let lines = [];
+    if (ext) {
+      lines.push(
+        "このファイルは実行できる形式（." +
+          ext +
+          "）です。開くとプログラムが実行される可能性があります。"
+      );
+    }
+    if (bidi) {
+      lines.push(
+        "ファイル名に表示を偽装できる特殊文字が含まれています。拡張子をよく確認してください。"
+      );
+    }
+    if (!parsed.secure) {
+      lines.push(
+        "平文 FTP のため、途中で内容が書き換えられていても検知できません。"
+      );
+    }
+    if (!lines.length) {
+      return true;
+    }
+    return confirm(
+      lines.join("\n") + "\n\n" + name + " をダウンロードしますか？"
+    );
+  }
+
+  async function writeMotw(file) {
+    // Mark-of-the-Web on Windows, so SmartScreen treats an FTP
+    // download like a browser download. Best effort only.
+    try {
+      if (Services.appinfo.OS !== "WINNT") {
+        return;
+      }
+      await IOUtils.writeUTF8(
+        file.path + ":Zone.Identifier",
+        "[ZoneTransfer]\nZoneId=3\n"
+      );
+    } catch {}
+  }
+
   async function downloadPath(path, name, size) {
-    let file = await pickSaveFile(name);
+    if (transferBusy) {
+      setStatus("別の転送が進行中です。");
+      return;
+    }
+    if (!confirmDangerousDownload(name)) {
+      return;
+    }
+    let localName = sanitizeFtpLocalName(name);
+    let file = await resolveSaveFile(localName);
     if (!file) {
       return;
     }
+    if (size > 0) {
+      try {
+        let available = file.parent.diskSpaceAvailable;
+        if (available >= 0 && available < size) {
+          throw new Error(
+            "保存先の空き容量が足りません（必要: " +
+              formatFtpSize(size) +
+              "）"
+          );
+        }
+      } catch (e) {
+        if (/空き容量/.test(e.message || "")) {
+          throw e;
+        }
+      }
+    }
     let ftp = await ensureClient();
+    // Download to a .part sibling first and only replace the target
+    // after the transfer completed and the size checks out. The old
+    // code truncated the chosen existing file before RETR even
+    // started, so any failure destroyed it.
+    let part = uniqueFileIn(file.parent, file.leafName + ".part");
     let stream = Cc[
       "@mozilla.org/network/file-output-stream;1"
     ].createInstance(Ci.nsIFileOutputStream);
     // PR_WRONLY | PR_CREATE_FILE | PR_TRUNCATE, 0644
-    stream.init(file, 0x02 | 0x08 | 0x20, 0o644, 0);
+    stream.init(part, 0x02 | 0x08 | 0x20, 0o644, 0);
     let binary = Cc["@mozilla.org/binaryoutputstream;1"].createInstance(
       Ci.nsIBinaryOutputStream
     );
     binary.setOutputStream(stream);
     let done = 0;
+    transferBusy = true;
     try {
       await ftp.download(path, chunk => {
         binary.writeByteArray(Array.from(chunk));
@@ -266,10 +427,64 @@
         showProgress(done, size || 0, name + " をダウンロード中");
       });
       binary.flush();
-      setStatus(name + " を保存しました（" + formatFtpSize(done) + "）");
-    } finally {
+      if (size > 0 && done !== size) {
+        throw new Error(
+          "サイズが一致しません（" +
+            formatFtpSize(done) +
+            " / " +
+            formatFtpSize(size) +
+            "）。保存しませんでした。"
+        );
+      }
       try { binary.close(); } catch {}
       try { stream.close(); } catch {}
+      // Replace via a backup rename so a failed move cannot leave
+      // neither the old nor the new file.
+      let backup = null;
+      if (file.exists()) {
+        backup = uniqueFileIn(
+          file.parent,
+          file.leafName + ".tiefox-backup"
+        );
+        file.moveTo(file.parent, backup.leafName);
+      }
+      try {
+        part.moveTo(file.parent, file.leafName);
+      } catch (e) {
+        if (backup && backup.exists() && !file.exists()) {
+          try {
+            backup.moveTo(file.parent, file.leafName);
+            backup = null;
+          } catch {}
+        }
+        throw e;
+      }
+      if (backup) {
+        try {
+          backup.remove(false);
+        } catch {}
+      }
+      await writeMotw(file);
+      lastSavedFile = file;
+      $("saved-path").textContent = file.path + " に保存しました";
+      $("saved-wrap").hidden = false;
+      setStatus(name + " を保存しました（" + formatFtpSize(done) + "）");
+    } catch (e) {
+      try { binary.close(); } catch {}
+      try { stream.close(); } catch {}
+      try {
+        if (part.exists()) {
+          part.remove(false);
+        }
+      } catch {}
+      if (/中止/.test(e.message || "")) {
+        client = null;
+        setStatus("ダウンロードを中止しました。再接続するには再読み込みしてください。");
+        return;
+      }
+      throw e;
+    } finally {
+      transferBusy = false;
       hideProgress();
     }
   }
@@ -308,6 +523,17 @@
   }
 
   async function uploadFile(file) {
+    if (transferBusy) {
+      setStatus("別の転送が進行中です。");
+      return;
+    }
+    // Re-check against a fresh listing: the displayed one may be
+    // stale, and overwriting a file created since then must still
+    // ask first.
+    let ftp = await ensureClient();
+    try {
+      currentEntries = await ftp.list(currentDir);
+    } catch {}
     let exists = currentEntries.some(e => e.name === file.name);
     if (
       exists &&
@@ -324,12 +550,43 @@
       }
     }
     let bytes = new Uint8Array(await file.arrayBuffer());
-    let ftp = await ensureClient();
-    await ftp.upload(joinFtpPath(currentDir, file.name), bytes, (done, total) =>
-      showProgress(done, total, file.name + " をアップロード中")
-    );
-    hideProgress();
-    setStatus(file.name + " をアップロードしました");
+    transferBusy = true;
+    try {
+      await ftp.upload(
+        joinFtpPath(currentDir, file.name),
+        bytes,
+        (done, total) =>
+          showProgress(done, total, file.name + " をアップロード中")
+      );
+      // Verify the stored size when the server supports MLST.
+      try {
+        let info = await ftp.stat(joinFtpPath(currentDir, file.name));
+        if (info && info.size && info.size !== bytes.length) {
+          throw new Error(
+            "アップロード後のサイズが一致しません（" +
+              formatFtpSize(info.size) +
+              " / " +
+              formatFtpSize(bytes.length) +
+              "）"
+          );
+        }
+      } catch (e) {
+        if (/サイズが一致/.test(e.message || "")) {
+          throw e;
+        }
+      }
+      setStatus(file.name + " をアップロードしました");
+    } catch (e) {
+      if (/中止/.test(e.message || "")) {
+        client = null;
+        setStatus("アップロードを中止しました。再接続するには再読み込みしてください。");
+        return;
+      }
+      throw e;
+    } finally {
+      transferBusy = false;
+      hideProgress();
+    }
     await refreshListing();
   }
 
@@ -451,7 +708,21 @@
     client = null;
     openTarget().catch(showError);
   });
+  $("transfer-cancel").addEventListener("click", () => {
+    if (client && transferBusy) {
+      client.abort();
+    }
+  });
+  $("saved-open-folder").addEventListener("click", () => {
+    try {
+      lastSavedFile?.parent?.reveal();
+    } catch {}
+  });
   $("login-button").addEventListener("click", () => {
+    if (transferBusy) {
+      setStatus("転送中です。終わるか中止してください。");
+      return;
+    }
     if (client) {
       client.quit().catch(() => {});
       client = null;
@@ -489,7 +760,14 @@
     })().catch(showError);
   });
 
-  window.addEventListener("beforeunload", () => {
+  window.addEventListener("beforeunload", event => {
+    if (transferBusy) {
+      // Do not let a stray navigation kill a transfer silently, and
+      // never interleave QUIT with an in-flight transfer reply.
+      event.preventDefault();
+      event.returnValue = "";
+      return;
+    }
     if (client) {
       client.quit().catch(() => {});
     }
