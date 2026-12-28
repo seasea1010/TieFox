@@ -50,31 +50,50 @@ export function userChromeWarnings(css) {
 }
 
 export const TieFoxUserChrome = {
+  // Single source of truth: the engine pref
+  // (toolkit.legacyUserProfileCustomizations.stylesheets) is what
+  // actually decides whether userChrome.css loads, so it wins
+  // whenever the user has set it (including directly in
+  // about:config). tiefox.userchrome.enabled is only the TieFox
+  // mirror/default. Previously the UI read the TieFox pref while
+  // the engine obeyed the legacy pref, so the two could disagree
+  // with no way to fix it from the UI.
   isEnabled() {
     try {
-      return globalThis.Services.prefs.getBoolPref(
-        PREF_USERCHROME_ENABLED,
-        true
-      );
+      let prefs = globalThis.Services.prefs;
+      if (prefs.prefHasUserValue(PREF_LEGACY_STYLESHEETS)) {
+        return prefs.getBoolPref(PREF_LEGACY_STYLESHEETS, true);
+      }
+      return prefs.getBoolPref(PREF_USERCHROME_ENABLED, true);
     } catch {
       return true;
     }
   },
 
-  // Keep the engine pref in sync. The settings toggle writes both as
-  // user prefs; startup only aligns the default branch so an explicit
-  // user choice in about:config is never stomped.
+  // Startup reconciliation: align the default branch with the
+  // effective value, and if both user prefs exist but disagree,
+  // rewrite the TieFox mirror from the engine pref so every
+  // surface shows the same state.
   syncDefault() {
     try {
-      globalThis.Services.prefs
+      let prefs = globalThis.Services.prefs;
+      let enabled = this.isEnabled();
+      prefs
         .getDefaultBranch(null)
-        .setBoolPref(PREF_LEGACY_STYLESHEETS, this.isEnabled());
+        .setBoolPref(PREF_LEGACY_STYLESHEETS, enabled);
+      if (
+        prefs.prefHasUserValue(PREF_LEGACY_STYLESHEETS) &&
+        prefs.prefHasUserValue(PREF_USERCHROME_ENABLED) &&
+        prefs.getBoolPref(PREF_USERCHROME_ENABLED, true) !== enabled
+      ) {
+        prefs.setBoolPref(PREF_USERCHROME_ENABLED, enabled);
+      }
     } catch {}
   },
 
   setEnabled(enabled) {
-    globalThis.Services.prefs.setBoolPref(PREF_USERCHROME_ENABLED, !!enabled);
     globalThis.Services.prefs.setBoolPref(PREF_LEGACY_STYLESHEETS, !!enabled);
+    globalThis.Services.prefs.setBoolPref(PREF_USERCHROME_ENABLED, !!enabled);
   },
 
   chromeDir() {
@@ -89,29 +108,86 @@ export const TieFoxUserChrome = {
     return globalThis.PathUtils.join(this.chromeDir(), "userContent.css");
   },
 
-  async read(kind = "userChrome") {
-    const path =
-      kind === "userContent" ? this.userContentPath() : this.userChromePath();
+  pathFor(kind = "userChrome") {
+    return kind === "userContent"
+      ? this.userContentPath()
+      : this.userChromePath();
+  },
+
+  // Distinguishes "no file yet" (empty editor is correct) from a
+  // real read failure (permission, locked, undecodable). Callers
+  // must not offer Save over a failed read: that used to turn a
+  // transient read error into an empty file on save.
+  async readDetailed(kind = "userChrome") {
+    const path = this.pathFor(kind);
     try {
-      return await globalThis.IOUtils.readUTF8(path);
-    } catch {
-      return "";
+      const css = await globalThis.IOUtils.readUTF8(path);
+      return { ok: true, exists: true, css, path, error: null };
+    } catch (e) {
+      if (e?.name === "NotFoundError") {
+        return { ok: true, exists: false, css: "", path, error: null };
+      }
+      return { ok: false, exists: true, css: "", path, error: e };
     }
   },
 
+  async read(kind = "userChrome") {
+    const result = await this.readDetailed(kind);
+    if (!result.ok) {
+      throw result.error;
+    }
+    return result.css;
+  },
+
+  async hasBackup(kind = "userChrome") {
+    try {
+      return await globalThis.IOUtils.exists(this.pathFor(kind) + ".bak");
+    } catch {
+      return false;
+    }
+  },
+
+  // Restore the one-generation .bak over the current file. The
+  // current file is itself backed up first (swap), so restoring
+  // twice toggles back instead of destroying either version.
+  async restoreBackup(kind = "userChrome") {
+    const path = this.pathFor(kind);
+    const backup = await globalThis.IOUtils.readUTF8(path + ".bak");
+    let current = null;
+    try {
+      current = await globalThis.IOUtils.readUTF8(path);
+    } catch (e) {
+      if (e?.name !== "NotFoundError") {
+        throw e;
+      }
+    }
+    await globalThis.IOUtils.writeUTF8(path, backup);
+    if (current != null && current !== backup) {
+      await globalThis.IOUtils.writeUTF8(path + ".bak", current);
+    }
+    return path;
+  },
+
   async write(css, kind = "userChrome") {
-    const path =
-      kind === "userContent" ? this.userContentPath() : this.userChromePath();
+    const path = this.pathFor(kind);
     await globalThis.IOUtils.makeDirectory(this.chromeDir(), {
       ignoreExisting: true,
     });
     // Keep a one-generation backup so a bad edit is recoverable.
+    // A read failure other than "not found" aborts the write:
+    // overwriting a file we could not read (and therefore could
+    // not back up) is how CSS used to vanish silently.
+    let existing = null;
     try {
-      const existing = await globalThis.IOUtils.readUTF8(path);
-      if (existing && existing !== String(css || "")) {
-        await globalThis.IOUtils.writeUTF8(path + ".bak", existing);
+      existing = await globalThis.IOUtils.readUTF8(path);
+    } catch (e) {
+      if (e?.name !== "NotFoundError") {
+        throw e;
       }
-    } catch {}
+    }
+    if (existing && existing !== String(css || "")) {
+      await globalThis.IOUtils.writeUTF8(path + ".bak", existing);
+    }
     await globalThis.IOUtils.writeUTF8(path, String(css || ""));
     return path;
   },
