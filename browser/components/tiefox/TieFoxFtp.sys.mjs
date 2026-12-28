@@ -395,6 +395,9 @@ const FTP_DANGEROUS_EXTENSIONS = new Set([
   "inf", "gadget", "vxd", "scf", "ins", "isp", "jnt", "lib",
   "mde", "nsh", "sct", "shb", "shs", "u3p", "vb", "vsmacros",
   "workflow", "xbap", "xamlx", "application", "deploy", "appref-ms",
+  "msix", "msixbundle", "appx", "appxbundle", "apk", "ipa", "chm",
+  "mst", "wsc", "scpt", "command", "action", "mpkg", "xip", "elf",
+  "run", "desktop", "cer", "crt",
 ]);
 
 /** Extension (lowercase, no dot) that makes a download dangerous. */
@@ -981,12 +984,19 @@ export class TieFoxFtpClient {
   async _upload(path, bytes, onProgress = null) {
     // Upload to a temp name first: STOR truncates the destination
     // immediately, so a failed upload would destroy the original.
-    const suffix = Math.random().toString(36).slice(2, 10);
+    // Unguessable suffix: STOR truncates whatever already carries
+    // the temp name, so it must not collide with (or be plantable
+    // as) an existing server file.
+    const suffix =
+      globalThis.crypto?.randomUUID?.().replace(/-/g, "") ||
+      Math.random().toString(36).slice(2) +
+        Math.random().toString(36).slice(2);
     const tempPath = path + ".tiefox-uploading-" + suffix;
     const backupPath = path + ".tiefox-backup-" + suffix;
     let data = await this._openDataSocket();
     this._activeData = data;
     let originalMovedAside = false;
+    let uploadComplete = false;
     try {
       await this._command("STOR " + tempPath, [125, 150]);
       const CHUNK = 64 * 1024;
@@ -1010,7 +1020,11 @@ export class TieFoxFtpClient {
       if (![226, 250].includes(done.code)) {
         throw new FtpError(done.text, done.code);
       }
+      // From here the temp file holds the only copy of the new
+      // content: no failure path below may delete it.
+      uploadComplete = true;
       // Replace the original only now that the upload completed.
+
       // Never DELE the original first: if the rename then failed,
       // the old code deleted the temp file too and both copies were
       // gone. Most servers rename over an existing file; for those
@@ -1026,9 +1040,21 @@ export class TieFoxFtpClient {
         }
         // Rename-over refused (or the file does not exist yet and
         // something else failed). Move the original aside; if that
-        // fails the original is still intact at `path`.
-        await this._command("RNFR " + path, [350]);
-        await this._command("RNTO " + backupPath, [250]);
+        // fails the original is still intact at `path` -- and the
+        // completed upload stays at tempPath, named in the error,
+        // instead of being deleted by the outer cleanup.
+        try {
+          await this._command("RNFR " + path, [350]);
+          await this._command("RNTO " + backupPath, [250]);
+        } catch (e) {
+          throw new FtpError(
+            "置き換えに失敗しました。新しい内容はサーバー上の " +
+              tempPath +
+              " に残っています。元のファイルはそのままです (" +
+              (e.message || e) +
+              ")"
+          );
+        }
         originalMovedAside = true;
         try {
           await this._command("RNFR " + tempPath, [350]);
@@ -1061,11 +1087,10 @@ export class TieFoxFtpClient {
       }
     } catch (e) {
       data.close();
-      // Clean up the temp file only when the original is known to
-      // still be at `path` (upload never completed, or replacement
-      // never started). If the original was moved aside, deleting
-      // the temp could destroy the only new copy.
-      if (!originalMovedAside && !this._aborted) {
+      // Clean up the temp file only when the upload never
+      // completed. Once STOR finished it is the only copy of the
+      // new content, whatever state the original is in.
+      if (!uploadComplete && !originalMovedAside && !this._aborted) {
         try {
           await this._command("DELE " + tempPath, [250]);
         } catch {}
