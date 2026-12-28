@@ -129,8 +129,10 @@ async function getAddonsToCache(aIds) {
       continue;
     }
 
-    // Don't cache system add-ons
-    if (addon && addon.isSystem) {
+    // Don't cache system or built-in add-ons: querying AMO for
+    // them only leaks the bundled add-on IDs (TieFox's Tieblock /
+    // Cookie Switcher are not on AMO at all).
+    if (addon && (addon.isSystem || addon.isBuiltin)) {
       continue;
     }
 
