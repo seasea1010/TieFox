@@ -728,6 +728,12 @@ async function handleTieFoxAction(data, browser) {
             engine,
             lazy.SearchService.CHANGE_REASON.USER
           );
+          if (
+            lazy.SearchService.defaultEngine?.name !== engine.name ||
+            lazy.SearchService.defaultPrivateEngine?.name !== engine.name
+          ) {
+            throw new Error("search default did not take effect");
+          }
         } catch (e) {
           // Half-applied search choice (normal changed, private not,
           // or vice versa) must not survive a reported failure.
@@ -747,6 +753,15 @@ async function handleTieFoxAction(data, browser) {
           } catch {}
           throw e;
         }
+        // Remember the welcome choice so TieFoxInit can repair
+        // profiles created before the private default was applied,
+        // and so a later intentional private-default change in
+        // settings is distinguishable from that old bug.
+        Services.prefs.setStringPref("tiefox.search.welcomeEngine", name);
+        Services.prefs.setBoolPref(
+          "tiefox.search.privateDefaultRepaired.v1",
+          true
+        );
         return { ok: true, engine: engine.name, privateEngine: engine.name };
       }
       case "sync": {
