@@ -5000,12 +5000,35 @@ export var XPIInstall = {
       if (addon.type !== "theme" || addon.location.isTemporary) {
         addon.userDisabled = false;
       }
+      // TieFox: re-registering a built-in add-on (bundled version
+      // bump, same-version metadata refresh, browser downgrade) is
+      // not a fresh install. Keep the user's disabled choice and
+      // the existing database identity instead of silently
+      // re-enabling the add-on and resetting syncGUID/seen/etc.
+      let preserveBuiltinState =
+        oldAddon && addon.location.isBuiltin && addon.type !== "theme";
+      if (preserveBuiltinState) {
+        addon.propagateDisabledState(oldAddon);
+      }
       addon.active = addon.visible && !addon.disabled;
 
-      addon = XPIExports.XPIDatabase.addToDatabase(
-        addon,
-        addon._sourceBundle ? addon._sourceBundle.path : null
-      );
+      if (preserveBuiltinState && oldAddon.location === addon.location) {
+        addon = XPIExports.XPIDatabase.updateAddonMetadata(
+          oldAddon,
+          addon,
+          addon._sourceBundle ? addon._sourceBundle.path : null
+        );
+      } else {
+        if (preserveBuiltinState) {
+          addon.syncGUID = oldAddon.syncGUID;
+          addon.applyBackgroundUpdates = oldAddon.applyBackgroundUpdates;
+          addon.seen = oldAddon.seen;
+        }
+        addon = XPIExports.XPIDatabase.addToDatabase(
+          addon,
+          addon._sourceBundle ? addon._sourceBundle.path : null
+        );
+      }
 
       XPIExports.XPIInternal.XPIStates.addAddon(addon);
       XPIExports.XPIInternal.XPIStates.save();
