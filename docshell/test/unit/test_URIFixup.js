@@ -81,6 +81,13 @@ var data = [
     noPrefValue: "tiefox://error?reason=unknown-scheme&input=whatever%3A%2F%2Fuser%3Apass%40example.com%2Ftest.html",
   },
   {
+    // TieFox: unknown scheme without "//" also goes to the error
+    // page, not to a search.
+    wrong: "foobar:page",
+    fixed: "tiefox://error?reason=unknown-scheme&input=foobar%3Apage",
+    noPrefValue: "tiefox://error?reason=unknown-scheme&input=foobar%3Apage",
+  },
+  {
     // Spaces before @ are valid if it appears after the domain.
     wrong: "example.com/ @test.com",
     fixed: "http://example.com/%20@test.com",
