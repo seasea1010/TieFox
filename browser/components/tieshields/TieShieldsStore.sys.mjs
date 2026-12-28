@@ -138,7 +138,150 @@ export const TieShieldsStore = {
   },
 
   _notify(site) {
+    // Mirror the Tieblock wire snapshot into a pref on every change
+    // so the built-in Tieblock (privileged built-in add-on) can read
+    // current state without a private channel, and push updates
+    // back through the update pref observed in init().
+    try {
+      Services.prefs.setStringPref(
+        "tiefox.tieshields.tieblockState",
+        JSON.stringify(this.exportForTieblock())
+      );
+    } catch {}
     Services.obs.notifyObservers(null, TIESHIELDS_CHANGED_TOPIC, site || "");
+  },
+
+  _initialized: false,
+
+  /**
+   * Browser-side enforcement for modes Gecko has no per-site switch
+   * for, plus the Tieblock bridge:
+   *  - https "strict": http document/subresource loads for the site
+   *    are upgraded to https at the channel level; if the upgrade
+   *    cannot be applied the load is cancelled, never sent plain.
+   *  - preset "aggressive": third-party requests from the site lose
+   *    their Cookie and Referer headers (in addition to the ETP /
+   *    allow-list handling in applyToBrowser).
+   *  - Tieblock updates arrive as JSON in
+   *    tiefox.tieshields.tieblockUpdate and are validated by
+   *    applyExternalUpdate, then cleared.
+   */
+  init() {
+    if (this._initialized) {
+      return;
+    }
+    this._initialized = true;
+    try {
+      Services.prefs.setStringPref(
+        "tiefox.tieshields.tieblockState",
+        JSON.stringify(this.exportForTieblock())
+      );
+    } catch {}
+    let applyingTieblockUpdate = false;
+    Services.prefs.addObserver("tiefox.tieshields.tieblockUpdate", {
+      observe: () => {
+        if (applyingTieblockUpdate) {
+          return;
+        }
+        let raw = "";
+        try {
+          raw = Services.prefs.getStringPref(
+            "tiefox.tieshields.tieblockUpdate",
+            ""
+          );
+        } catch {}
+        if (!raw) {
+          return;
+        }
+        applyingTieblockUpdate = true;
+        try {
+          Services.prefs.setStringPref(
+            "tiefox.tieshields.tieblockUpdate",
+            ""
+          );
+          this.applyExternalUpdate(JSON.parse(raw));
+        } catch (e) {
+          console.error("TieShields: Tieblock update rejected", e);
+        } finally {
+          applyingTieblockUpdate = false;
+        }
+      },
+    });
+    Services.obs.addObserver(
+      {
+        observe: subject => {
+          try {
+            this._enforceChannel(subject);
+          } catch (e) {
+            console.error("TieShields: channel enforcement failed", e);
+          }
+        },
+      },
+      "http-on-modify-request"
+    );
+  },
+
+  _enforceChannel(subject) {
+    let channel;
+    try {
+      channel = subject.QueryInterface(Ci.nsIHttpChannel);
+    } catch {
+      return;
+    }
+    const uri = channel.URI;
+    if (!uri || !/^https?$/.test(uri.scheme)) {
+      return;
+    }
+    const site = this.siteKeyForHost(uri.host);
+    if (!site) {
+      return;
+    }
+    // Strict HTTPS is keyed by the destination site; aggressive
+    // header stripping is keyed by the top-level site.
+    const dest = this.getForSite(site);
+    if (
+      uri.scheme === "http" &&
+      dest.effectiveEnabled &&
+      dest.https === "strict"
+    ) {
+      try {
+        const upgraded = uri.clone();
+        upgraded.scheme = "https";
+        if (upgraded.port === 80) {
+          upgraded.port = -1;
+        }
+        channel.redirectTo(upgraded);
+      } catch {
+        try {
+          channel.cancel(Cr.NS_BINDING_ABORTED);
+        } catch {}
+      }
+      return;
+    }
+    let topHost = null;
+    try {
+      topHost =
+        channel.loadInfo?.browsingContext?.top?.currentWindowGlobal
+          ?.documentURI?.host ||
+        channel.loadInfo?.loadingPrincipal?.URI?.host;
+    } catch {}
+    if (!topHost) {
+      return;
+    }
+    const topSite = this.siteKeyForHost(topHost);
+    if (!topSite || topSite === site) {
+      return; // first-party
+    }
+    const top = this.getForSite(topSite);
+    if (!top.effectiveEnabled || top.preset !== "aggressive") {
+      return;
+    }
+    try {
+      channel.setRequestHeader("Cookie", "", false);
+    } catch {}
+    try {
+      channel.setRequestHeader("Referer", "", false);
+    } catch {}
   },
 
   /**
@@ -246,9 +389,9 @@ export const TieShieldsStore = {
    *    (the same permission the protections panel toggle uses)
    *  - cookie mode           -> "cookie" site permission
    *  - https dont-upgrade    -> "https-only-load-insecure" permission
-   * Modes that Gecko cannot express per site (aggressive preset,
-   * per-site strict HTTPS) are recorded in the store and consumed
-   * by Tieblock / the native engine layer; they are not faked here.
+   * Aggressive preset and per-site strict HTTPS are enforced at
+   * the channel level in init()/_enforceChannel, and mirrored to
+   * Tieblock through the tieblockState pref.
    */
   applyToBrowser(browser) {
     if (!browser?.currentURI) {
