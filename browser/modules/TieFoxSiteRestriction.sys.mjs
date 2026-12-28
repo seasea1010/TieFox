@@ -30,6 +30,14 @@ export function normalizeDomain(input) {
   value = value.replace(/^[a-z][a-z0-9+.-]*:\/\//, "");
   value = value.split(/[/?#]/)[0];
   value = value.split("@").pop();
+  // Bracketed IPv6 literal, optionally with a port: [::1]:8080
+  const v6 = /^\[([0-9a-f:]+)\](?::\d+)?$/.exec(value);
+  if (v6) {
+    return v6[1];
+  }
+  if (/^[0-9a-f]*:[0-9a-f:]+$/.test(value) && value.includes("::")) {
+    return value; // bare IPv6 literal
+  }
   value = value.replace(/:\d+$/, "");
   value = value.replace(/^\*\./, "").replace(/^\.+/, "").replace(/\.+$/, "");
   if (!value || value.includes(" ") || value.includes("_")) {
@@ -88,7 +96,10 @@ export function isHostRestricted(host, domains) {
   if (!host || !domains?.length) {
     return false;
   }
-  const normalizedHost = String(host).toLowerCase().replace(/\.+$/, "");
+  const normalizedHost = String(host)
+    .toLowerCase()
+    .replace(/^\[(.*)\]$/, "$1")
+    .replace(/\.+$/, "");
   return domains.some(
     domain => normalizedHost === domain || normalizedHost.endsWith("." + domain)
   );
@@ -134,9 +145,60 @@ export const TieFoxSiteRestriction = {
     this._initialized = true;
     loadDomains();
     globalThis.Services.prefs.addObserver(PREF_DOMAINS, {
-      observe: () => loadDomains(),
+      observe: () => {
+        loadDomains();
+        // Adding a domain must also stop tabs that are already open
+        // on it, not only future navigations.
+        this.sweepOpenTabs();
+      },
     });
     globalThis.Services.obs.addObserver(this, "http-on-modify-request");
+    this.sweepOpenTabs();
+  },
+
+  // Navigate every open tab currently showing a restricted host to
+  // the blocked page. Covers http/https/ftp/ftps documents; IP
+  // literals match exactly (a domain entry cannot know which IPs it
+  // resolves to, so list the IP itself to block it).
+  sweepOpenTabs() {
+    const domains = this.getDomains();
+    if (!domains.length || !globalThis.Services?.wm) {
+      return;
+    }
+    try {
+      const windows = globalThis.Services.wm.getEnumerator(
+        "navigator:browser"
+      );
+      while (windows.hasMoreElements()) {
+        const win = windows.getNext();
+        for (const browser of win.gBrowser?.browsers || []) {
+          try {
+            const uri = browser.currentURI;
+            if (
+              !uri ||
+              !["http", "https", "ftp", "ftps"].includes(uri.scheme)
+            ) {
+              continue;
+            }
+            const host = uri.asciiHost || uri.host;
+            if (!isHostRestricted(host, domains)) {
+              continue;
+            }
+            browser.loadURI(
+              globalThis.Services.io.newURI(
+                "about:tiefox-blocked?domain=" + encodeURIComponent(host)
+              ),
+              {
+                triggeringPrincipal:
+                  globalThis.Services.scriptSecurityManager.getSystemPrincipal(),
+              }
+            );
+          } catch {}
+        }
+      }
+    } catch (e) {
+      console.error("TieFox site restriction sweep failed", e);
+    }
   },
 
   observe(subject, topic) {
