@@ -784,7 +784,6 @@ export const TieShieldsPanel = {
     if (registered) {
       return;
     }
-    registered = true;
     let panels = new WeakMap();
 
     function panelForWindow(win) {
@@ -996,6 +995,8 @@ export const TieShieldsPanel = {
       }
     });
     syncEnabled();
+    // Claim registration only after wiring succeeded: retryable.
+    registered = true;
   },
 };
 
