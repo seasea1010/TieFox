@@ -215,6 +215,9 @@ const EXTERNAL_REFUSED_PAGES = new Set([
   "protections",
   "shields",
   "tieblock",
+  "tiefox-diagnostics",
+  "versions",
+  "tiefox-about",
 ]);
 
 function aboutModuleFlags(name) {
