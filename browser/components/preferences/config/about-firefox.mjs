@@ -153,6 +153,27 @@ Preferences.addSetting({
   visible: () => UpdatesHelpers.showUpdatesSettings,
 });
 
+// TieFox: version must be visible even though the built-in updater
+// is disabled (updateApp above hides with it).
+Preferences.addSetting({
+  id: "tiefoxVersionInfo",
+  getControlConfig(config) {
+    config.controlAttrs = {
+      type: "info",
+      role: "status",
+      message:
+        "TieFox " +
+        AppConstants.MOZ_APP_VERSION_DISPLAY +
+        " (build " +
+        Services.appinfo.appBuildID +
+        ", " +
+        (Services.appinfo.is64Bit ? "64-bit" : "32-bit") +
+        ")",
+    };
+    return config;
+  },
+});
+
 if (AppConstants.MOZ_UPDATER && typeof appUpdater === "undefined") {
   Services.scriptloader.loadSubScript(
     "chrome://browser/content/aboutDialog-appUpdater.js",
@@ -478,6 +499,10 @@ SettingGroupManager.registerGroups({
     subcategory: "update-state",
     headingLevel: 2,
     items: [
+      {
+        id: "tiefoxVersionInfo",
+        control: "moz-message-bar",
+      },
       {
         id: "updatesManagedByOS",
         l10nId: "update-application-updates-managed-by-os",
