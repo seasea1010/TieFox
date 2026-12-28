@@ -1,0 +1,43 @@
+# TieFox Windows ARM64 mozconfig
+# Cross-compiled from an x86_64 Windows host: Mozilla does not support
+# building on an aarch64 Windows host (Bugzilla 1912462/1912467), and
+# official win64-aarch64 Firefox is cross-compiled the same way. The
+# produced binaries are native ARM64.
+# Single source of truth for static options (DXC-WASM-FIX-PROPOSAL item 5):
+# the workflow must not printf-append options here. Machine-specific
+# absolute paths are passed via environment instead (WASI_SYSROOT for
+# --with-wasi-sysroot, L10NBASEDIR for --with-l10n-base; both defined in
+# toolkit/moz.configure).
+# Bootstrap is off by default on ESR + CI (build/moz.configure/
+# bootstrap.configure bootstrap_default: automation -> False, otherwise
+# nightly+VCS only), so without this bootstrap_path("dxc-...") returns
+# None and WebGPU is silently disabled. no-update adopts the pinned
+# toolchains the workflow pre-places under MOZBUILD_STATE_PATH
+# (dxc/WindowsAppSDK/wasi sysroot) instead of re-fetching .latest index
+# builds over the pins; toolchains that are missing are still fetched.
+ac_add_options --enable-bootstrap=no-update
+# Japanese UI locale (the l10n checkout path itself comes via L10NBASEDIR).
+ac_add_options --enable-ui-locale=ja
+# NOTE: there is no dxcompiler enable option in this tree; dxcompiler is
+# enabled automatically when bootstrap_path finds dxc and a Windows SDK
+# dir is set (toolkit/moz.configure). Do not add one: unknown options
+# abort configure.
+ac_add_options --enable-application=browser
+ac_add_options --target=aarch64-pc-windows-msvc
+export MOZ_APP_NAME=tiefox
+ac_add_options --with-app-basename=TieFox
+ac_add_options --with-branding=browser/branding/tiefox
+ac_add_options --enable-release
+ac_add_options --disable-tests
+ac_add_options --disable-debug-symbols
+ac_add_options --disable-crashreporter
+ac_add_options --disable-updater
+ac_add_options --with-ccache=sccache
+ac_add_options --enable-optimize
+mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-tiefox-win64-aarch64
+export MOZ_APP_VENDOR=seasea1010
+export MOZ_APP_DISPLAYNAME=TieFox
+export MOZ_APP_UA_NAME=Firefox
+export MOZ_APP_REMOTINGNAME=tiefox
+ac_add_options --with-distribution-id=org.seasea
+unset MOZ_TELEMETRY_REPORTING
