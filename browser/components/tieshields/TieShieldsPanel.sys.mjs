@@ -3,12 +3,47 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /**
- * TieShields toolbar button + panel.
+ * TieShields urlbar button + panel.
  *
- * Registered as a customizable widget (see CustomizableWidgets);
- * the panel itself is built per window in onBuild so no static
- * panelview markup has to live in browser.xhtml. All state goes
- * through TieShieldsStore, counts through TieShieldsStats.
+ * The UI is a Gecko reimplementation of the Brave Shields panel
+ * (brave-core, MPL-2.0: components/brave_shields/resources/panel_new,
+ * served by browser/ui/webui/brave_shields/shields_panel_ui.cc).
+ * Layout, item order, state transitions and metrics follow that
+ * implementation; no Brave code or assets are copied. In particular:
+ *
+ *  - The button lives at the right end of the address bar (a pinned
+ *    page action inserted before the bookmark star), like Brave's
+ *    lion icon, not in the toolbar / extensions area.
+ *  - The panel is a 388px-wide bubble anchored under that button
+ *    (BravePageInfoBubbleView::kMinBubbleWidth), height follows the
+ *    content, capped like panel_new's app.style (window height - 112).
+ *  - Main card: site icon in a circle, host, "Shields up/down for
+ *    this site" status and a large toggle; below it either the
+ *    blocked-count card (on) or the report prompt (off, card greyed,
+ *    favicon desaturated).
+ *  - "Advanced options" collapsible header (persisted), then rows in
+ *    Brave's order: block trackers & ads (dropdown + counter +
+ *    details), upgrade connections to HTTPS (dropdown), block
+ *    scripts (toggle + counter + details), block fingerprinting
+ *    (toggle + details), block cookies (dropdown), forget me when I
+ *    close this site (toggle). Brave's "block elements" row only
+ *    appears when elements are blocked; TieFox has no element
+ *    blocker state yet, so the row is omitted rather than faked.
+ *  - Footer: outline buttons "Filter lists" / "Global settings"
+ *    (shown when shields are off or advanced options are expanded)
+ *    and, while shields are on, the centred "try shields down" note.
+ *  - Details subviews (trackers & ads / scripts / fingerprinting)
+ *    replace the main view with a back header, like panel_new.
+ *  - Changing a per-site setting reloads the page, like Brave.
+ *
+ * Strings are Japanese literals, matching tiefox-settings.xhtml:
+ * the direct ja build packages no en-US fallback locale, so
+ * en-US-only Fluent messages render as empty labels (the original
+ * broken-panel bug). The en-US messages in browser.ftl remain for a
+ * future localized build.
+ *
+ * All state goes through TieShieldsStore, counts through
+ * TieShieldsStats.
  */
 
 import {
@@ -19,278 +54,820 @@ import { TieShieldsStats } from "moz-src:///browser/components/tieshields/TieShi
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
-  CustomizableUI:
-    "moz-src:///browser/components/customizableui/CustomizableUI.sys.mjs",
+  PageActions: "resource:///modules/PageActions.sys.mjs",
 });
 
-const GLOBAL_TOGGLES = [
-  // [element id suffix, l10n id, prefs set together]
-  [
-    "gpc",
-    "tieshields-global-gpc",
-    ["privacy.globalprivacycontrol.enabled"],
-  ],
-  [
-    "query",
-    "tieshields-global-query-stripping",
-    [
-      "privacy.query_stripping.enabled",
-      "privacy.query_stripping.enabled.pbmode",
-    ],
-  ],
-  [
-    "https-strict",
-    "tieshields-global-https-strict",
-    ["dom.security.https_only_mode"],
-  ],
-  [
-    "referrer",
-    "tieshields-global-referrer",
-    ["network.http.referer.disallowCrossSiteRelaxingDefault.top_navigation"],
-  ],
-  [
-    "native-engine",
-    "tieshields-global-native-engine",
-    ["privacy.trackingprotection.content.protection.enabled"],
-  ],
-];
+const XHTML_NS = "http://www.w3.org/1999/xhtml";
+const PANEL_WIDTH = 388; // Brave kMinBubbleWidth
+const PREF_ADVANCED_VIEW = "tiefox.tieshields.advancedView";
 
-function el(doc, name, attrs = {}) {
-  let node = doc.createXULElement(name);
-  for (let [key, value] of Object.entries(attrs)) {
-    node.setAttribute(key, value);
+// Brave Nala (Leo) palette, approximated with theme-aware mixes so
+// the panel follows the Firefox light/dark theme like Brave follows
+// its own. Toggle purple is Leo's primary.
+const C = {
+  bg: "var(--panel-background, #fff)",
+  text: "var(--panel-color, #15141a)",
+  secondary: "color-mix(in srgb, var(--panel-color, #15141a) 72%, transparent)",
+  tertiary: "color-mix(in srgb, var(--panel-color, #15141a) 54%, transparent)",
+  divider: "var(--panel-separator-color, rgba(21,20,26,.12))",
+  card: "color-mix(in srgb, var(--panel-color, #15141a) 5%, var(--panel-background, #fff))",
+  cardOff: "color-mix(in srgb, var(--panel-color, #15141a) 9%, var(--panel-background, #fff))",
+  inner: "var(--panel-background, #fff)",
+  hover: "color-mix(in srgb, var(--panel-color, #15141a) 8%, transparent)",
+  border: "color-mix(in srgb, var(--panel-color, #15141a) 22%, transparent)",
+  toggleOn: "#a78bfa",
+  toggleOnThumb: "#4c1d95",
+  toggleOff: "color-mix(in srgb, var(--panel-color, #15141a) 24%, transparent)",
+  toggleOffThumb: "var(--panel-background, #fff)",
+  primary: "#6d4bd8",
+  shadow: "0 1px 2px rgba(0,0,0,.14), 0 1px 6px rgba(0,0,0,.10)",
+};
+
+function h(doc, tag, style = "", text = null) {
+  let node = doc.createElementNS(XHTML_NS, tag);
+  if (style) {
+    node.setAttribute("style", style);
+  }
+  if (text != null) {
+    node.textContent = text;
   }
   return node;
 }
 
-function labelled(doc, name, l10nId, attrs = {}) {
-  let node = el(doc, name, attrs);
-  doc.l10n.setAttributes(node, l10nId);
-  return node;
+// Small geometric icons drawn for TieFox (20px, stroke currentColor),
+// one per Brave row: hand, lock, code, fingerprint, cookie, broom,
+// gear, carats, arrow-left.
+const ICON_PATHS = {
+  hand: "M7 11V5.5a1.5 1.5 0 0 1 3 0V10m0-5.5v-1a1.5 1.5 0 0 1 3 0V10m0-5.5a1.5 1.5 0 0 1 3 0V12m0-4.5a1.5 1.5 0 0 1 3 0v4c0 4-2.5 7-6.5 7S6 16.5 4.6 13.6L3 10.4c-.4-.9.8-1.7 1.5-1L6 11",
+  lock: "M6 10V7a4 4 0 0 1 8 0v3M5 10h10v8H5zM10 13.5v2",
+  code: "M7 6 3.5 10 7 14m6-8 3.5 4L13 14",
+  fingerprint:
+    "M10 3a7 7 0 0 1 7 7c0 2-.5 3.5-1 5M3.6 8.5A7 7 0 0 1 10 3m-6.8 5.5C3.1 9.6 3 10.8 3 12c0 1.5.3 3 .8 4.2M10 6.5A3.5 3.5 0 0 1 13.5 10c0 2.5-.6 4.8-1.6 6.8M6.5 10a3.5 3.5 0 0 1 3.5-3.5M6.7 12.5c.2 1.8.7 3.4 1.5 4.7M10 10v3c0 1.6-.3 3.2-.9 4.6",
+  cookie:
+    "M10 3a7 7 0 1 0 7 7c-1.8 0-3-1.2-3-3 0-1-.5-1.8-1.2-2.3C12.2 4.3 11.2 3 10 3ZM7.5 9h.01M10.5 13.5h.01M7 15.5h.01",
+  broom: "M13 3 9.5 9.5M6 9l4.5 4.5-1 3.5H4L6 9Zm0 0-2.5.5L2 15l2 2h5.5",
+  gear: "M10 7.5A2.5 2.5 0 1 0 10 12.5 2.5 2.5 0 0 0 10 7.5ZM10 2.5v2.2m0 10.6v2.2m7.5-7.5h-2.2M4.7 10H2.5m12.8-5.3-1.6 1.6M6.3 13.7l-1.6 1.6m10.6 0-1.6-1.6M6.3 6.3 4.7 4.7",
+  caratDown: "m5 7.5 5 5 5-5",
+  caratUp: "m5 12.5 5-5 5 5",
+  caratRight: "m7.5 5 5 5-5 5",
+  arrowLeft: "M16 10H4m5-5-5 5 5 5",
+  shield:
+    "M10 2.5 4 4.5v5c0 4 2.6 6.8 6 8 3.4-1.2 6-4 6-8v-5L10 2.5Zm-2.6 7.6 1.9 1.9 3.4-3.6",
+};
+
+function icon(doc, name, size = 20) {
+  let span = h(
+    doc,
+    "span",
+    `display:inline-flex;flex:0 0 auto;width:${size}px;height:${size}px;color:${C.secondary};`
+  );
+  span.innerHTML =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" ` +
+    `viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" ` +
+    `stroke-linecap="round" stroke-linejoin="round"><path d="${ICON_PATHS[name]}"/></svg>`;
+  return span;
 }
 
-function menuList(doc, id, options) {
-  let list = el(doc, "menulist", { id });
-  let popup = el(doc, "menupopup");
-  for (let [value, l10nId] of options) {
-    popup.appendChild(labelled(doc, "menuitem", l10nId, { value }));
+function makeToggle(doc, { large = false, onChange }) {
+  let w = large ? 65 : 44;
+  let ht = large ? 40 : 26;
+  let thumb = large ? 32 : 20;
+  let btn = h(
+    doc,
+    "button",
+    `flex:0 0 auto;width:${w}px;height:${ht}px;border-radius:${ht / 2}px;` +
+      `border:none;padding:0;cursor:pointer;position:relative;` +
+      `transition:background .12s;`
+  );
+  btn.setAttribute("role", "switch");
+  let knob = h(
+    doc,
+    "span",
+    `position:absolute;top:${(ht - thumb) / 2}px;width:${thumb}px;height:${thumb}px;` +
+      `border-radius:50%;transition:left .12s,background .12s;box-shadow:${C.shadow};`
+  );
+  btn.appendChild(knob);
+  btn._set = (checked, disabled = false) => {
+    btn.setAttribute("aria-checked", String(!!checked));
+    btn.disabled = disabled;
+    btn.style.background = checked ? C.toggleOn : C.toggleOff;
+    btn.style.opacity = disabled ? "0.5" : "1";
+    btn.style.cursor = disabled ? "default" : "pointer";
+    knob.style.left = checked ? `${w - thumb - (ht - thumb) / 2}px` : `${(ht - thumb) / 2}px`;
+    knob.style.background = checked ? C.toggleOnThumb : C.toggleOffThumb;
+    btn._checked = !!checked;
+  };
+  btn.addEventListener("click", () => {
+    if (!btn.disabled) {
+      onChange(!btn._checked);
+    }
+  });
+  return btn;
+}
+
+function counterChip(doc, count) {
+  let chip = h(
+    doc,
+    "span",
+    `flex:0 0 auto;border-radius:6px;padding:2px 4px;background:${C.card};` +
+      `font-size:11px;font-weight:600;color:${C.secondary};`,
+    count > 99 ? "99+" : String(count)
+  );
+  chip.hidden = !(count > 0);
+  chip._set = n => {
+    chip.hidden = !(n > 0);
+    chip.textContent = n > 99 ? "99+" : String(n);
+  };
+  return chip;
+}
+
+// Brave leo-dropdown: a bordered field showing the selected label
+// (plus optional counter chip) and a carat; the menu is a native
+// menupopup anchored under the field, like Chromium's.
+function makeDropdown(doc, win, { options, onChange }) {
+  let btn = h(
+    doc,
+    "button",
+    `flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:6px;` +
+      `padding:10px 6px 10px 10px;border:1px solid ${C.border};border-radius:8px;` +
+      `background:${C.inner};color:${C.text};font:inherit;font-size:13px;` +
+      `cursor:pointer;text-align:left;`
+  );
+  let label = h(
+    doc,
+    "span",
+    "flex:1 1 auto;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;"
+  );
+  let chip = counterChip(doc, 0);
+  let carat = icon(doc, "caratDown", 16);
+  btn.append(label, chip, carat);
+
+  let popup = doc.createXULElement("menupopup");
+  popup.setAttribute("id", `tieshields-menu-${Math.random().toString(36).slice(2, 8)}`);
+  (doc.getElementById("mainPopupSet") || doc.documentElement).appendChild(popup);
+  for (let [value, text] of options) {
+    let item = doc.createXULElement("menuitem");
+    item.setAttribute("label", text);
+    item.setAttribute("value", value);
+    item.setAttribute("type", "radio");
+    item.addEventListener("command", () => onChange(value));
+    popup.appendChild(item);
   }
-  list.appendChild(popup);
-  return list;
+  btn.addEventListener("click", () => {
+    if (!btn.disabled) {
+      popup.openPopup(btn, "after_start", 0, 2, false, false);
+    }
+  });
+  btn._set = (value, count = 0, disabled = false) => {
+    let found = options.find(([v]) => v == value);
+    label.textContent = found ? found[1] : "";
+    chip._set(count);
+    btn.disabled = disabled;
+    btn.style.opacity = disabled ? "0.5" : "1";
+    btn.style.cursor = disabled ? "default" : "pointer";
+    for (let item of popup.children) {
+      item.toggleAttribute("checked", item.getAttribute("value") == value);
+    }
+  };
+  btn._popup = popup;
+  return btn;
+}
+
+function chevronButton(doc, onClick, label) {
+  let btn = h(
+    doc,
+    "button",
+    `flex:0 0 auto;width:28px;height:28px;padding:4px;margin-inline-start:-4px;` +
+      `border:none;border-radius:8px;background:transparent;color:${C.secondary};` +
+      `cursor:pointer;display:inline-flex;align-items:center;justify-content:center;`
+  );
+  btn.setAttribute("aria-label", label);
+  btn.appendChild(icon(doc, "caratRight", 18));
+  btn.addEventListener("mouseenter", () => (btn.style.background = C.hover));
+  btn.addEventListener("mouseleave", () => (btn.style.background = "transparent"));
+  btn.addEventListener("click", () => {
+    if (!btn.disabled) {
+      onClick();
+    }
+  });
+  btn._setEnabled = enabled => {
+    // Brave hides the details button entirely when there is
+    // nothing to show (visibility: hidden keeps the row layout).
+    btn.disabled = !enabled;
+    btn.style.visibility = enabled ? "visible" : "hidden";
+  };
+  return btn;
+}
+
+function row(doc, iconName) {
+  let r = h(
+    doc,
+    "div",
+    "display:flex;align-items:center;gap:8px;padding:0 4px 0 8px;"
+  );
+  r.appendChild(icon(doc, iconName));
+  return r;
+}
+
+function toggleRow(doc, iconName, text, onChange, { withCounter = false } = {}) {
+  let r = row(doc, iconName);
+  let box = h(
+    doc,
+    "div",
+    "flex:1 1 auto;display:flex;align-items:center;gap:8px;padding:11px 8px;"
+  );
+  let label = h(doc, "span", "flex:0 1 auto;", text);
+  let chip = counterChip(doc, 0);
+  let toggle = makeToggle(doc, { onChange });
+  toggle.style.marginInlineStart = "auto";
+  box.append(label);
+  if (withCounter) {
+    box.appendChild(chip);
+  }
+  box.appendChild(toggle);
+  r.appendChild(box);
+  return { row: r, toggle, chip };
+}
+
+function outlineButton(doc, text, onClick) {
+  let btn = h(
+    doc,
+    "button",
+    `flex:1 1 calc(50% - 8px);white-space:nowrap;padding:8px 12px;` +
+      `border:1px solid ${C.border};border-radius:8px;background:transparent;` +
+      `color:${C.text};font:inherit;font-size:13px;font-weight:600;cursor:pointer;`,
+    text
+  );
+  btn.addEventListener("mouseenter", () => (btn.style.background = C.hover));
+  btn.addEventListener("mouseleave", () => (btn.style.background = "transparent"));
+  btn.addEventListener("click", onClick);
+  return btn;
 }
 
 function buildPanel(doc, win) {
-  let panel = el(doc, "panel", {
-    id: "tieshields-panel",
-    type: "arrow",
-    role: "group",
-    "aria-label": "TieShields",
-  });
-  let body = el(doc, "vbox", { style: "padding: 12px; min-width: 300px;" });
-  panel.appendChild(body);
+  let panel = doc.createXULElement("panel");
+  panel.setAttribute("id", "tieshields-panel");
+  panel.setAttribute("type", "arrow");
+  panel.setAttribute("class", "panel-no-padding");
+  panel.setAttribute("role", "group");
+  panel.setAttribute("aria-label", "TieShields");
+  panel.setAttribute("flip", "both");
+  panel.setAttribute("consumeoutsideclicks", "true");
 
-  let title = labelled(doc, "label", "tieshields-panel-title", {
-    style: "font-weight: bold; font-size: 1.1em;",
-  });
-  let siteLabel = el(doc, "label", { id: "tieshields-site" });
-  let countLabel = el(doc, "label", { id: "tieshields-count" });
-  let enabledBox = labelled(doc, "checkbox", "tieshields-site-enabled", {
-    id: "tieshields-enabled",
-  });
-  let presetList = menuList(doc, "tieshields-preset", [
-    ["standard", "tieshields-preset-standard"],
-    ["aggressive", "tieshields-preset-aggressive"],
-    ["off", "tieshields-preset-off"],
-  ]);
-  let cookieList = menuList(doc, "tieshields-cookies", [
-    ["default", "tieshields-cookies-default"],
-    ["block-third", "tieshields-cookies-block-third"],
-    ["block-all", "tieshields-cookies-block-all"],
-    ["allow-all", "tieshields-cookies-allow-all"],
-  ]);
-  let httpsList = menuList(doc, "tieshields-https", [
-    ["default", "tieshields-https-default"],
-    ["upgrade", "tieshields-https-upgrade"],
-    ["strict", "tieshields-https-strict"],
-    ["dont-upgrade", "tieshields-https-dont-upgrade"],
-  ]);
-  let pauseButton = labelled(doc, "button", "tieshields-pause", {
-    id: "tieshields-pause",
-  });
-  let reloadButton = labelled(doc, "button", "tieshields-reload", {
-    id: "tieshields-reload",
-    hidden: "true",
-  });
-  let settingsButton = labelled(doc, "button", "tieshields-open-settings", {
-    id: "tieshields-settings",
-  });
+  let root = h(
+    doc,
+    "div",
+    `width:${PANEL_WIDTH}px;box-sizing:border-box;background:${C.bg};color:${C.text};` +
+      `font-size:13px;line-height:1.4;display:flex;flex-direction:column;`
+  );
+  panel.appendChild(root);
 
-  body.append(
-    title,
-    siteLabel,
+  let view = "main"; // main | ads | scripts | fingerprinting
+  let advancedOpen = Services.prefs.getBoolPref(PREF_ADVANCED_VIEW, false);
+
+  // ---- main card -------------------------------------------------
+  let card = h(
+    doc,
+    "div",
+    `padding:12px;display:flex;flex-direction:column;gap:12px;` +
+      `border-bottom:1px solid ${C.divider};`
+  );
+  let siteInfo = h(
+    doc,
+    "div",
+    "padding:12px;display:flex;align-items:center;gap:16px;"
+  );
+  let siteIcon = h(
+    doc,
+    "div",
+    `flex:0 0 auto;width:32px;height:32px;padding:6px;box-sizing:border-box;` +
+      `border-radius:50%;background:${C.inner};box-shadow:${C.shadow};` +
+      `display:flex;align-items:center;justify-content:center;`
+  );
+  let favicon = h(doc, "img", "display:block;width:20px;height:20px;");
+  siteIcon.appendChild(favicon);
+  let siteText = h(doc, "div", "flex:1 1 auto;overflow:hidden;");
+  let hostLabel = h(
+    doc,
+    "div",
+    "font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"
+  );
+  let statusLabel = h(doc, "div", "font-size:14px;");
+  siteText.append(hostLabel, statusLabel);
+  let masterToggle = makeToggle(doc, {
+    large: true,
+    onChange: checked => applySiteUpdate({ enabled: checked, pausedUntil: 0 }),
+  });
+  masterToggle.setAttribute("aria-label", "TieShields を有効にする");
+  siteInfo.append(siteIcon, siteText, masterToggle);
+
+  let blockInfo = h(
+    doc,
+    "div",
+    `border-radius:16px;padding:12px 8px;background:${C.inner};` +
+      `box-shadow:${C.shadow};display:flex;align-items:center;` +
+      `justify-content:center;gap:8px;`
+  );
+  let countLabel = h(doc, "span", "font-size:24px;font-weight:600;", "0");
+  blockInfo.append(
     countLabel,
-    enabledBox,
-    labelled(doc, "label", "tieshields-preset-label"),
-    presetList,
-    labelled(doc, "label", "tieshields-cookies-label"),
-    cookieList,
-    labelled(doc, "label", "tieshields-https-label"),
-    httpsList,
-    pauseButton,
-    reloadButton,
-    el(doc, "separator"),
-    labelled(doc, "label", "tieshields-global-label", {
-      style: "font-weight: bold;",
+    h(doc, "span", "", "件のトラッカー・広告などをブロック")
+  );
+
+  let reportPrompt = h(
+    doc,
+    "div",
+    `padding:12px 16px;border-radius:16px;background:${C.inner};` +
+      `box-shadow:${C.shadow};display:flex;align-items:center;gap:12px;`
+  );
+  let reportButton = h(
+    doc,
+    "button",
+    `margin-left:auto;flex:0 1 auto;padding:8px 16px;border:none;` +
+      `border-radius:8px;background:${C.primary};color:#fff;font:inherit;` +
+      `font-size:13px;font-weight:600;cursor:pointer;`,
+    "報告"
+  );
+  reportButton.addEventListener("click", () => {
+    panel.hidePopup();
+    let site = TieShieldsStore.siteKeyForURI(win.gBrowser.currentURI) || "";
+    win.openTrustedLinkIn(
+      "https://github.com/seasea1010/TieFox/issues/new?title=" +
+        encodeURIComponent(`TieShields: ${site} が正しく表示されない`),
+      "tab"
+    );
+  });
+  reportPrompt.append(
+    h(doc, "span", "", "TieShields を有効にすると、このサイトは正しく表示されませんか？"),
+    reportButton
+  );
+  card.append(siteInfo, blockInfo, reportPrompt);
+
+  // ---- advanced options header -----------------------------------
+  let advHeader = h(
+    doc,
+    "button",
+    `padding:8px 16px;display:flex;align-items:center;gap:16px;width:100%;` +
+      `box-sizing:border-box;border:none;background:transparent;color:${C.text};` +
+      `font:inherit;font-size:13px;cursor:pointer;text-align:left;`
+  );
+  let advHeaderText = h(doc, "span", "flex:1 1 auto;", "詳細オプション");
+  let advCarat = h(doc, "span", "display:inline-flex;");
+  advHeader.append(icon(doc, "gear"), advHeaderText, advCarat);
+  advHeader.addEventListener("click", () => {
+    advancedOpen = !advancedOpen;
+    Services.prefs.setBoolPref(PREF_ADVANCED_VIEW, advancedOpen);
+    refresh();
+  });
+
+  // ---- advanced rows ----------------------------------------------
+  let advanced = h(
+    doc,
+    "div",
+    "padding:8px;display:flex;flex-direction:column;gap:8px;overflow-y:auto;"
+  );
+
+  let adsDropdown = makeDropdown(doc, win, {
+    options: [
+      ["aggressive", "トラッカーと広告を積極的にブロック"],
+      ["standard", "トラッカーと広告をブロック"],
+      ["off", "トラッカーと広告をすべて許可"],
+    ],
+    onChange: value =>
+      applySiteUpdate({ preset: value, enabled: value != "off" }),
+  });
+  let adsRow = row(doc, "hand");
+  let adsChevron = chevronButton(doc, () => showView("ads"), "詳細を表示");
+  adsRow.append(adsDropdown, adsChevron);
+
+  let httpsDropdown = makeDropdown(doc, win, {
+    options: [
+      ["strict", "HTTPS のみで接続"],
+      ["upgrade", "接続を HTTPS にアップグレード"],
+      ["dont-upgrade", "HTTP 接続をアップグレードしない"],
+    ],
+    onChange: value => applySiteUpdate({ https: value }),
+  });
+  let httpsRow = row(doc, "lock");
+  httpsRow.append(httpsDropdown, h(doc, "span", "flex:0 0 auto;width:28px;"));
+
+  let scripts = toggleRow(doc, "code", "スクリプトをブロック", checked =>
+    applySiteUpdate({ scripts: checked })
+  , { withCounter: true });
+  let scriptsChevron = chevronButton(doc, () => showView("scripts"), "詳細を表示");
+  scripts.row.appendChild(scriptsChevron);
+
+  let fingerprinting = toggleRow(
+    doc,
+    "fingerprint",
+    "フィンガープリントをブロック",
+    checked => applySiteUpdate({ fingerprinting: checked })
+  );
+  let fpChevron = chevronButton(
+    doc,
+    () => showView("fingerprinting"),
+    "詳細を表示"
+  );
+  fingerprinting.row.appendChild(fpChevron);
+
+  let cookiesDropdown = makeDropdown(doc, win, {
+    options: [
+      ["block-all", "すべての Cookie をブロック"],
+      ["block-third", "サードパーティ Cookie をブロック"],
+      ["allow-all", "すべての Cookie を許可"],
+    ],
+    onChange: value => applySiteUpdate({ cookies: value }),
+  });
+  let cookiesRow = row(doc, "cookie");
+  cookiesRow.append(cookiesDropdown, h(doc, "span", "flex:0 0 auto;width:28px;"));
+
+  let forget = toggleRow(doc, "broom", "このサイトを閉じたら忘れる", checked =>
+    applySiteUpdate({ forget: checked }, { reload: false })
+  );
+  forget.row.appendChild(h(doc, "span", "flex:0 0 auto;width:28px;"));
+
+  advanced.append(
+    adsRow,
+    httpsRow,
+    scripts.row,
+    fingerprinting.row,
+    cookiesRow,
+    forget.row
+  );
+
+  // ---- footer ------------------------------------------------------
+  let footerActions = h(
+    doc,
+    "div",
+    `padding:16px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;` +
+      `border-top:1px solid ${C.divider};`
+  );
+  footerActions.append(
+    outlineButton(doc, "フィルターリスト", () => {
+      panel.hidePopup();
+      win.openTrustedLinkIn("about:addons", "tab");
+    }),
+    outlineButton(doc, "全体設定", () => {
+      panel.hidePopup();
+      win.openPreferences("privacy");
     })
   );
-  let globalBoxes = {};
-  for (let [suffix, l10nId] of GLOBAL_TOGGLES) {
-    let box = labelled(doc, "checkbox", l10nId, {
-      id: `tieshields-global-${suffix}`,
-    });
-    globalBoxes[suffix] = box;
-    body.appendChild(box);
+  let tryOff = h(
+    doc,
+    "div",
+    `padding:12px 8px 16px;border-top:1px solid ${C.divider};` +
+      `color:${C.tertiary};font-size:12px;text-align:center;`
+  );
+  let learnMore = h(doc, "a", `color:inherit;text-decoration:underline;cursor:pointer;`, "詳しくはこちら");
+  learnMore.addEventListener("click", () => {
+    panel.hidePopup();
+    win.openTrustedLinkIn("https://tiefox.pages.dev/", "tab");
+  });
+  tryOff.append(
+    h(doc, "div", "", "このサイトの表示がおかしい場合は、TieShields を無効にしてみてください。"),
+    h(doc, "div", "", "プライバシー保護が弱くなる可能性があります。"),
+    learnMore
+  );
+
+  let mainView = h(doc, "div", "display:flex;flex-direction:column;");
+  mainView.append(card, advHeader, advanced, footerActions, tryOff);
+
+  // ---- details views ------------------------------------------------
+  let detailsView = h(doc, "div", "display:flex;flex-direction:column;");
+  let detailsHeader = h(
+    doc,
+    "div",
+    `padding:12px 16px;display:flex;align-items:flex-start;gap:12px;` +
+      `border-bottom:1px solid ${C.divider};`
+  );
+  let backButton = h(
+    doc,
+    "button",
+    `flex:0 0 auto;width:32px;height:32px;border:none;border-radius:8px;` +
+      `background:transparent;color:${C.secondary};cursor:pointer;` +
+      `display:inline-flex;align-items:center;justify-content:center;`
+  );
+  backButton.setAttribute("aria-label", "戻る");
+  backButton.appendChild(icon(doc, "arrowLeft", 18));
+  backButton.addEventListener("mouseenter", () => (backButton.style.background = C.hover));
+  backButton.addEventListener("mouseleave", () => (backButton.style.background = "transparent"));
+  backButton.addEventListener("click", () => showView("main"));
+  let detailsTitle = h(doc, "div", "font-size:14px;font-weight:600;");
+  let detailsHost = h(
+    doc,
+    "div",
+    `font-size:12px;color:${C.tertiary};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`
+  );
+  let detailsText = h(doc, "div", "flex:1 1 auto;overflow:hidden;");
+  detailsText.append(detailsTitle, detailsHost);
+  detailsHeader.append(backButton, detailsText);
+  let detailsList = h(
+    doc,
+    "div",
+    "padding:8px 16px 16px;display:flex;flex-direction:column;gap:4px;overflow-y:auto;max-height:360px;"
+  );
+  detailsView.append(detailsHeader, detailsList);
+
+  root.append(mainView, detailsView);
+
+  function showView(next) {
+    view = next;
+    refresh();
   }
-  body.appendChild(settingsButton);
 
-  let currentSite = () =>
-    TieShieldsStore.siteKeyForURI(win.gBrowser.currentURI);
+  function currentEntry() {
+    return TieShieldsStore.getForURI(win.gBrowser.currentURI);
+  }
 
-  let refresh = () => {
-    let browser = win.gBrowser.selectedBrowser;
-    let entry = TieShieldsStore.getForURI(win.gBrowser.currentURI);
-    siteLabel.value = entry.site || win.gBrowser.currentURI.spec;
-    let counts = TieShieldsStats.countsForBrowser(browser);
-    doc.l10n.setAttributes(countLabel, "tieshields-blocked-count", {
-      count: counts.total,
-    });
-    let usable = !!entry.site;
-    for (let node of [enabledBox, presetList, cookieList, httpsList, pauseButton]) {
-      node.disabled = !usable;
-    }
-    enabledBox.checked = entry.effectiveEnabled;
-    presetList.value = entry.preset;
-    cookieList.value = entry.cookies;
-    httpsList.value = entry.https;
-    for (let [suffix, , prefs] of GLOBAL_TOGGLES) {
-      globalBoxes[suffix].checked = Services.prefs.getBoolPref(prefs[0], false);
-    }
-  };
-
-  let applySiteUpdate = update => {
-    let site = currentSite();
+  function applySiteUpdate(update, { reload = true } = {}) {
+    let site = TieShieldsStore.siteKeyForURI(win.gBrowser.currentURI);
     if (!site) {
       return;
     }
     TieShieldsStore.setForSite(site, update, "panel");
     TieShieldsStore.applyToBrowser(win.gBrowser.selectedBrowser);
-    reloadButton.hidden = false;
     refresh();
-  };
-
-  enabledBox.addEventListener("command", () =>
-    applySiteUpdate({
-      enabled: enabledBox.checked,
-      preset: enabledBox.checked ? "standard" : "off",
-      pausedUntil: 0,
-    })
-  );
-  presetList.addEventListener("command", () =>
-    applySiteUpdate({ preset: presetList.value })
-  );
-  cookieList.addEventListener("command", () =>
-    applySiteUpdate({ cookies: cookieList.value })
-  );
-  httpsList.addEventListener("command", () =>
-    applySiteUpdate({ https: httpsList.value })
-  );
-  pauseButton.addEventListener("command", () =>
-    applySiteUpdate({ pausedUntil: Date.now() + 10 * 60 * 1000 })
-  );
-  reloadButton.addEventListener("command", () => {
-    panel.hidePopup();
-    win.gBrowser.reload();
-  });
-  settingsButton.addEventListener("command", () => {
-    panel.hidePopup();
-    win.openPreferences("privacy");
-  });
-  for (let [suffix, , prefs] of GLOBAL_TOGGLES) {
-    globalBoxes[suffix].addEventListener("command", () => {
-      for (let pref of prefs) {
-        Services.prefs.setBoolPref(pref, globalBoxes[suffix].checked);
-      }
-    });
+    if (reload) {
+      // Brave reloads the page when a Shields setting changes.
+      win.gBrowser.reload();
+    }
   }
+
+  function blockedOrigins() {
+    let browser = win.gBrowser.selectedBrowser;
+    let origins = [];
+    try {
+      let log = JSON.parse(browser.getContentBlockingLog());
+      for (let [origin, actions] of Object.entries(log || {})) {
+        let blocked = (actions || []).filter(
+          a => Array.isArray(a) && a[0] & Ci.nsIWebProgressListener.STATE_BLOCKED_TRACKING_CONTENT
+        ).length;
+        origins.push({ origin, count: (actions || []).length, blocked });
+      }
+    } catch (e) {}
+    return origins.sort((a, b) => b.count - a.count);
+  }
+
+  function refreshDetails(entry, counts) {
+    detailsHost.textContent = entry.site || "";
+    detailsList.replaceChildren();
+    let addLine = (text, sub = null) => {
+      let line = h(doc, "div", "padding:6px 0;");
+      line.appendChild(
+        h(doc, "div", "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", text)
+      );
+      if (sub) {
+        line.appendChild(h(doc, "div", `font-size:12px;color:${C.tertiary};`, sub));
+      }
+      detailsList.appendChild(line);
+    };
+    if (view == "ads") {
+      let origins = blockedOrigins();
+      detailsTitle.textContent = `トラッカーと広告 (${counts.total})`;
+      if (!origins.length) {
+        addLine("このページでブロックされた項目はありません。");
+      }
+      for (let { origin, count } of origins) {
+        addLine(origin, `${count} 件`);
+      }
+    } else if (view == "scripts") {
+      detailsTitle.textContent = "スクリプト";
+      addLine(
+        entry.scripts
+          ? "このサイトではスクリプトをブロックしています。"
+          : "このサイトではスクリプトをブロックしていません。",
+        "スクリプト単位の一覧はまだ取得できません。"
+      );
+    } else if (view == "fingerprinting") {
+      detailsTitle.textContent = "フィンガープリント保護";
+      addLine(
+        "適用中の保護は、このページがフィンガープリントを試みていることを示すものではありません。"
+      );
+      for (let name of [
+        "Canvas",
+        "Audio",
+        "WebGL",
+        "フォント",
+        "画面",
+        "言語",
+        "タイムゾーン",
+        "ハードウェア同時実行数",
+        "デバイスメモリ",
+        "メディアデバイス",
+      ]) {
+        addLine(name);
+      }
+    }
+  }
+
+  function refresh() {
+    let entry = currentEntry();
+    let counts = TieShieldsStats.countsForBrowser(win.gBrowser.selectedBrowser);
+    let usable = !!entry.site;
+    let enabled = usable && entry.effectiveEnabled;
+
+    mainView.hidden = view != "main";
+    detailsView.hidden = view == "main";
+    if (view != "main") {
+      refreshDetails(entry, counts);
+      return;
+    }
+
+    let uri = win.gBrowser.currentURI;
+    hostLabel.textContent = usable
+      ? uri.host
+      : win.gBrowser.selectedTab?.label || uri.spec;
+    hostLabel.title = hostLabel.textContent;
+    let tabImage = win.gBrowser.selectedTab?.getAttribute("image");
+    favicon.src = tabImage || "chrome://browser/skin/tieshields.svg";
+    favicon.style.filter = enabled ? "" : "grayscale(100%)";
+    card.style.background = enabled ? C.card : C.cardOff;
+    card.style.color = enabled ? C.text : C.secondary;
+    statusLabel.replaceChildren(
+      h(doc, "span", "", "このサイトでは TieShields が "),
+      h(doc, "strong", "font-weight:600;", enabled ? "有効" : "無効"),
+      h(doc, "span", "", " です")
+    );
+    masterToggle._set(enabled, !usable);
+    blockInfo.hidden = !enabled;
+    reportPrompt.hidden = enabled;
+    countLabel.textContent =
+      counts.total > 99 ? "99+" : String(counts.total);
+    countLabel.title = String(counts.total);
+
+    advHeader.hidden = !enabled;
+    advanced.hidden = !enabled || !advancedOpen;
+    advCarat.replaceChildren(icon(doc, advancedOpen ? "caratUp" : "caratDown"));
+    advHeader.style.color = advancedOpen ? C.primary : C.text;
+
+    adsDropdown._set(entry.preset, counts.total, !usable);
+    adsChevron._setEnabled(counts.total > 0);
+    httpsDropdown._set(
+      entry.https == "default" ? "upgrade" : entry.https,
+      0,
+      !usable
+    );
+    scripts.toggle._set(!!entry.scripts, !usable);
+    scripts.chip._set(0);
+    scriptsChevron._setEnabled(!!entry.scripts);
+    fingerprinting.toggle._set(entry.fingerprinting !== false, !usable);
+    fpChevron._setEnabled(entry.fingerprinting !== false);
+    cookiesDropdown._set(
+      entry.cookies == "default" ? "block-third" : entry.cookies,
+      0,
+      !usable
+    );
+    forget.toggle._set(!!entry.forget, !usable);
+
+    // Brave footer: actions when off or advanced expanded; the
+    // "try shields down" note only while shields are on.
+    footerActions.hidden = enabled && !advancedOpen;
+    footerActions.style.borderTop =
+      enabled && advancedOpen ? `1px solid ${C.divider}` : "none";
+    tryOff.hidden = !enabled;
+
+    root.style.maxHeight = `${Math.max(win.innerHeight - 112, 320)}px`;
+  }
+
   panel.addEventListener("popupshowing", () => {
-    reloadButton.hidden = true;
+    view = "main";
     refresh();
   });
+  panel._tieshieldsRefresh = refresh;
   return panel;
 }
 
-export const TieShieldsWidget = {
-  id: "tieshields-button",
-  l10nId: "toolbar-button-tieshields",
-  type: "custom",
-  defaultArea: "nav-bar",
-  onBuild(aDocument) {
-    let win = aDocument.defaultView;
-    let node = el(aDocument, "toolbarbutton", {
-      id: this.id,
-      class: "toolbarbutton-1 chromeclass-toolbar-additional",
-    });
-    aDocument.l10n.setAttributes(node, "toolbar-button-tieshields");
+let registered = false;
 
-    let panel = buildPanel(aDocument, win);
-    (aDocument.getElementById("mainPopupSet") || aDocument.documentElement)
-      .appendChild(panel);
+export const TieShieldsPanel = {
+  /**
+   * Register the urlbar page action. Called once at startup from
+   * TieFoxInit; PageActions defers placement until its own init and
+   * places the button in every browser window, at the right end of
+   * the address bar, before the bookmark star (Brave's lion slot).
+   */
+  init() {
+    if (registered) {
+      return;
+    }
+    registered = true;
+    if (!Services.prefs.getBoolPref("tiefox.tieshields.enabled", true)) {
+      return;
+    }
+    let panels = new WeakMap();
 
-    let updateButtonState = () => {
+    function panelForWindow(win) {
+      let panel = panels.get(win);
+      if (!panel) {
+        panel = buildPanel(win.document, win);
+        (win.document.getElementById("mainPopupSet") ||
+          win.document.documentElement).appendChild(panel);
+
+        let progressListener = {
+          onLocationChange(browser, webProgress) {
+            if (webProgress.isTopLevel) {
+              TieShieldsStats.resetExternal(browser);
+              // Per-site script blocking is a docshell flag; reapply
+              // it (and the other site settings) on every navigation.
+              TieShieldsStore.applyToBrowser(browser);
+              updateButton(win);
+              if (panel.state == "open") {
+                panel._tieshieldsRefresh();
+              }
+            }
+          },
+          onContentBlockingEvent() {
+            updateButton(win);
+            if (panel.state == "open") {
+              panel._tieshieldsRefresh();
+            }
+          },
+        };
+        win.gBrowser.addTabsProgressListener(progressListener);
+        win.addEventListener("TabSelect", () => updateButton(win));
+        win.addEventListener("TabClose", event => {
+          let browser = event.target.linkedBrowser;
+          let entry = TieShieldsStore.getForURI(browser?.currentURI);
+          if (entry.site && entry.forget) {
+            try {
+              let clearData = Cc["@mozilla.org/clear-data-service;1"].getService(
+                Ci.nsIClearDataService
+              );
+              clearData.deleteDataFromHost(
+                entry.site,
+                true,
+                Ci.nsIClearDataService.CLEAR_ALL,
+                () => {}
+              );
+            } catch (e) {
+              console.error("TieShields: forget-on-close failed", e);
+            }
+          }
+        });
+        let observer = {
+          observe: () => {
+            updateButton(win);
+            if (panel.state == "open") {
+              panel._tieshieldsRefresh();
+            }
+          },
+        };
+        Services.obs.addObserver(observer, TIESHIELDS_CHANGED_TOPIC);
+        win.addEventListener(
+          "unload",
+          () => {
+            Services.obs.removeObserver(observer, TIESHIELDS_CHANGED_TOPIC);
+            panels.delete(win);
+          },
+          { once: true }
+        );
+        panels.set(win, panel);
+      }
+      return panel;
+    }
+
+    function updateButton(win) {
+      let button = win.document.getElementById("pageAction-urlbar-tieshields");
+      if (!button) {
+        return;
+      }
       let entry = TieShieldsStore.getForURI(win.gBrowser.currentURI);
-      node.toggleAttribute(
+      button.toggleAttribute(
         "data-tieshields-off",
         !!entry.site && !entry.effectiveEnabled
       );
-    };
-    node.addEventListener("command", () => {
-      if (panel.state == "open") {
-        panel.hidePopup();
-      } else {
-        panel.openPopup(node, "after_end", 0, 0, false, false);
-      }
-    });
+    }
 
-    let progressListener = {
-      onLocationChange(browser, webProgress) {
-        if (webProgress.isTopLevel) {
-          TieShieldsStats.resetExternal(browser);
-          updateButtonState();
-        }
-      },
-      onContentBlockingEvent() {
-        updateButtonState();
-      },
-    };
-    win.gBrowser.addTabsProgressListener(progressListener);
-    win.addEventListener("TabSelect", updateButtonState);
-    let observer = { observe: () => updateButtonState() };
-    Services.obs.addObserver(observer, TIESHIELDS_CHANGED_TOPIC);
-    updateButtonState();
-
-    let widgetListener = {
-      onWidgetInstanceRemoved: (aWidgetId, aDoc) => {
-        if (aWidgetId != this.id || aDoc != aDocument) {
-          return;
-        }
-        lazy.CustomizableUI.removeListener(widgetListener);
-        win.gBrowser.removeTabsProgressListener(progressListener);
-        win.removeEventListener("TabSelect", updateButtonState);
-        Services.obs.removeObserver(observer, TIESHIELDS_CHANGED_TOPIC);
-        panel.remove();
-      },
-    };
-    lazy.CustomizableUI.addListener(widgetListener);
-    return node;
+    lazy.PageActions.addAction(
+      new lazy.PageActions.Action({
+        id: "tieshields",
+        title: "TieShields",
+        tooltip: "TieShields: トラッカー・広告などをブロック",
+        iconURL: "chrome://browser/skin/tieshields.svg",
+        pinnedToUrlbar: true,
+        _insertBeforeActionID: "bookmark",
+        onCommand(event, buttonNode) {
+          let win = buttonNode.documentGlobal;
+          let panel = panelForWindow(win);
+          if (panel.state == "open") {
+            panel.hidePopup();
+          } else {
+            // Anchor the bubble under the urlbar button, right edges
+            // aligned, like Brave's Shields bubble under the lion.
+            panel.openPopup(buttonNode, "after_end", 0, 0, false, false);
+          }
+        },
+        onLocationChange(win) {
+          updateButton(win);
+        },
+        onPlacedInUrlbar(buttonNode) {
+          updateButton(buttonNode.documentGlobal);
+        },
+      })
+    );
   },
 };
+
+// Backwards-compatible name for any remaining importers; the widget
+// registration itself is gone (the button is a urlbar page action).
+export const TieShieldsWidget = TieShieldsPanel;

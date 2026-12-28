@@ -3668,6 +3668,8 @@ pref("distribution.mozillaonline.ignore", true);
 pref("tiefox.tieshields.enabled", true);
 // Per-site TieShields settings, JSON managed by TieShieldsStore.
 pref("tiefox.tieshields.siteSettings", "");
+// Whether the TieShields panel's "Advanced options" section is expanded.
+pref("tiefox.tieshields.advancedView", false);
 // Global Privacy Control on by default (functionality and private
 // browsing halves are already enabled above).
 pref("privacy.globalprivacycontrol.enabled", true);

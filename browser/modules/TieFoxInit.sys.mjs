@@ -15,6 +15,12 @@ import { TieFoxTor } from "resource:///modules/TieFoxTor.sys.mjs";
 import { BrowserWindowTracker } from "resource:///modules/BrowserWindowTracker.sys.mjs";
 import { PrivateBrowsingUtils } from "resource://gre/modules/PrivateBrowsingUtils.sys.mjs";
 
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, {
+  TieShieldsPanel:
+    "moz-src:///browser/components/tieshields/TieShieldsPanel.sys.mjs",
+});
+
 let initialized = false;
 
 // ウェルカム独立ウィンドウ: このセッションで既に出したかと、
@@ -155,6 +161,14 @@ export const TieFoxInit = {
       TieFoxSiteRestriction.init();
     } catch (e) {
       console.error("TieFox site restriction failed to initialize", e);
+    }
+    try {
+      // Registers the TieShields urlbar page action (right end of
+      // the address bar, Brave-style); PageActions defers placement
+      // until its own init.
+      lazy.TieShieldsPanel.init();
+    } catch (e) {
+      console.error("TieShields failed to initialize", e);
     }
     try {
       // Registers the fail-closed Tor proxy filter and crash-recovery

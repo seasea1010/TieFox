@@ -420,10 +420,12 @@
   list-style-image: url("chrome://global/skin/media/picture-in-picture-closed.svg");
 }
 
-#tieshields-button {
+/* TieShields is a urlbar page action (right end of the address bar,
+   before the bookmark star), not a toolbar/extension button. */
+#pageAction-urlbar-tieshields {
   list-style-image: url("chrome://browser/skin/tieshields.svg");
 }
 
-#tieshields-button[data-tieshields-off] > .toolbarbutton-icon {
+#pageAction-urlbar-tieshields[data-tieshields-off] > .urlbar-icon {
   opacity: 0.45;
 }

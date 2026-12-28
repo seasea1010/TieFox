@@ -27,6 +27,9 @@
  *       preset: "standard"|"aggressive"|"off",
  *       cookies: "default"|"block-third"|"block-all"|"allow-all",
  *       https: "default"|"upgrade"|"strict"|"dont-upgrade",
+ *       scripts: true|false,          // block scripts on this site
+ *       fingerprinting: true|false,   // block fingerprinting (default on)
+ *       forget: true|false,           // clear site data when tab closes
  *       pausedUntil: 0,               // epoch ms, 0 = not paused
  *       updatedAt: 0,                 // epoch ms of last write
  *       source: "panel"|"settings"|"tieblock"
@@ -69,6 +72,9 @@ function sanitizeSiteEntry(raw) {
     preset: PRESETS.has(raw.preset) ? raw.preset : "standard",
     cookies: COOKIE_MODES.has(raw.cookies) ? raw.cookies : "default",
     https: HTTPS_MODES.has(raw.https) ? raw.https : "default",
+    scripts: raw.scripts === true,
+    fingerprinting: raw.fingerprinting !== false,
+    forget: raw.forget === true,
     pausedUntil:
       Number.isFinite(raw.pausedUntil) && raw.pausedUntil > 0
         ? Math.floor(raw.pausedUntil)
@@ -204,6 +210,9 @@ export const TieShieldsStore = {
       merged.preset == "standard" &&
       merged.cookies == "default" &&
       merged.https == "default" &&
+      !merged.scripts &&
+      merged.fingerprinting &&
+      !merged.forget &&
       !merged.pausedUntil;
     if (isDefault) {
       delete data.sites[site];
@@ -260,6 +269,44 @@ export const TieShieldsStore = {
     } catch (e) {
       console.error("TieShields: allow list apply failed", e);
     }
+    // Script blocking is a per-docshell flag in Gecko (there is no
+    // per-site "javascript" permission); the panel reapplies it on
+    // every top-level navigation, and toggling reloads the page.
+    try {
+      if (browser.docShell) {
+        browser.docShell.allowJavascript = !(
+          entry.effectiveEnabled && entry.scripts
+        );
+      }
+    } catch (e) {
+      console.error("TieShields: script blocking apply failed", e);
+    }
+    // Fingerprinting: fingerprintingProtection has no per-site
+    // exception in Gecko, so the per-site off switch exempts the
+    // site from resistFingerprinting (the stronger, opt-in layer)
+    // and is recorded for Tieblock; it does not fake an FPP
+    // exception that Gecko cannot express.
+    try {
+      let pref = "privacy.resistFingerprinting.exemptedDomains";
+      let exempted = Services.prefs
+        .getStringPref(pref, "")
+        .split(",")
+        .map(d => d.trim())
+        .filter(Boolean);
+      let wantExempt = entry.effectiveEnabled && !entry.fingerprinting;
+      let has = exempted.includes(entry.site);
+      if (wantExempt && !has) {
+        exempted.push(entry.site);
+        Services.prefs.setStringPref(pref, exempted.join(","));
+      } else if (!wantExempt && has) {
+        Services.prefs.setStringPref(
+          pref,
+          exempted.filter(d => d != entry.site).join(",")
+        );
+      }
+    } catch (e) {
+      console.error("TieShields: fingerprinting apply failed", e);
+    }
     let principal = browser.contentPrincipal;
     if (principal?.isContentPrincipal) {
       try {
@@ -308,12 +355,25 @@ export const TieShieldsStore = {
       version: 1,
       globalEnabled: this.globalEnabled,
       sites: this.listSites().map(
-        ({ site, enabled, preset, cookies, https, pausedUntil }) => ({
+        ({
           site,
           enabled,
           preset,
           cookies,
           https,
+          scripts,
+          fingerprinting,
+          forget,
+          pausedUntil,
+        }) => ({
+          site,
+          enabled,
+          preset,
+          cookies,
+          https,
+          scripts,
+          fingerprinting,
+          forget,
           pausedUntil,
         })
       ),
@@ -341,7 +401,16 @@ export const TieShieldsStore = {
       return { ok: false, error: "bad-site" };
     }
     let update = {};
-    for (let key of ["enabled", "preset", "cookies", "https", "pausedUntil"]) {
+    for (let key of [
+      "enabled",
+      "preset",
+      "cookies",
+      "https",
+      "scripts",
+      "fingerprinting",
+      "forget",
+      "pausedUntil",
+    ]) {
       if (key in message) {
         update[key] = message[key];
       }
