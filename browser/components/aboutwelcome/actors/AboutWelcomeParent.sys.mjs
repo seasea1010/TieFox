@@ -460,7 +460,9 @@ async function handleTieFoxAction(data, browser) {
         const snapshot = tiefoxSnapshotPrefs();
         const releasedBuiltins = [];
         try {
-          Services.prefs.setIntPref("tiefox.consent.version", 1);
+          // tiefox.consent.version is written LAST (below), after
+          // every pref and built-in release succeeded, so no other
+          // code can observe "consent saved" mid-application.
           tiefoxSetBool("tiefox.consent.securityLists", securityLists);
           tiefoxSetBool("tiefox.consent.updates", updates);
           tiefoxSetBool("tiefox.consent.searchSuggest", searchSuggest);
@@ -512,39 +514,6 @@ async function handleTieFoxAction(data, browser) {
           "browser.safebrowsing.downloads.remote.block_potentially_unwanted",
           false
         );
-        // Apply the Remote Settings choice now, not at the next poll
-        // (up to a day later) or restart. Turning consent off also
-        // drops the already-fetched search configuration so Mozilla
-        // partner codes do not keep being used after withdrawal;
-        // the bundled dump takes over on the next search-service
-        // load (engines already loaded keep running until restart).
-        try {
-          const { RemoteSettings } = ChromeUtils.importESModule(
-            "resource://services-settings/remote-settings.sys.mjs"
-          );
-          if (securityLists) {
-            RemoteSettings.pollChanges({
-              trigger: "tiefox-consent",
-            }).catch(e =>
-              lazy.log.debug(`TieFox Remote Settings poll failed: ${e}`)
-            );
-          } else {
-            for (let key of [
-              "search-config-v2",
-              "search-config-overrides-v2",
-            ]) {
-              RemoteSettings(key)
-                .db.clear()
-                .catch(e =>
-                  lazy.log.debug(
-                    `TieFox search config clear failed (${key}): ${e}`
-                  )
-                );
-            }
-          }
-        } catch (e) {
-          lazy.log.debug(`TieFox Remote Settings consent apply failed: ${e}`);
-        }
           // Remote Settings consent must not enable Nimbus experiments.
           tiefoxSetBool("nimbus.experiments.enabled", false);
           tiefoxSetBool("nimbus.rollouts.enabled", false);
@@ -618,6 +587,7 @@ async function handleTieFoxAction(data, browser) {
             "browser.crashReports.unsubmittedCheck.autoSubmit2",
             false
           );
+          Services.prefs.setIntPref("tiefox.consent.version", 1);
         } catch (e) {
           // Atomicity: no recorded consent version, no partial
           // application, no silently released built-in.
@@ -642,6 +612,43 @@ async function handleTieFoxAction(data, browser) {
             );
           }
           throw e;
+        }
+        // Consent fully applied and recorded; only now may the
+        // Remote Settings poll/clear run. Doing it inside the try
+        // above started network fetches that a later failure then
+        // "rolled back" on paper only.
+        // Apply the Remote Settings choice now, not at the next poll
+        // (up to a day later) or restart. Turning consent off also
+        // drops the already-fetched search configuration so Mozilla
+        // partner codes do not keep being used after withdrawal;
+        // the bundled dump takes over on the next search-service
+        // load (engines already loaded keep running until restart).
+        try {
+          const { RemoteSettings } = ChromeUtils.importESModule(
+            "resource://services-settings/remote-settings.sys.mjs"
+          );
+          if (securityLists) {
+            RemoteSettings.pollChanges({
+              trigger: "tiefox-consent",
+            }).catch(e =>
+              lazy.log.debug(`TieFox Remote Settings poll failed: ${e}`)
+            );
+          } else {
+            for (let key of [
+              "search-config-v2",
+              "search-config-overrides-v2",
+            ]) {
+              RemoteSettings(key)
+                .db.clear()
+                .catch(e =>
+                  lazy.log.debug(
+                    `TieFox search config clear failed (${key}): ${e}`
+                  )
+                );
+            }
+          }
+        } catch (e) {
+          lazy.log.debug(`TieFox Remote Settings consent apply failed: ${e}`);
         }
         return { ok: true };
       }
@@ -693,11 +700,18 @@ async function handleTieFoxAction(data, browser) {
         if (!engine) {
           return { ok: false, error: "engine-host-mismatch" };
         }
-        await lazy.SearchService.setDefault(
-          engine,
-          lazy.SearchService.CHANGE_REASON.USER
-        );
-        // The choice must cover private windows too: with a separate
+        let previousDefault = null;
+        let previousPrivate = null;
+        try {
+          previousDefault = await lazy.SearchService.getDefault();
+          previousPrivate = await lazy.SearchService.getDefaultPrivate?.();
+        } catch {}
+        try {
+          await lazy.SearchService.setDefault(
+            engine,
+            lazy.SearchService.CHANGE_REASON.USER
+          );
+          // The choice must cover private windows too: with a separate
         // private default enabled, setDefault alone left private
         // searches on the app default (Google-leaning) while the
         // summary claimed the chosen engine. Tor windows swap the
@@ -710,10 +724,29 @@ async function handleTieFoxAction(data, browser) {
           "browser.search.separatePrivateDefault.ui.enabled",
           true
         );
-        await lazy.SearchService.setDefaultPrivate(
-          engine,
-          lazy.SearchService.CHANGE_REASON.USER
-        );
+          await lazy.SearchService.setDefaultPrivate(
+            engine,
+            lazy.SearchService.CHANGE_REASON.USER
+          );
+        } catch (e) {
+          // Half-applied search choice (normal changed, private not,
+          // or vice versa) must not survive a reported failure.
+          try {
+            if (previousDefault) {
+              await lazy.SearchService.setDefault(
+                previousDefault,
+                lazy.SearchService.CHANGE_REASON.USER
+              );
+            }
+            if (previousPrivate) {
+              await lazy.SearchService.setDefaultPrivate(
+                previousPrivate,
+                lazy.SearchService.CHANGE_REASON.USER
+              );
+            }
+          } catch {}
+          throw e;
+        }
         return { ok: true, engine: engine.name, privateEngine: engine.name };
       }
       case "sync": {
@@ -725,13 +758,13 @@ async function handleTieFoxAction(data, browser) {
         // shown disabled in the welcome page; anything that is not
         // an explicit "firefox" choice records "none".
         const choice = data.choice === "firefox" ? "firefox" : "none";
-        Services.prefs.setStringPref("tiefox.sync.choice", choice);
         if (choice === "firefox") {
           // Pre-consent shutdown forced this off; the explicit
           // choice turns Sync back on. The sign-in screen itself is
           // queued until after finish so it does not open behind
           // the modal gate.
           tiefoxSetBool("identity.fxaccounts.enabled", true);
+          Services.prefs.setStringPref("tiefox.sync.choice", choice);
           tiefoxPendingActions.sync = true;
         } else {
           // "使わない" must actually stop Sync, including a migrated
@@ -753,6 +786,7 @@ async function handleTieFoxAction(data, browser) {
           }
           Services.prefs.clearUserPref("services.sync.username");
           tiefoxSetBool("identity.fxaccounts.enabled", false);
+          Services.prefs.setStringPref("tiefox.sync.choice", choice);
           tiefoxPendingActions.sync = false;
         }
         return { ok: true, deferred: choice === "firefox" };
