@@ -10,6 +10,10 @@
 // ("migrate-autoclose"). When adding an entry, use the anchor ID form
 // from the legacy caller verbatim.
 export const LEGACY_PANE_MAPPINGS = new Map([
+  // TieFox: "privacy" itself must land on the privacy pane; without
+  // this it fell through to "general" -> sync (FxA sign-in screen).
+  ["privacy", { category: "privacy" }],
+  ["privacy-tieshields", { category: "privacy", subcategory: "tieshields" }],
   ["privacy-permissions", { category: "permissionsData" }],
 
   ["privacy-sitedata", { category: "privacy", subcategory: "sitedata" }],
