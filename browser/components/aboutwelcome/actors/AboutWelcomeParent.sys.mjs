@@ -554,7 +554,7 @@ async function handleTieFoxAction(data, browser) {
             if (!addon) {
               throw new Error(`built-in add-on not found: ${id}`);
             }
-            addon.userDisabled = false;
+            await addon.enable({ allowSystemAddons: true });
             releasedBuiltins.push(id);
             Services.prefs.clearUserPref(heldPref);
           }
@@ -599,7 +599,7 @@ async function handleTieFoxAction(data, browser) {
             for (let id of releasedBuiltins) {
               let addon = await AddonManager.getAddonByID(id);
               if (addon) {
-                addon.userDisabled = true;
+                await addon.disable({ allowSystemAddons: true });
               }
               Services.prefs.setBoolPref(
                 "tiefox.builtin.consentHeld." + id,
