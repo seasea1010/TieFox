@@ -6,8 +6,13 @@
 #
 #   browser:        {ec8030f7-c20a-464f-9b0e-13a3a9e97384}
 #   mobile/android: {aa3c5121-dab2-40e2-81ca-7ea25febc110}
+#   TieFox:         {7d3a9c1e-5b2f-4a8d-9e6c-1f0a2b3c4d5e}
+# TieFox has its own MOZ_APP_ID (browser/moz.configure); without it
+# here BrowserGlue never loads, browser-before-ui-startup consumers
+# (TieFoxInit: site restriction, Tor, Widevine consent, TieShields
+# urlbar button) never run, and those features silently do nothing.
 
-category app-startup nsBrowserGlue @mozilla.org/browser/browserglue;1 application={ec8030f7-c20a-464f-9b0e-13a3a9e97384} application={aa3c5121-dab2-40e2-81ca-7ea25febc110}
+category app-startup nsBrowserGlue @mozilla.org/browser/browserglue;1 application={ec8030f7-c20a-464f-9b0e-13a3a9e97384} application={aa3c5121-dab2-40e2-81ca-7ea25febc110} application={7d3a9c1e-5b2f-4a8d-9e6c-1f0a2b3c4d5e}
 
 category first-startup-new-profile resource:///modules/AboutNewTabResourceMapping.sys.mjs AboutNewTabResourceMapping.firstStartupNewProfile
 

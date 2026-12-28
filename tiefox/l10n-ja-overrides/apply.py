@@ -8,6 +8,14 @@ Overrides live in overrides.json next to this script:
 `file` is relative to <l10n-base>/ja/. `key` may be "message" or
 "message.attribute" for Fluent files.
 
+Entries with "add": true append a whole new Fluent message (key is
+the message id, "ja" is the full block including any indented
+attributes). This is for TieFox-only strings that exist in the
+en-US tree but not in Mozilla's ja checkout: the direct ja build
+packages no en-US fallback locale, so without an added ja message
+the label renders empty. An "add" entry whose key already exists
+upstream is an error, so it cannot silently shadow a translation.
+
 Fails (exit 1) if any override key is not found, or if the replacement
 drops/adds a placeable ({ $var }, { -term }, %S style) compared with the
 original string, so upstream l10n updates cannot silently break the build.
@@ -107,6 +115,27 @@ def main():
             continue
         text = open(path, encoding="utf-8").read()
         for o in items:
+            if o.get("add"):
+                if not rel.endswith(".ftl"):
+                    errors.append(f"add only supported for .ftl: {rel} :: {o['key']}")
+                    continue
+                if re.search(rf"^{re.escape(o['key'])}\s*=", text, re.M):
+                    errors.append(
+                        f"add key already exists upstream, drop the add entry: {rel} :: {o['key']}"
+                    )
+                    continue
+                if "->" in o["ja"] and "\n" not in o["ja"]:
+                    errors.append(
+                        f"single-line Fluent selector (invalid, variants need "
+                        f"separate lines): {rel} :: {o['key']}"
+                    )
+                    continue
+                block = o["ja"].strip("\n")
+                if not block.startswith(o["key"]):
+                    block = f"{o['key']} = {block}"
+                text = text.rstrip("\n") + "\n\n" + block + "\n"
+                applied += 1
+                continue
             if rel.endswith(".ftl") and "->" in o["ja"] and "\n" not in o["ja"]:
                 errors.append(
                     f"single-line Fluent selector (invalid, variants need "

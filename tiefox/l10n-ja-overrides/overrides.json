@@ -5773,5 +5773,243 @@
   "ja": "自動更新はまだ組み込まれていません。新しいバージョンは tiefox.pages.dev からダウンロードしてください。",
   "reason": "TieFoxはupdater無効で「OSが管理」は嘘のため正直な文言に",
   "before": "更新はオペレーティングシステムによって管理されています"
+ },
+ {
+  "file": "browser/browser/preferences/preferences.ftl",
+  "key": "tieshields-group",
+  "ja": "tieshields-group =\n    .label = TieShields\n    .description = アドレスバーの TieShields パネルからのサイトごとの保護と、全サイト共通の既定値です。Cookie の扱いは上の強化型トラッキング防止と、パネルのサイトごと設定で制御します。",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/preferences/preferences.ftl",
+  "key": "tieshields-enabled",
+  "ja": "tieshields-enabled =\n    .label = TieShields を有効にする",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/preferences/preferences.ftl",
+  "key": "tieshields-gpc",
+  "ja": "tieshields-gpc =\n    .label = ウェブサイトに Global Privacy Control シグナルを送る\n    .description = 個人情報を販売・共有しないようウェブサイトに伝えます。",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/preferences/preferences.ftl",
+  "key": "tieshields-query-stripping",
+  "ja": "tieshields-query-stripping =\n    .label = URL からトラッキングパラメーターを取り除く\n    .description = ページ読み込み前に既知のクリック追跡パラメーターを削除します。utm_* などのキャンペーンパラメーターは残します。",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/preferences/preferences.ftl",
+  "key": "tieshields-https-strict",
+  "ja": "tieshields-https-strict =\n    .label = HTTPS-Only モード（厳格）\n    .description = 接続を HTTPS にアップグレードし、安全でない接続の前に確認します。これが無くても TieFox はまずアップグレードを試み、静かにフォールバックします。",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/preferences/preferences.ftl",
+  "key": "tieshields-referrer-cap",
+  "ja": "tieshields-referrer-cap =\n    .label = リファラー情報を制限する\n    .description = トップレベル遷移を含め、ウェブサイトが既定のリファラーポリシーを緩めて遷移元を詳しく知ることはできません。",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/preferences/preferences.ftl",
+  "key": "tieshields-native-engine",
+  "ja": "tieshields-native-engine =\n    .label = ネイティブ広告ブロックエンジン（adblock-rust）\n    .description = Tieblock Origin の代わりに、または併用して組み込みエンジンでブロックします。両方有効だと二重にフィルタしてサイトが壊れることがあります。反映には再起動が必要な場合があります。",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "toolbar-button-tieshields",
+  "ja": "toolbar-button-tieshields =\n    .label = TieShields\n    .tooltiptext = TieShields: トラッカー・広告などをブロック",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-panel-title",
+  "ja": "tieshields-panel-title = TieShields",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-blocked-count",
+  "ja": "tieshields-blocked-count = { $count } 件のトラッカー・広告などをブロック",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-site-enabled",
+  "ja": "tieshields-site-enabled =\n    .label = このサイトで TieShields を有効にする",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-preset-label",
+  "ja": "tieshields-preset-label = ブロックモード",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-preset-standard",
+  "ja": "tieshields-preset-standard =\n    .label = トラッカーと広告をブロック",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-preset-aggressive",
+  "ja": "tieshields-preset-aggressive =\n    .label = トラッカーと広告を積極的にブロック",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-preset-off",
+  "ja": "tieshields-preset-off =\n    .label = トラッカーと広告をすべて許可",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-cookies-label",
+  "ja": "tieshields-cookies-label = このサイトの Cookie",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-cookies-default",
+  "ja": "tieshields-cookies-default =\n    .label = 既定",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-cookies-block-third",
+  "ja": "tieshields-cookies-block-third =\n    .label = サードパーティ Cookie をブロック",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-cookies-block-all",
+  "ja": "tieshields-cookies-block-all =\n    .label = すべての Cookie をブロック",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-cookies-allow-all",
+  "ja": "tieshields-cookies-allow-all =\n    .label = すべての Cookie を許可",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-https-label",
+  "ja": "tieshields-https-label = このサイトの HTTPS アップグレード",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-https-default",
+  "ja": "tieshields-https-default =\n    .label = 既定",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-https-upgrade",
+  "ja": "tieshields-https-upgrade =\n    .label = 接続を HTTPS にアップグレード",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-https-strict",
+  "ja": "tieshields-https-strict =\n    .label = HTTPS のみで接続",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-https-dont-upgrade",
+  "ja": "tieshields-https-dont-upgrade =\n    .label = HTTP 接続をアップグレードしない",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-pause",
+  "ja": "tieshields-pause =\n    .label = 10 分間一時停止",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-reload",
+  "ja": "tieshields-reload =\n    .label = 適用するにはページを再読み込み",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-open-settings",
+  "ja": "tieshields-open-settings =\n    .label = 全体設定",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-global-label",
+  "ja": "tieshields-global-label = すべてのサイト",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-global-gpc",
+  "ja": "tieshields-global-gpc =\n    .label = Global Privacy Control シグナルを送る",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-global-query-stripping",
+  "ja": "tieshields-global-query-stripping =\n    .label = URL からトラッキングパラメーターを取り除く",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-global-https-strict",
+  "ja": "tieshields-global-https-strict =\n    .label = HTTPS-Only モード（厳格）",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-global-referrer",
+  "ja": "tieshields-global-referrer =\n    .label = 他サイトへ送るリファラー情報を制限する",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/browser.ftl",
+  "key": "tieshields-global-native-engine",
+  "ja": "tieshields-global-native-engine =\n    .label = ネイティブ広告ブロックエンジン（adblock-rust）",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
  }
 ]
