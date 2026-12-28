@@ -373,7 +373,7 @@ _ContextualIdentityService.prototype = {
     });
   },
 
-  create(name, icon, color) {
+  create(name, icon, color, isPublic = true) {
     this.ensureDataReady();
 
     // Retrieve the next userContextId available.
@@ -396,7 +396,7 @@ _ContextualIdentityService.prototype = {
 
     let identity = {
       userContextId,
-      public: true,
+      public: !!isPublic,
       icon,
       color,
       name,
@@ -605,6 +605,26 @@ _ContextualIdentityService.prototype = {
     } catch (error) {
       this.loadError(error);
     }
+  },
+
+  // TieFox: move an existing identity out of the public container
+  // list (migrates the Tor container, which must never be offered
+  // for ordinary tabs). Returns true if it changed.
+  makePrivate(userContextId) {
+    this.ensureDataReady();
+    let identity = this._identities.find(
+      i => i.userContextId == userContextId
+    );
+    if (!identity || !identity.public) {
+      return false;
+    }
+    identity.public = false;
+    this.saveSoon();
+    Services.obs.notifyObservers(
+      this.getIdentityObserverOutput(identity),
+      "contextual-identity-updated"
+    );
+    return true;
   },
 
   getPublicUserContextIds() {
