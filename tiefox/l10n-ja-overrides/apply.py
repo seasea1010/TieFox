@@ -120,6 +120,16 @@ def main():
                     errors.append(f"add only supported for .ftl: {rel} :: {o['key']}")
                     continue
                 if re.search(rf"^{re.escape(o['key'])}\s*=", text, re.M):
+                    # Idempotent re-runs: if the existing block is
+                    # exactly what we would add, it is already
+                    # applied. A different upstream block is an
+                    # error so we never shadow a real translation.
+                    block = o["ja"].strip("\n")
+                    if not block.startswith(o["key"]):
+                        block = f"{o['key']} = {block}"
+                    if block in text:
+                        applied += 1
+                        continue
                     errors.append(
                         f"add key already exists upstream, drop the add entry: {rel} :: {o['key']}"
                     )
@@ -149,6 +159,13 @@ def main():
             if new_text is None:
                 errors.append(f"key not found: {rel} :: {o['key']}")
                 continue
+            if o.get("before") and old is not None and o["before"] not in old and old not in o["before"]:
+                # Upstream text moved since the override was written;
+                # warn loudly (not fatal: "before" may record the
+                # en-US source for untranslated strings).
+                print(
+                    f"WARNING before-mismatch: {rel} :: {o['key']}"
+                )
             if placeables(old) != placeables(o["ja"]):
                 # Brand terms may be introduced where upstream hard-coded
                 # "Firefox"; anything else is a hard error.
