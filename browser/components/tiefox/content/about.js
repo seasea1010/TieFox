@@ -21,6 +21,17 @@
     "reader",
   ]);
 
+  // Easter-egg/debug pages are hidden on purpose: the collapsed
+  // "hidden pages" section of this index used to list them with
+  // working links, undoing HIDE_FROM_ABOUTABOUT.
+  const HIDDEN_FROM_INDEX = new Set([
+    "tiefox",
+    "tidefox",
+    "tiefox-debug",
+    "tie-game",
+    "easter-video",
+  ]);
+
   // Never offer these as links from the index.
   const NO_LINK = new Set([
     "srcdoc",
@@ -84,6 +95,9 @@
         continue;
       }
       const name = result[1];
+      if (HIDDEN_FROM_INDEX.has(name)) {
+        continue;
+      }
       let flags = 0;
       try {
         const module = Cc[cid].getService(Ci.nsIAboutModule);
