@@ -560,9 +560,10 @@ function registerProxyFilter() {
         // we cannot prove this is a Tor channel, so keep the default
         // decision for ordinary browsing.
         let isTorChannel = false;
+        let originAttributes = null;
         try {
           const containerId = getIntPref(PREF_CONTAINER_ID, 0);
-          const originAttributes = channel?.loadInfo?.originAttributes;
+          originAttributes = channel?.loadInfo?.originAttributes;
           isTorChannel =
             containerId > 0 && originAttributes?.userContextId === containerId;
         } catch (e) {
@@ -1732,6 +1733,170 @@ function registerOnionLocationObserver() {
   Services.obs.addObserver(observer, "http-on-examine-response");
 }
 
+
+// ---------------------------------------------------------------------
+// Tor tab detach / new-window adoption (BUGCHECK15 route 14)
+//
+// Dragging a Tor tab out to a new window, or opening a link in a new
+// window, creates a private window carrying the Tor container that
+// was never marked __tiefoxTorWindow: it had no badge, no tab guard,
+// and -- worst -- closing the original Tor window stopped the Tor
+// client and restored the leak-reduction prefs while the detached
+// tab was still browsing. Such windows are now adopted as Tor
+// windows (flag + guard + restrictions + Tor kept/restarted), and a
+// Tor-container tab found in a NON-private window (e.g. session
+// restore) is closed instead of browsing there; the proxy filter
+// already dead-ends its traffic, this removes the tab itself.
+// ---------------------------------------------------------------------
+
+function windowHasTorTab(win, containerId) {
+  try {
+    return (win.gBrowser?.tabs || []).some(
+      tab =>
+        Number(tab?.getAttribute?.("usercontextid") || 0) === containerId ||
+        tab?.linkedBrowser?.contentPrincipal?.originAttributes
+          ?.userContextId === containerId
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isPrivateWindow(win) {
+  try {
+    const { PrivateBrowsingUtils } = ChromeUtils.importESModule(
+      "resource://gre/modules/PrivateBrowsingUtils.sys.mjs"
+    );
+    return PrivateBrowsingUtils.isWindowPrivate(win);
+  } catch {
+    return win.document?.documentElement?.hasAttribute(
+      "privatebrowsingmode"
+    );
+  }
+}
+
+function markTorWindow(win) {
+  if (win.__tiefoxTorWindow) {
+    return;
+  }
+  win.__tiefoxTorWindow = true;
+  win.addEventListener(
+    "unload",
+    () => {
+      // A detached Tor tab may live in an unmarked window; adopt it
+      // instead of stopping Tor under it.
+      adoptDetachedTorWindows(win);
+      const anyLeft = torWindows().some(w => w !== win);
+      if (!anyLeft) {
+        restoreRestrictions();
+        restoreTorSearchEngine().catch(() => {});
+        // Brave stops its Tor client with the Tor window; do the same.
+        stopTorInternal().catch(() => {});
+      }
+    },
+    { once: true }
+  );
+}
+
+function adoptDetachedTorWindows(exceptWin = null) {
+  const containerId = getIntPref(PREF_CONTAINER_ID, 0);
+  if (!containerId) {
+    return;
+  }
+  try {
+    const windows = Services.wm.getEnumerator("navigator:browser");
+    while (windows.hasMoreElements()) {
+      const win = windows.getNext();
+      if (win !== exceptWin && !win.closed && !win.__tiefoxTorWindow) {
+        maybeAdoptTorWindow(win);
+      }
+    }
+  } catch (e) {
+    console.error("TieFox Tor: detach adoption scan failed", e);
+  }
+}
+
+function maybeAdoptTorWindow(win) {
+  const containerId = getIntPref(PREF_CONTAINER_ID, 0);
+  if (!containerId || !win || win.closed || win.__tiefoxTorWindow) {
+    return false;
+  }
+  if (!windowHasTorTab(win, containerId)) {
+    return false;
+  }
+  if (!isPrivateWindow(win)) {
+    // Tor container outside a private window: history would be kept
+    // and the proxy filter dead-ends the traffic. Close those tabs
+    // visibly instead of leaving a broken, misleading tab behind.
+    try {
+      for (const tab of [...win.gBrowser.tabs]) {
+        if (
+          Number(tab?.getAttribute?.("usercontextid") || 0) ===
+            containerId ||
+          tab?.linkedBrowser?.contentPrincipal?.originAttributes
+            ?.userContextId === containerId
+        ) {
+          win.gBrowser.removeTab(tab);
+        }
+      }
+      Services.prompt.alert(
+        win,
+        "Torタブ",
+        "Tor専用コンテナのタブはプライベートウィンドウ以外では" +
+          "開けないため、安全のため閉じました。" +
+          "Torウィンドウから開き直してください。"
+      );
+    } catch (e) {
+      console.error("TieFox Tor: closing non-private Tor tab failed", e);
+    }
+    return false;
+  }
+  if (!isConsentedAndEnabled() || !registerProxyFilter()) {
+    // No consent or no fail-closed filter: never leave a browsable
+    // Tor-container window behind.
+    try {
+      win.close();
+      Services.prompt.alert(
+        null,
+        "Torタブ",
+        "Torが有効でないため、Torタブのウィンドウを安全のため閉じました。"
+      );
+    } catch {}
+    return false;
+  }
+  markTorWindow(win);
+  applyRestrictions();
+  attachWindowUI(win, containerId);
+  // The original window may already have stopped the client (detach
+  // race); restart it. Until it is up, the proxy filter sends Tor
+  // channels to the loopback SOCKS port, where they fail closed
+  // rather than going direct.
+  if (torState !== "running" && torState !== "starting") {
+    startTorInternal()
+      .then(result => {
+        if (!result.ok) {
+          try {
+            win.close();
+          } catch {}
+          Services.prompt.alert(
+            null,
+            "Torタブ",
+            "Torを再起動できなかったため、Torタブのウィンドウを" +
+              "安全のため閉じました。"
+          );
+        }
+      })
+      .catch(e =>
+        console.error("TieFox Tor: adoption restart failed", e)
+      );
+  }
+  applyTorSearchEngine().catch(e =>
+    console.error("TieFox Tor: adoption search engine failed", e)
+  );
+  updateBadge(win);
+  return true;
+}
+
 // ---------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------
@@ -1743,10 +1908,14 @@ export const TieFoxTor = {
     if (initialized) {
       return;
     }
-    initialized = true;
     // Always register the fail-closed filter: if a Tor container tab
-    // exists for any reason, its traffic must never go direct.
-    registerProxyFilter();
+    // exists for any reason (session restore, detach), its traffic
+    // must never go direct. Registration failure throws so TieFoxInit
+    // records and surfaces it with a retry, instead of the old
+    // fail-open silence where restored Tor tabs connected directly.
+    if (!registerProxyFilter()) {
+      throw new Error("Tor proxy filter registration failed");
+    }
     registerOnionLocationObserver();
     // Crash recovery: restrictions were applied but no Tor window can
     // exist yet at startup, so restore the saved pref values.
@@ -1773,29 +1942,57 @@ export const TieFoxTor = {
       },
       "quit-application"
     );
+    // Only now claim initialization: a failure above leaves init()
+    // callable again for the TieFoxInit retry prompt.
+    initialized = true;
   },
 
   // Per-window wiring: menu/shortcut command + Tor badge state.
   initWindow(win) {
-    if (!win || win.__tiefoxTorWired) {
+    if (!win || win.closed) {
       return;
     }
-    win.__tiefoxTorWired = true;
-    try {
-      const command = win.document.getElementById("Tools:TieFoxTor");
-      command?.addEventListener("command", () => {
-        TieFoxTor.openTorWindow(win).catch(e =>
-          console.error("TieFox Tor: open failed", e)
-        );
+    if (!win.__tiefoxTorWired) {
+      win.__tiefoxTorWired = true;
+      try {
+        const command = win.document.getElementById("Tools:TieFoxTor");
+        command?.addEventListener("command", () => {
+          TieFoxTor.openTorWindow(win).catch(e =>
+            console.error("TieFox Tor: open failed", e)
+          );
+        });
+      } catch (e) {
+        console.error("TieFox Tor: command wiring failed", e);
+      }
+      // Detached / new-window Tor tabs: the tab may be swapped in
+      // during onLoad (after this DOMContentLoaded wiring) or opened
+      // later, so check again on load and on every TabOpen.
+      win.addEventListener(
+        "load",
+        () => {
+          try {
+            maybeAdoptTorWindow(win);
+          } catch (e) {
+            console.error("TieFox Tor: adoption check failed", e);
+          }
+        },
+        { once: true }
+      );
+      win.addEventListener("TabOpen", () => {
+        try {
+          maybeAdoptTorWindow(win);
+        } catch (e) {
+          console.error("TieFox Tor: adoption check failed", e);
+        }
       });
-    } catch (e) {
-      console.error("TieFox Tor: command wiring failed", e);
     }
     if (win.__tiefoxTorWindow) {
       const containerId = getIntPref(PREF_CONTAINER_ID, 0);
       if (containerId) {
         attachWindowUI(win, containerId);
       }
+    } else {
+      maybeAdoptTorWindow(win);
     }
   },
 
@@ -2048,20 +2245,7 @@ export const TieFoxTor = {
       }
       return { ok: false, reason: "window-unavailable" };
     }
-    torWin.__tiefoxTorWindow = true;
-    torWin.addEventListener(
-      "unload",
-      () => {
-        const anyLeft = torWindows().some(w => w !== torWin);
-        if (!anyLeft) {
-          restoreRestrictions();
-          restoreTorSearchEngine().catch(() => {});
-          // Brave stops its Tor client with the Tor window; do the same.
-          stopTorInternal().catch(() => {});
-        }
-      },
-      { once: true }
-    );
+    markTorWindow(torWin);
     const setup = () => {
       try {
         attachWindowUI(torWin, containerId);
