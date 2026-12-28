@@ -631,11 +631,17 @@ export class AddonDetails extends AboutAddonsHTMLElement {
   renderTieFoxSpecial() {
     let { addon } = this;
     let row = this.querySelector(".addon-detail-row-tiefox-special");
+    // TieFox (BUGCHECK15-15): an existing grant record must always
+    // keep its revoke UI reachable, even if the add-on later became
+    // built-in/system or its ID is no longer grantable. Only the
+    // grant path is restricted to grantable non-built-in extensions.
+    let existingEntry = TieFoxSpecialExtensions.getEntry(addon.id);
     if (
       addon.type !== "extension" ||
-      addon.isBuiltin ||
-      addon.isSystem ||
-      !TieFoxSpecialExtensions.isGrantableId(addon.id)
+      (!existingEntry &&
+        (addon.isBuiltin ||
+          addon.isSystem ||
+          !TieFoxSpecialExtensions.isGrantableId(addon.id)))
     ) {
       row.hidden = true;
       return;
@@ -713,7 +719,12 @@ export class AddonDetails extends AboutAddonsHTMLElement {
     if (active) {
       button.hidden = false;
       button.textContent = "特別枠を取り消す";
-    } else if (declared) {
+    } else if (
+      declared &&
+      !addon.isBuiltin &&
+      !addon.isSystem &&
+      TieFoxSpecialExtensions.isGrantableId(addon.id)
+    ) {
       button.hidden = false;
       button.textContent = entry
         ? "再同意して特別枠に入れる…（OS認証必須）"
