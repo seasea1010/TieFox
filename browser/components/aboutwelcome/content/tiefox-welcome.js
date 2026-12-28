@@ -340,7 +340,11 @@ document.addEventListener("DOMContentLoaded", async () => {
             input => (input.checked = input.value === state.engine)
           );
       }
-      if (result.syncChoice === "firefox") {
+      if (result.syncChoice === "firefox" || result.syncSignedIn) {
+        // Already signed in (migrated/refreshed profile): show
+        // Firefox Sync as the current state so choosing
+        // 「使わない」 is a conscious disconnect, and the summary
+        // cannot claim Sync is off while it is still connected.
         state.sync = "firefox";
         document
           .querySelectorAll('input[name="sync"]')
