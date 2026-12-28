@@ -99,6 +99,16 @@ pref("app.normandy.api_url", "");
 pref("app.normandy.first_run", false);
 pref("app.shield.optoutstudies.enabled", false);
 pref("nimbus.rollouts.enabled", false);
+pref("nimbus.experiments.enabled", false);
+// Consent choices are per-device and must never arrive via Sync.
+pref("services.sync.prefs.sync.tiefox.consent.securityLists", false);
+pref("services.sync.prefs.sync.tiefox.consent.updates", false);
+pref("services.sync.prefs.sync.tiefox.consent.searchSuggest", false);
+pref("services.sync.prefs.sync.tiefox.consent.widevine", false);
+pref("services.sync.prefs.sync.tiefox.consent.crashReports", false);
+pref("services.sync.prefs.sync.media.eme.enabled", false);
+pref("services.sync.prefs.sync.media.gmp-provider.enabled", false);
+pref("services.sync.prefs.sync.media.gmp-manager.updateEnabled", false);
 pref("nimbus.telemetry.targetingContextEnabled", false);
 
 // --- スポンサー / おすすめ / Pocket 残骸 / Suggest 広告 ---
