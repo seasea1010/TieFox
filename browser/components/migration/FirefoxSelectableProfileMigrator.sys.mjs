@@ -46,7 +46,7 @@ export class FirefoxSelectableProfileMigrator extends FirefoxProfileMigrator {
       if (
         rootDir.exists() &&
         rootDir.isReadable() &&
-        !rootDir.equals(MigrationUtils.profileStartup.directory)
+        rootDir.path !== (MigrationUtils.profileStartup?.directory?.path || PathUtils.profileDir)
       ) {
         availableProfiles.set(profile.path, {
           id: profile.path,
