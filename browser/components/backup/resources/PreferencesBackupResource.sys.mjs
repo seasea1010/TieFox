@@ -285,6 +285,61 @@ export class PreferencesBackupResource extends BackupResource {
     );
 
     const LINEBREAK = AppConstants.platform === "win" ? "\r\n" : "\n";
+
+    // TieFox consent gate: a backup with no recorded TieFox
+    // consent (e.g. made by Firefox) must not resurrect
+    // consent-gated services or a Sync username into a profile
+    // that has not consented yet. Append overrides that turn
+    // them off; the welcome step can turn them back on. A TieFox
+    // backup that carries its consent record restores as-is.
+    let tiefoxConsentOverrides = "";
+    try {
+      let restoredPrefsPath = PathUtils.join(destProfilePath, "prefs.js");
+      if (await IOUtils.exists(restoredPrefsPath)) {
+        let restored = PreferencesBackupResource.getPrefsFromBuffer(
+          await IOUtils.read(restoredPrefsPath),
+          ["tiefox.consent.version"]
+        );
+        if (!((restored.get("tiefox.consent.version") || 0) >= 1)) {
+          const OFF_BOOL_PREFS = [
+            "extensions.update.enabled",
+            "extensions.systemAddon.update.enabled",
+            "extensions.getAddons.cache.enabled",
+            "app.update.langpack.enabled",
+            "browser.search.suggest.enabled",
+            "browser.urlbar.suggest.searches",
+            "media.eme.enabled",
+            "media.gmp-provider.enabled",
+            "media.gmp-manager.updateEnabled",
+            "browser.safebrowsing.malware.enabled",
+            "browser.safebrowsing.phishing.enabled",
+            "browser.safebrowsing.downloads.remote.enabled",
+            "toolkit.telemetry.unified",
+            "datareporting.policy.dataSubmissionEnabled",
+            "nimbus.experiments.enabled",
+            "nimbus.rollouts.enabled",
+            "app.shield.optoutstudies.enabled",
+          ];
+          for (let pref of OFF_BOOL_PREFS) {
+            tiefoxConsentOverrides +=
+              `user_pref("${pref}", false);${LINEBREAK}`;
+          }
+          tiefoxConsentOverrides +=
+            `user_pref("security.OCSP.enabled", 0);${LINEBREAK}` +
+            `user_pref("services.settings.server", "data:,#remote-settings-dummy/v1");${LINEBREAK}` +
+            `user_pref("services.settings.poll_interval", 31536000);${LINEBREAK}` +
+            `user_pref("services.sync.username", "");${LINEBREAK}` +
+            `user_pref("tiefox.sync.choice", "none");${LINEBREAK}` +
+            `user_pref("tiefox.welcome.completed", false);${LINEBREAK}`;
+        }
+      }
+    } catch (e) {
+      lazy.logConsole.warn(
+        "TieFox consent check on backup recovery failed",
+        e
+      );
+    }
+
     let prefsFile = await IOUtils.getFile(destProfilePath);
     prefsFile.append("prefs.js");
     // We should always have recovered a prefs.js but, if we didn't for any
@@ -296,6 +351,7 @@ export class PreferencesBackupResource extends BackupResource {
     // Append browser.backup.scheduled.last-backup-file to prefs.js with the
     // current timestamp.
     addToPrefsJs += `user_pref("${PROFILE_RESTORATION_DATE_PREF}", ${Math.round(Date.now() / 1000)});${LINEBREAK}`;
+    addToPrefsJs += tiefoxConsentOverrides;
 
     await IOUtils.writeUTF8(prefsFile.path, addToPrefsJs, {
       mode: "appendOrCreate",
