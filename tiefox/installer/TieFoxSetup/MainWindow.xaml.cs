@@ -18,6 +18,9 @@ namespace TieFoxSetup;
 public sealed partial class MainWindow : Window
 {
     private bool _busy;
+    private bool _completed;
+    private string? _installedExe;
+    private string? _installedDir;
     private bool _autoUninstallStarted;
     private string DefaultDir => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -128,6 +131,31 @@ public sealed partial class MainWindow : Window
 
     private void OnCancel(object sender, RoutedEventArgs e) { if (!_busy) Close(); }
 
+    private void OnLaunch(object sender, RoutedEventArgs e)
+    {
+        if (_installedExe == null || !File.Exists(_installedExe))
+        {
+            Show(InfoBarSeverity.Error, "起動できません", "TieFox本体が見つかりません。再インストールしてください。");
+            return;
+        }
+        Process.Start(new ProcessStartInfo(_installedExe)
+            { UseShellExecute = true, WorkingDirectory = _installedDir });
+        LaunchButton.IsEnabled = false;
+        LaunchButton.Content = "起動しました";
+    }
+
+    private void SetInstallingUi(bool installing)
+    {
+        InstallButton.IsEnabled = !installing && !_completed;
+        CancelButton.IsEnabled = !installing;
+        BrowseButton.IsEnabled = !installing && !_completed;
+        PathBox.IsEnabled = !installing && !_completed;
+        DesktopToggle.IsEnabled = !installing && !_completed;
+        StartMenuToggle.IsEnabled = !installing && !_completed;
+        LaunchToggle.IsEnabled = !installing && !_completed;
+        UninstallButton.IsEnabled = !installing;
+    }
+
     private void OnDefaultBrowser(object sender, RoutedEventArgs e) =>
         Process.Start(new ProcessStartInfo("ms-settings:defaultapps") { UseShellExecute = true });
 
@@ -139,12 +167,24 @@ public sealed partial class MainWindow : Window
         if (!HasPayload() || IsDummyPayload()) { Show(InfoBarSeverity.Error, "インストールできません", "有効なペイロードが含まれていません（ダミーまたは欠落）。"); return; }
         var targetError = ValidateTarget(target);
         if (targetError != null) { Show(InfoBarSeverity.Error, "インストール先が不正です", targetError); return; }
-        _busy = true; InstallButton.IsEnabled = false;
-        Progress.Visibility = Visibility.Visible; Progress.IsIndeterminate = false;
+        _busy = true;
+        SetInstallingUi(true);
+        InstallButton.Content = "インストール中...";
+        Progress.Visibility = Visibility.Visible; Progress.IsIndeterminate = true;
+        Progress.Value = 0;
+        ProgressText.Text = "準備中...";
+        StatusBar.IsOpen = false;
         try
         {
-            var (exe, warnings) = await Task.Run(() => Install(target, p =>
-                DispatcherQueue.TryEnqueue(() => { Progress.Value = p; ProgressText.Text = $"展開中... {p}%"; })));
+            var (exe, warnings) = await Task.Run(() => Install(target, (pct, phase) =>
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    Progress.IsIndeterminate = pct < 0;
+                    if (pct >= 0) Progress.Value = pct;
+                    ProgressText.Text = pct >= 0 ? $"{phase} {pct}%" : phase;
+                })));
+            Progress.IsIndeterminate = true;
+            ProgressText.Text = "Windowsへ登録中...";
             warnings.AddRange(RegisterUninstall(target, exe));
             if (DesktopToggle.IsOn) CreateShortcut(
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "TieFox.lnk"), exe);
@@ -154,7 +194,12 @@ public sealed partial class MainWindow : Window
                 Directory.CreateDirectory(dir);
                 CreateShortcut(Path.Combine(dir, "TieFox.lnk"), exe);
             }
-            Progress.Value = 100; ProgressText.Text = "完了";
+            _completed = true;
+            _installedExe = exe;
+            _installedDir = target;
+            Progress.IsIndeterminate = false;
+            Progress.Value = 100;
+            ProgressText.Text = "インストール完了（100%）";
             var msg = $"TieFoxを {target} にインストールしました。";
             if (warnings.Count > 0)
                 msg += " ただし: " + string.Join(" ", warnings);
@@ -162,15 +207,31 @@ public sealed partial class MainWindow : Window
                 "インストールが完了しました", msg);
             DefaultBrowserButton.Visibility = Visibility.Visible;
             UninstallButton.Visibility = Visibility.Visible;
+            LaunchButton.Visibility = Visibility.Visible;
+            InstallButton.Content = "インストール完了";
+            CancelButton.Content = "閉じる";
             if (LaunchToggle.IsOn)
+            {
                 Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = target });
+                LaunchButton.IsEnabled = false;
+                LaunchButton.Content = "起動しました";
+            }
         }
         catch (Exception ex)
         {
             Show(InfoBarSeverity.Error, "インストールに失敗しました", ex.Message);
-            ProgressText.Text = "";
+            Progress.IsIndeterminate = false;
+            Progress.Value = 0;
+            ProgressText.Text = "失敗しました。もう一度お試しください。";
+            InstallButton.Content = "インストール";
         }
-        finally { _busy = false; InstallButton.IsEnabled = true; }
+        finally
+        {
+            _busy = false;
+            // On success the install button stays disabled (labelled
+            // インストール完了); only a failure re-enables it for retry.
+            SetInstallingUi(false);
+        }
     }
 
     private string? ValidateTarget(string target)
@@ -236,7 +297,7 @@ public sealed partial class MainWindow : Window
         return (false, unknown);
     }
 
-    private (string, List<string>) Install(string target, Action<int> progress)
+    private (string, List<string>) Install(string target, Action<int, string> progress)
     {
         var warnings = new List<string>();
         target = Path.GetFullPath(target);
@@ -269,6 +330,12 @@ public sealed partial class MainWindow : Window
                 exeName = Path.GetFileName(exeEntry.FullName);
                 var prefix = exeEntry.FullName[..^exeName.Length];
                 var entries = zip.Entries.Where(en => en.FullName.StartsWith(prefix) && en.Name.Length > 0).ToList();
+                // Progress by uncompressed bytes, not file count: a
+                // few huge DLLs dominate, so count-based progress sat
+                // still then jumped, looking frozen.
+                long totalBytes = Math.Max(1, entries.Sum(en => en.Length));
+                long doneBytes = 0;
+                progress(0, "展開中...");
                 for (int i = 0; i < entries.Count; i++)
                 {
                     var rel = entries[i].FullName[prefix.Length..].Replace('/', Path.DirectorySeparatorChar);
@@ -278,9 +345,12 @@ public sealed partial class MainWindow : Window
                     Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
                     entries[i].ExtractToFile(dest, overwrite: true);
                     manifest.Add(rel);
-                    progress((i + 1) * 100 / Math.Max(1, entries.Count));
+                    doneBytes += entries[i].Length;
+                    progress((int)Math.Min(99, doneBytes * 100 / totalBytes),
+                        $"展開中... ({i + 1}/{entries.Count} ファイル)");
                 }
             }
+            progress(-1, "仕上げ中...");
             File.WriteAllLines(Path.Combine(staging, ManifestName), manifest);
             // Swap staging into place; roll back on failure.
             var hadOld = Directory.Exists(target);
