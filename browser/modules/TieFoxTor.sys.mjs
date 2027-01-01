@@ -9,8 +9,11 @@
 // What this does, Brave-Tor-window style, reimplemented for Gecko:
 //  - consent gate: disabled by default. Nothing is downloaded and no Tor
 //    connection is made until the user explicitly consents and enables
-//    Tor (tiefox.tor.consent / tiefox.tor.enabled), and the Tor binary
-//    itself is only fetched after a separate explicit confirmation.
+//    Tor (tiefox.tor.consent / tiefox.tor.enabled) -- in the settings
+//    section, or in the inline consent prompt shown when the "new
+//    window with Tor" menu entry is used before that -- and the Tor
+//    binary itself is only fetched after a separate explicit
+//    confirmation.
 //  - managed Tor client: the official Tor Project "Expert Bundle" for a
 //    pinned version, verified against a SHA-256 pinned in this file
 //    (taken from the PGP-signed sha256sums-signed-build.txt; see
@@ -2359,16 +2362,30 @@ export const TieFoxTor = {
     return result;
   },
 
-  // Never opens an unprotected window: without consent it opens the
-  // settings section instead; if Tor cannot be started, or the
+  // Never opens an unprotected window. Without consent/enablement it
+  // asks for explicit consent inline and, on agreement, enables Tor
+  // and continues straight into opening the Tor private window: the
+  // "new window with Tor" menu entry must open that window, not dump
+  // the user on about:tiefox-settings#tor (device report 2027-01-02).
+  // Declining opens nothing. If Tor cannot be started, or the
   // container/private attributes cannot be verified on the new tab,
   // nothing browsable is left behind.
   async _openTorWindow(win) {
     if (!isConsentedAndEnabled()) {
-      try {
-        win.openTrustedLinkIn("about:tiefox-settings#tor", "tab");
-      } catch {}
-      return { ok: false, reason: "consent-required" };
+      const go = Services.prompt.confirm(
+        win,
+        "Torを使う新しいプライベートウィンドウ",
+        "Tor経由で通信するプライベートウィンドウを開きますか？\n\n" +
+          "・同意するとTorが有効になり、このままTorウィンドウを開きます" +
+          "（初回はTor本体のダウンロード確認が別に出ます）。\n" +
+          "・Torを使うこと自体は回線事業者などから見える場合があります。\n" +
+          "・このTorウィンドウはTor Browserと同等の匿名性ではありません。\n" +
+          "・後から設定（about:tiefox-settings#tor）で無効にできます。"
+      );
+      if (!go) {
+        return { ok: false, reason: "consent-declined" };
+      }
+      this.setConsentAndEnabled(true, true);
     }
     if (!getBoolPref(PREF_SEARCH_ENGINE_CHOSEN, false)) {
       const chosen = promptTorSearchEngine(win);
