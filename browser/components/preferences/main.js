@@ -720,7 +720,36 @@ function createStartupConfig(hidden = false) {
   };
 }
 
+Preferences.addSetting({
+  id: "tiefoxSettingsLink",
+  onUserClick: e => {
+    e.preventDefault();
+    window.browsingContext.topChromeWindow.openTrustedLinkIn(
+      "about:tiefox-settings",
+      "tab"
+    );
+  },
+});
+
 SettingGroupManager.registerGroups({
+  // TieFox's own settings page (site access restriction,
+  // userChrome.css, Tor, Widevine consent) was only reachable by
+  // typing about:tiefox-settings or via about:tiefox; link it from
+  // the general pane so it is discoverable like every other setting.
+  tiefoxSettings: {
+    l10nId: "tiefox-settings-group",
+    headingLevel: 2,
+    items: [
+      {
+        id: "tiefoxSettingsLink",
+        l10nId: "tiefox-settings-link",
+        control: "moz-box-link",
+        controlAttrs: {
+          href: "about:tiefox-settings",
+        },
+      },
+    ],
+  },
   defaultBrowser: createDefaultBrowserConfig(),
   startup: createStartupConfig(
     Services.prefs.getBoolPref("browser-settings-redesign.enabled", false)
@@ -830,6 +859,7 @@ var gMainPane = {
     initSettingGroup("translations");
     initSettingGroup("spellCheck");
     initSettingGroup("performance");
+    initSettingGroup("tiefoxSettings");
     initSettingGroup("defaultBrowser");
     initSettingGroup("startup");
     initSettingGroup("importBrowserData");
