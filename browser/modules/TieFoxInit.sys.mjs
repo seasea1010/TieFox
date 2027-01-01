@@ -337,34 +337,46 @@ async function syncBuiltinHolds() {
 // so unpin them once here. This is a migration, not a policy: the
 // pref is set when it runs, and a user who pins Tieblock back to
 // the toolbar afterwards keeps it there.
-const SHIELD_WIDGET_UNPIN_PREF = "tiefox.builtin.shieldWidgetsUnpinned.v1";
+// v2: v1 could mark itself done at DOMContentLoaded, before
+// CustomizableUI had restored the saved placements, and then
+// never run again while the shield stayed pinned. v2 only marks
+// itself done on the load-complete attempt, and also unpins from
+// the tab strip (the other always-visible toolbar area). A user
+// who re-pinned after v1 is unpinned once more by v2; after v2,
+// re-pinning sticks.
+const SHIELD_WIDGET_UNPIN_PREF = "tiefox.builtin.shieldWidgetsUnpinned.v2";
 const SHIELD_BUILTIN_ADDON_IDS = [
   "tieblock-origin@seasea1010.github.io",
   "uBlock0@raymondhill.net",
 ];
 
-function unpinBuiltinShieldWidgets() {
+function unpinBuiltinShieldWidgets(finalAttempt = false) {
   if (Services.prefs.getBoolPref(SHIELD_WIDGET_UNPIN_PREF, false)) {
     return;
   }
-  let navbarIds;
   try {
-    // Throws until the navbar area has been registered and its
-    // placements restored; leave the pref unset so the next window
-    // (or the load retry in initWindow) tries again.
-    navbarIds = lazy.CustomizableUI.getWidgetIdsInArea(
-      lazy.CustomizableUI.AREA_NAVBAR
-    );
+    // Throws until the toolbar areas have been registered; leave
+    // the pref unset so the next window (or the load retry in
+    // initWindow) tries again.
+    lazy.CustomizableUI.getWidgetIdsInArea(lazy.CustomizableUI.AREA_NAVBAR);
   } catch {
     return;
   }
+  let visibleAreas = new Set([
+    lazy.CustomizableUI.AREA_NAVBAR,
+    lazy.CustomizableUI.AREA_TABSTRIP,
+  ]);
   for (let addonId of SHIELD_BUILTIN_ADDON_IDS) {
     // Same transform as ExtensionCommon.makeWidgetId, plus the
     // "-browser-action" suffix from ext-browserAction.js.
     let widgetId =
       addonId.toLowerCase().replace(/[^a-z0-9_-]/g, "_") +
       "-browser-action";
-    if (navbarIds.includes(widgetId)) {
+    let placement = null;
+    try {
+      placement = lazy.CustomizableUI.getPlacementOfWidget(widgetId);
+    } catch {}
+    if (placement && visibleAreas.has(placement.area)) {
       // Removing the placement is enough: the widget is in
       // CustomizableUI's seen set, so on (re)creation it lands in
       // the extensions panel instead of returning to its default
@@ -372,7 +384,12 @@ function unpinBuiltinShieldWidgets() {
       lazy.CustomizableUI.removeWidgetFromArea(widgetId);
     }
   }
-  Services.prefs.setBoolPref(SHIELD_WIDGET_UNPIN_PREF, true);
+  // Only the load-complete attempt may declare the migration
+  // done: at DOMContentLoaded the saved placements may not be
+  // restored yet, so "not in the navbar" proves nothing.
+  if (finalAttempt) {
+    Services.prefs.setBoolPref(SHIELD_WIDGET_UNPIN_PREF, true);
+  }
 }
 
 // ---------------------------------------------------------------------
@@ -888,28 +905,30 @@ export const TieFoxInit = {
       recordFailure("tieshields-window", "TieShieldsウィンドウ配線", e);
     }
     try {
-      unpinBuiltinShieldWidgets();
-      if (
-        !Services.prefs.getBoolPref(SHIELD_WIDGET_UNPIN_PREF, false) &&
-        win.document?.readyState !== "complete"
-      ) {
-        // Navbar placements may not be restored yet at
-        // DOMContentLoaded; retry once the window has loaded.
-        win.addEventListener(
-          "load",
-          () => {
-            try {
-              unpinBuiltinShieldWidgets();
-            } catch (e) {
-              recordFailure(
-                "shield-widget-unpin",
-                "盾ボタンの配置移行",
-                e
-              );
-            }
-          },
-          { once: true }
-        );
+      if (win.document?.readyState === "complete") {
+        unpinBuiltinShieldWidgets(true);
+      } else {
+        unpinBuiltinShieldWidgets(false);
+        if (!Services.prefs.getBoolPref(SHIELD_WIDGET_UNPIN_PREF, false)) {
+          // Toolbar placements may not be restored yet at
+          // DOMContentLoaded; the load-complete attempt is the one
+          // that may mark the migration done.
+          win.addEventListener(
+            "load",
+            () => {
+              try {
+                unpinBuiltinShieldWidgets(true);
+              } catch (e) {
+                recordFailure(
+                  "shield-widget-unpin",
+                  "盾ボタンの配置移行",
+                  e
+                );
+              }
+            },
+            { once: true }
+          );
+        }
       }
     } catch (e) {
       recordFailure("shield-widget-unpin", "盾ボタンの配置移行", e);
