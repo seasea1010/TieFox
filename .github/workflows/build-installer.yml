@@ -64,6 +64,15 @@ jobs:
           if (Test-Path tiefox/installer/TieFoxSetup/payload.zip) { throw "payload.zip must not be in the project directory at publish time" }
           dotnet publish tiefox/installer/TieFoxSetup/TieFoxSetup.csproj -c Release -r win-x64 --self-contained true -p:Version=$env:VERSION -p:PublishSingleFile=true -o publish 2>&1 | Where-Object { $_ -notmatch 'IncludeAllContentForSelfExtract.*legacy compatibility' } | ForEach-Object { Write-Host $_ }
           if ($LASTEXITCODE -ne 0) { throw "dotnet publish of Fluent installer failed: $LASTEXITCODE" }
+          # Diagnostic gate: the published single-file exe must start
+          # before the payload overlay is appended (no payload yet,
+          # so --selftest exits 3). If this fails, publish itself is
+          # broken; if only the post-append self-test fails, the
+          # overlay breaks the single-file bundle.
+          $pre = Start-Process -FilePath (Resolve-Path publish/TieFoxSetup.exe) -ArgumentList "--selftest" -Wait -PassThru -RedirectStandardOutput pre-selftest.txt -RedirectStandardError pre-selftest-err.txt
+          $preOut = "" + (Get-Content pre-selftest.txt -Raw -ErrorAction SilentlyContinue) + (Get-Content pre-selftest-err.txt -Raw -ErrorAction SilentlyContinue)
+          Write-Host "pre-append selftest exit=$($pre.ExitCode) output=$preOut"
+          if ($pre.ExitCode -ne 3) { throw "pre-append selftest must exit 3 (payload: none), got $($pre.ExitCode): $preOut" }
           ./tiefox/installer/append-payload.ps1 -SetupExe publish/TieFoxSetup.exe -PayloadZip payload.zip
           Get-ChildItem publish | Select-Object Name, Length
       - name: Rename and self-test
