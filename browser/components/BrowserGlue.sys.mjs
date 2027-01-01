@@ -72,6 +72,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   TelemetryReportingPolicy:
     "resource://gre/modules/TelemetryReportingPolicy.sys.mjs",
   TRRRacer: "resource:///modules/TRRPerformance.sys.mjs",
+  TieFoxInit: "resource:///modules/TieFoxInit.sys.mjs",
   WebChannel: "resource://gre/modules/WebChannel.sys.mjs",
   WebProtocolHandlerRegistrar:
     "resource:///modules/WebProtocolHandlerRegistrar.sys.mjs",
@@ -385,6 +386,23 @@ BrowserGlue.prototype = {
   // runs on startup, before the first command line handler is invoked
   // (i.e. before the first window is opened)
   _beforeUIStartup: function BG__beforeUIStartup() {
+    // TieFox: explicit first call. The browser-before-ui-startup
+    // category is enumerated sorted by entry key (module URL) in
+    // nsCategoryManager, NOT in manifest order, so the category
+    // entry alone ran TieFoxInit after AccountsGlue /
+    // AboutHomeStartupCache / BuiltInThemes despite the manifest
+    // listing it first -- pre-consent communication shutdown, the
+    // Tor proxy filter and site restriction must be in place
+    // before SessionStartup or any other consumer. The category
+    // entry stays as a fallback; TieFoxInit steps are idempotent
+    // (done/pending-guarded), so the second dispatch only retries
+    // steps that failed here.
+    try {
+      lazy.TieFoxInit.init();
+    } catch (e) {
+      console.error("TieFoxInit.init failed", e);
+    }
+
     lazy.SessionStartup.init();
 
     // check if we're in safe mode
