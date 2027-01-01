@@ -419,3 +419,26 @@ pref("browser.preferences.experimental.hidden", true);
 pref("intl.multilingual.downloadEnabled", false);
 // Welcome modal has no kill switch (see TieFoxInit); the old
 // tiefox.welcome.modal.enabled pref is intentionally gone.
+
+// --- Phase 4: カスタマイズ / Helium残り / 全部盛り ---
+pref("tiefox.workspaces.data", "[]");
+pref("tiefox.workspaces.active", "default");
+pref("tiefox.tabs.hibernateMinutes", 0);
+pref("tiefox.tabs.hibernateExcludePinned", true);
+pref("tiefox.containers.temporaryAuto", false);
+pref("tiefox.cookies.autoDelete", false);
+pref("tiefox.cookies.autoDeleteDelaySec", 10);
+pref("tiefox.cookies.keepList", "");
+pref("tiefox.bangs.enabled", true);
+pref("tiefox.bangs.custom", "{}");
+pref("tiefox.palette.enabled", true);
+pref("tiefox.gestures.enabled", false);
+pref("tiefox.tidespeed.enabled", false);
+pref("tiefox.tidespeed.autoDelegate", false);
+pref("tiefox.tidespeed.apiUrl", "http://127.0.0.1:9999");
+pref("tiefox.tidespeed.apiToken", "");
+pref("tiefox.tidespeed.extensions", "zip,7z,rar,iso,mp4,mkv,exe,msi,dmg,pdf");
+pref("tiefox.tidespeed.minBytes", 0);
+pref("tiefox.layout.mode", "classic");
+pref("tiefox.protocols.enabled", true);
+pref("tiefox.ipfs.gateway", "https://ipfs.io");
