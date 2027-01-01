@@ -58,8 +58,12 @@ ChromeUtils.defineESModuleGetters(lazy, {
 // ---------------------------------------------------------------------
 
 const doneSteps = new Set();
+const pendingSteps = new Set();
 const failedSteps = new Map(); // id -> { label, error }
-let failurePromptShown = false;
+// Ids already shown in a failure prompt. A prompt the user declined
+// must not silence failures that happen afterwards, so this is a
+// per-id set, not a one-shot boolean.
+const shownFailureIds = new Set();
 
 function recordFailure(id, label, error) {
   failedSteps.set(id, { label, error });
@@ -75,19 +79,27 @@ function recordFailure(id, label, error) {
 }
 
 function runStep(id, label, fn) {
-  if (doneSteps.has(id)) {
+  if (doneSteps.has(id) || pendingSteps.has(id)) {
+    // Already done, or an async run is still in flight (init() can
+    // be reached twice: the explicit BrowserGlue call and the
+    // category dispatch). Never run the same step concurrently.
     return true;
   }
   try {
     let result = fn();
     if (result && typeof result.then === "function") {
       // Async step: only mark done when it actually succeeds.
+      pendingSteps.add(id);
       result.then(
         () => {
+          pendingSteps.delete(id);
           doneSteps.add(id);
           failedSteps.delete(id);
         },
-        e => recordFailure(id, label, e)
+        e => {
+          pendingSteps.delete(id);
+          recordFailure(id, label, e);
+        }
       );
       return true;
     }
@@ -101,10 +113,15 @@ function runStep(id, label, fn) {
 }
 
 function maybeShowFailurePrompt(win) {
-  if (failurePromptShown || !failedSteps.size || !win || win.closed) {
+  if (!failedSteps.size || !win || win.closed) {
     return;
   }
-  failurePromptShown = true;
+  if ([...failedSteps.keys()].every(id => shownFailureIds.has(id))) {
+    return;
+  }
+  for (let id of failedSteps.keys()) {
+    shownFailureIds.add(id);
+  }
   try {
     let lines = [...failedSteps.values()].map(
       f => `・${f.label}: ${f.error?.message || f.error}`
@@ -119,7 +136,11 @@ function maybeShowFailurePrompt(win) {
         "直らない場合はTieFoxを再起動してください。"
     );
     if (retry) {
-      failurePromptShown = false;
+      for (let id of [...shownFailureIds]) {
+        if (failedSteps.has(id)) {
+          shownFailureIds.delete(id);
+        }
+      }
       retryFailedSteps();
       if (failedSteps.size) {
         maybeShowFailurePrompt(win);
@@ -230,6 +251,24 @@ const BUILTIN_HOLDS = [
   { id: "cookie-switcher@seasea1010.github.io", needsCommConsent: false },
 ];
 
+async function waitForBuiltinAddon(id) {
+  // Built-in registration (XPIProvider.installTieFoxBuiltinAddons)
+  // is async: it fetches and validates the packed manifest before
+  // registering. At before-ui-startup the add-on may simply not be
+  // registered yet, and treating "not there yet" as "nothing to
+  // hold/release" lost the race in both directions (Tieblock left
+  // enabled before consent, or left held after it). Wait briefly;
+  // a genuinely missing add-on is a visible failure, not silence.
+  for (let attempt = 0; attempt < 40; attempt++) {
+    let addon = await lazy.AddonManager.getAddonByID(id);
+    if (addon) {
+      return addon;
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  return null;
+}
+
 async function syncBuiltinHolds() {
   let completed = welcomeCompleted();
   let commConsent =
@@ -237,18 +276,25 @@ async function syncBuiltinHolds() {
     Services.prefs.getBoolPref("tiefox.consent.securityLists", false);
   for (let { id, needsCommConsent } of BUILTIN_HOLDS) {
     let heldPref = "tiefox.builtin.consentHeld." + id;
+    let held = Services.prefs.getBoolPref(heldPref, false);
     let shouldHold = !completed || (needsCommConsent && !commConsent);
     if (shouldHold) {
-      if (!completed || Services.prefs.getBoolPref(heldPref, false)) {
-        Services.prefs.setBoolPref(heldPref, true);
-        let addon = await lazy.AddonManager.getAddonByID(id);
-        if (addon && !addon.userDisabled) {
-          // AddonWrapper.userDisabled is getter-only.
+      if (!completed || held) {
+        let addon = await waitForBuiltinAddon(id);
+        if (!addon) {
+          throw new Error(`built-in add-on not found: ${id}`);
+        }
+        if (!addon.userDisabled) {
+          // AddonWrapper.userDisabled is getter-only. Only claim
+          // the hold when we are the ones disabling it: an add-on
+          // the user had already disabled themselves must not be
+          // re-enabled by the consent release later.
           await addon.disable({ allowSystemAddons: true });
+          Services.prefs.setBoolPref(heldPref, true);
         }
       }
-    } else if (Services.prefs.getBoolPref(heldPref, false)) {
-      let addon = await lazy.AddonManager.getAddonByID(id);
+    } else if (held) {
+      let addon = await waitForBuiltinAddon(id);
       if (!addon) {
         throw new Error(`built-in add-on not found: ${id}`);
       }
@@ -328,7 +374,15 @@ function quitWithoutConsent() {
   // Quitting is the deferral: the welcome returns next launch and
   // background communication stays off until then.
   try {
-    Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit);
+    // eForceQuit, not eAttemptQuit: an attempt quit that cannot
+    // close every window synchronously (the common case when
+    // called from JS, per nsAppStartup::Quit) silently gives up
+    // and waits for the last window to close -- but the welcome
+    // gate holds the last-window-closing survival area, so that
+    // quit would never come and a consent-less session would stay
+    // behind. Nothing has browsed yet at this point, so forcing
+    // the quit loses no user work.
+    Services.startup.quit(Ci.nsIAppStartup.eForceQuit);
   } catch (e) {
     console.error("TieFox quit without consent failed", e);
   }
@@ -379,6 +433,14 @@ function maybeShowWelcomeGate(win) {
   // Minimizing the main window is likewise impossible from here and
   // unnecessary: the modal dialog is in front and the main window
   // has not loaded anything yet.)
+  let exitSurvivalArea = () => {
+    if (survivalAreaEntered) {
+      survivalAreaEntered = false;
+      try {
+        Services.startup.exitLastWindowClosingSurvivalArea();
+      } catch {}
+    }
+  };
   if (!dialog) {
     try {
       Services.prompt.alert(
@@ -388,19 +450,30 @@ function maybeShowWelcomeGate(win) {
           "せずに終了します。TieFoxを再起動してください。"
       );
     } catch {}
+    // Leave the survival area before quitting on every path: if
+    // the quit is refused (a window vetoes closing), a leaked
+    // survival area would keep the app alive forever after the
+    // last window closes.
+    exitSurvivalArea();
     quitWithoutConsent();
     return;
   }
   if (!welcomeCompleted()) {
+    exitSurvivalArea();
     quitWithoutConsent();
     return;
   }
   // Completion: make sure a main browser window is actually shown
   // before leaving the survival area. The startup window may have
   // been suppressed while the modal was up, or closed underneath
-  // it; focus alone does not resurrect either case.
+  // it; focus alone does not resurrect either case. Prefer the
+  // startup window itself: getTopWindow() filters out cloaked /
+  // taskbar-tab / toolbar-less windows, and treating "filtered
+  // out" as "gone" opened a second browser window next to the
+  // still-living startup window.
   try {
-    let top = lazy.BrowserWindowTracker.getTopWindow();
+    let top =
+      win && !win.closed ? win : lazy.BrowserWindowTracker.getTopWindow();
     if (!top || top.closed) {
       lazy.BrowserWindowTracker.openWindow();
     } else {
@@ -417,11 +490,7 @@ function maybeShowWelcomeGate(win) {
       }
     } catch {}
   } finally {
-    if (survivalAreaEntered) {
-      try {
-        Services.startup.exitLastWindowClosingSurvivalArea();
-      } catch {}
-    }
+    exitSurvivalArea();
   }
 }
 
