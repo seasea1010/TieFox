@@ -51,6 +51,19 @@
           <label id="version"/>
           <label id="releasenotes" is="text-link" hidden="true" data-l10n-id="releaseNotes-link"/>
         </hbox>
+        <!-- TieFox has no MAR updater; this checks the signed update
+             manifest on tiefox.pages.dev and links to the installer
+             download when a newer version exists. Labels are
+             Japanese-only like the rest of the TieFox UI strings
+             that have no Fluent entry yet. -->
+        <vbox id="tiefoxUpdateBox">
+          <hbox align="center">
+            <button id="tiefoxCheckForUpdates" label="更新を確認"/>
+            <label id="tiefoxUpdateStatus" class="text-blurb"/>
+          </hbox>
+          <label id="tiefoxUpdateDownload" is="text-link" hidden="true"
+                 href="https://tiefox.pages.dev/download/"/>
+        </vbox>
 #endif
 
         <label id="distribution" class="text-blurb"/>
