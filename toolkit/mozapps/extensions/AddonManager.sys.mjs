@@ -4178,6 +4178,12 @@ export var AddonManager = {
     ["ERROR_ADMIN_INSTALL_ONLY", -13],
     // The add-on is soft-blocked (and so new installation are expected to fail).
     ["ERROR_SOFT_BLOCKED", -14],
+    // TieFox: the add-on ID belongs to a built-in add-on (e.g.
+    // Tieblock Origin, uBlock Origin, Cookie Switcher) and a
+    // same-ID install over the bundled copy is not allowed.
+    // Translated in browser-addons.js (hardcoded Japanese, like
+    // the other TieFox extension UI strings).
+    ["ERROR_BUILTIN_ADDON_PROTECTED", -15],
   ]),
   // The update check timed out
   ERROR_TIMEOUT: -1,
