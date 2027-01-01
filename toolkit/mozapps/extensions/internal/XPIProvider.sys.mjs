@@ -34,6 +34,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   JSONFile: "resource://gre/modules/JSONFile.sys.mjs",
   Langpack: "resource://gre/modules/Extension.sys.mjs",
   TelemetrySession: "resource://gre/modules/TelemetrySession.sys.mjs",
+  isTieFoxBuiltinAddonId:
+    "resource://gre/modules/addons/TieFoxSpecialExtensions.sys.mjs",
 });
 
 XPCOMUtils.defineLazyServiceGetters(lazy, {
@@ -1110,6 +1112,57 @@ var SystemBuiltInLocation =
       return false;
     }
   })();
+
+
+/**
+ * TieFox built-in protection: may a package with this ID be loaded
+ * into this location, or would it shadow a built-in add-on?
+ *
+ * TieFox's bundled add-ons (Tieblock Origin, uBlock Origin, Cookie
+ * Switcher) may only ever exist in the app-builtin location: every
+ * other location outranks it, so a same-ID copy anywhere else
+ * (profile, temporary, system-addons, global, ...) shadows the
+ * bundled copy. With unsigned permanent installs supported, that
+ * is an impersonation path for the standard blocker, so it is
+ * refused outright -- including a newer or AMO-signed copy. The
+ * bundled copy is updated with the browser, never by installing
+ * over it.
+ *
+ * Other built-in add-ons (listed in built_in_addons.json or
+ * registered in a built-in location) are likewise protected from
+ * profile/temporary/global copies, while system locations may
+ * still carry their updates (app-system-addons /
+ * app-system-profile), as upstream intends.
+ */
+function isProtectedBuiltinAddonId(id, location) {
+  if (!id || !location) {
+    return false;
+  }
+  if (lazy.isTieFoxBuiltinAddonId(id)) {
+    return location !== BuiltInLocation;
+  }
+  if (location.isBuiltin || location.isSystem) {
+    return false;
+  }
+  try {
+    let lower = id.toLowerCase();
+    for (let loc of [BuiltInLocation, SystemBuiltInLocation]) {
+      for (let builtinId of loc.keys()) {
+        if (builtinId.toLowerCase() === lower) {
+          return true;
+        }
+      }
+    }
+    for (let builtinId of SystemBuiltInLocation.readAddons().keys()) {
+      if (builtinId.toLowerCase() === lower) {
+        return true;
+      }
+    }
+  } catch (e) {
+    logger.warn("Built-in add-on protection check failed", e);
+  }
+  return false;
+}
 
 /**
  * An object which identifies a directory install location for add-ons. The
@@ -3435,57 +3488,97 @@ export var XPIProvider = {
           false
         );
 
-        if (shadow && shadow.location !== BuiltInLocation) {
-          // A profile copy shadows the built-in add-on. Only a copy
-          // that is older than the bundled version, or the exact
-          // legacy distribution copy at the same version, is migrated
-          // away. A newer copy (manual AMO install, Sync, standalone
-          // build) or a same-version copy the user installed
-          // themselves is theirs: keep it, do not silently delete or
-          // downgrade it, and leave the built-in registration for
-          // when that copy is removed. The bundled add-ons stay
-          // non-uninstallable in the built-in location; a user copy
-          // shadowing them is the user's own install.
-          let shadowVersion = shadow.version || visible?.version || "";
-          let cmp = shadowVersion
-            ? Services.vc.compare(shadowVersion, version)
-            : 0;
-          let isLegacyDistribution =
-            visible?.installTelemetryInfo?.source === "distribution";
-          if (cmp > 0 || (cmp === 0 && !isLegacyDistribution)) {
+        // A staged same-ID install must never be applied over the
+        // bundle on a later startup, even if no shadow copy is
+        // currently visible.
+        for (let loc of XPIStates.locations()) {
+          if (loc !== BuiltInLocation && loc.staged && id in loc.staged) {
             logger.warn(
-              `Built-in add-on ${id} ${version} shadowed by profile copy ` +
-                `${shadowVersion} in ${shadow.location.name}; keeping the ` +
-                `profile copy (no silent downgrade)`
+              `Removing staged same-ID install of built-in add-on ${id} ` +
+                `from ${loc.name}`
             );
+            loc.unstageAddon(id);
             Services.prefs.setStringPref(
-              "tiefox.builtin.shadowedByProfileCopy." + id,
-              shadowVersion
+              "tiefox.builtin.shadowRemoved." + id,
+              `staged@${loc.name}`
             );
-            if (killSwitch && visible && !visible.userDisabled) {
-              await visible.setUserDisabled(true, true);
+          }
+        }
+
+        if (shadow && shadow.location !== BuiltInLocation) {
+          // A copy in another location shadows the built-in add-on
+          // (every other location outranks app-builtin). Same-ID
+          // installs over a bundled add-on are prohibited (see
+          // isProtectedBuiltinAddonId), so a shadow copy -- legacy
+          // distribution copy, manual AMO/unsigned install, Sync,
+          // staged or sideloaded copy, any version -- is removed
+          // and the bundled copy takes over. It is never kept as a
+          // silent downgrade/upgrade path around the bundle, and
+          // never silently: the removal is logged, recorded in a
+          // pref, and surfaced as a warning in about:addons until
+          // dismissed. Extension data is keyed by add-on ID, not by
+          // location, so settings/filters survive the move back to
+          // the bundled copy; the user's disabled choice is
+          // preserved below via wasUserDisabled.
+          let shadowVersion = shadow.version || visible?.version || "";
+          let shadowLocation = shadow.location;
+          logger.warn(
+            `Built-in add-on ${id} ${version} shadowed by copy ` +
+              `${shadowVersion} in ${shadowLocation.name}; removing ` +
+              `the shadow copy (same-ID installs over a bundled ` +
+              `add-on are not allowed)`
+          );
+          Services.prefs.setStringPref(
+            "tiefox.builtin.shadowRemoved." + id,
+            `${shadowVersion}@${shadowLocation.name}`
+          );
+          Services.prefs.clearUserPref(
+            "tiefox.builtin.shadowedByProfileCopy." + id
+          );
+          if (visible && visible.location !== BuiltInLocation) {
+            // Stop a running shadow copy before its metadata/file
+            // go away, so it cannot keep running next to the
+            // bundled copy registered below.
+            try {
+              await BootstrapScope.get(visible).uninstall();
+            } catch (e) {
               logger.warn(
-                `Built-in add-on ${id} profile copy disabled by kill switch`
+                `Failed to stop shadow copy of ${id} before removal`,
+                e
               );
             }
-            return visible?.wrapper || null;
-          }
-          if (visible && visible.location !== BuiltInLocation) {
             XPIExports.XPIDatabase.removeAddonMetadata(visible);
-            visible.location.removeAddon(id);
-            visible.location.installer?.uninstallAddon(id);
-            XPIStates.save();
-            logger.warn(
-              `Migrated ${id} ${shadowVersion} from ${visible.location.name} ` +
-                `to built-in ${version} (userDisabled=${wasUserDisabled})`
-            );
-            Services.prefs.setStringPref(
-              "tiefox.builtin.migratedFromProfileCopy." + id,
-              shadowVersion
-            );
           }
+          // Remove the state/file/staged entry from every
+          // non-built-in location, not just the visible one: a
+          // staged or lower-precedence copy left behind would
+          // shadow the bundle again on a later startup.
+          for (let loc of XPIStates.locations()) {
+            if (loc === BuiltInLocation) {
+              continue;
+            }
+            if (loc.staged && id in loc.staged) {
+              loc.unstageAddon(id);
+            }
+            if (loc.get(id)) {
+              loc.removeAddon(id);
+              try {
+                loc.installer?.uninstallAddon(id);
+              } catch (e) {
+                logger.warn(
+                  `Failed to remove shadow copy of ${id} from ${loc.name}`,
+                  e
+                );
+              }
+            }
+          }
+          XPIStates.save();
           shadow = null;
           visible = null;
+          // The bundled copy must be (re)registered now that the
+          // shadow is gone, even if its version/manifest are
+          // unchanged: it was invisible while shadowed.
+          existing = null;
         }
 
         let needsInstall =
@@ -4010,6 +4103,7 @@ export var XPIInternal = {
   awaitPromise,
   canRunInSafeMode,
   getURIForResourceInFile,
+  isProtectedBuiltinAddonId,
   isXPI,
   iterDirectory,
   maybeResolveURI,
