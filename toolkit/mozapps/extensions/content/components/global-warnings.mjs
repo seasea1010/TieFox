@@ -49,6 +49,60 @@ class GlobalWarnings extends MessageBarStackElement {
       this.removeWarning();
     }
     this.refreshTieFoxSpecialWarning();
+    this.refreshTieFoxBuiltinShadowWarning();
+  }
+
+  // TieFox: a same-ID copy shadowing a bundled add-on (Tieblock
+  // Origin, uBlock Origin, Cookie Switcher) is removed at startup
+  // and the bundled copy restored (see
+  // XPIProvider.installTieFoxBuiltinAddons). That must not be
+  // silent: show what was removed here until the user dismisses
+  // it. Hardcoded Japanese like the special-frame warning.
+  refreshTieFoxBuiltinShadowWarning() {
+    let existing = this.querySelector(
+      '[warning-type="tiefox-builtin-shadow"]'
+    );
+    const BUILTIN_IDS = [
+      "tieblock-origin@seasea1010.github.io",
+      "uBlock0@raymondhill.net",
+      "cookie-switcher@seasea1010.github.io",
+    ];
+    let removed = [];
+    for (let id of BUILTIN_IDS) {
+      let value = Services.prefs.getStringPref(
+        "tiefox.builtin.shadowRemoved." + id,
+        ""
+      );
+      if (value) {
+        removed.push({ id, value });
+      }
+    }
+    if (!removed.length) {
+      existing?.remove();
+      return;
+    }
+    existing?.remove();
+    let bar = document.createElement("moz-message-bar");
+    bar.setAttribute("warning-type", "tiefox-builtin-shadow");
+    bar.setAttribute(
+      "message",
+      "警告: TieFoxの標準搭載拡張と同じIDのコピーが見つかったため、" +
+        "そのコピーを削除して標準搭載版に戻しました（" +
+        removed.map(r => `${r.id}: ${r.value}`).join("、") +
+        "）。標準搭載拡張は同IDのXPIで上書きできません。" +
+        "拡張の設定はID単位で保持されるため、そのまま残っています。"
+    );
+    let button = document.createElement("button");
+    button.setAttribute("slot", "actions");
+    button.textContent = "確認しました";
+    button.addEventListener("click", () => {
+      for (let { id } of removed) {
+        Services.prefs.clearUserPref("tiefox.builtin.shadowRemoved." + id);
+      }
+      this.refreshTieFoxBuiltinShadowWarning();
+    });
+    bar.appendChild(button);
+    this.appendChild(bar);
   }
 
   // TieFox: the special-frame warning bar is independent of the
