@@ -1,8 +1,8 @@
 # TieFox
 
 TieFox is a privacy-first, highly customizable web browser based on
-Mozilla Firefox ESR, with TieShields protection. The Tieblock Origin content
-blocker will be built in (Phase 1).
+Mozilla Firefox ESR, with TieShields protection and the Tieblock Origin
+content blocker built in.
 
 - Homepage: https://tiefox.pages.dev
 - License: MPL-2.0 (see LICENSE). The TieFox name and icon are
@@ -34,3 +34,13 @@ workflow, or locally with MozillaBuild + Visual Studio 2022:
 
 macOS workflow is prepared (`.github/workflows/build-macos.yml`,
 manual dispatch only) and will be enabled after the Windows gate.
+
+## Releases and updates
+
+Releases are cut with the **Release** workflow (soft draft, then
+hard publish; see `tiefox/release/README.md`). There is no MAR
+updater: TieFox checks a signed manifest at
+https://tiefox.pages.dev/update-manifest.json (verified against the
+pinned TieFox signing key) and links to the new installer.
+Background checks only run after the welcome updates consent.
+Signing policy: `tiefox/docs/UPDATE-AND-SIGNING.md`.
