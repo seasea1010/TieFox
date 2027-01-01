@@ -7,6 +7,7 @@ with Files("**"):
 
 MOZ_SRC_FILES += [
     "TieFoxFtp.sys.mjs",
+    "TieFoxProtocols.sys.mjs",
     "TieFoxSchemes.sys.mjs",
 ]
 
