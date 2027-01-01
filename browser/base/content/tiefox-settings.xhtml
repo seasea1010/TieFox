@@ -181,6 +181,154 @@
         </p>
       </section>
 
+      <section class="card" id="section-phase4" data-search="ワークスペース 縦タブ 分割 タブグループ サイドバー 休止 pip コンテナ 一時コンテナ cookie doh プロキシ 翻訳 リーダー スクショ pdf pwa ダウンロード tidespeed コマンドパレット bangs userchrome テーマ ショートカット マウスジェスチャー インポート ftp gemini gopher vnc workspace bang gesture palette">
+        <h2>カスタマイズと全部盛り</h2>
+        <p class="small">
+          縦タブ・分割表示・タブグループ・サイドバー・PiP・コンテナ・翻訳・
+          リーダーモード・スクリーンショット・PDFは標準搭載です。
+          コマンドパレット（Ctrl+Shift+P）から全部呼び出せます。
+        </p>
+        <p>
+          <label>レイアウト
+            <select id="p4-layout">
+              <option value="classic">Classic</option>
+              <option value="compact">Compact</option>
+              <option value="vertical">Vertical（縦タブ）</option>
+              <option value="verticalCompact">Vertical Compact</option>
+              <option value="frameless">Frameless</option>
+            </select>
+          </label>
+          <button class="secondary" id="p4-layout-apply">適用</button>
+          <span class="status" id="p4-layout-status"></span>
+        </p>
+        <p>
+          <label>テーマプリセット（userChrome.cssへ追記）
+            <select id="p4-theme">
+              <option value="tieRed">タイレッド</option>
+              <option value="navy">ネイビー</option>
+              <option value="paper">ペーパー</option>
+              <option value="mono">モノクロ</option>
+              <option value="compactTabs">コンパクトタブ</option>
+              <option value="roundTabs">丸いタブ</option>
+            </select>
+          </label>
+          <button class="secondary" id="p4-theme-apply">適用（再起動で反映）</button>
+          <span class="status" id="p4-theme-status"></span>
+        </p>
+        <h3>ワークスペース</h3>
+        <p id="p4-workspaces"></p>
+        <p>
+          <input type="text" id="p4-workspace-name" placeholder="新しいワークスペース名" aria-label="ワークスペース名" />
+          <button class="secondary" id="p4-workspace-create">作成</button>
+          <span class="status" id="p4-workspace-status"></span>
+        </p>
+        <h3>タブとコンテナ</h3>
+        <p>
+          <label>タブ自動休止（分、0で無効）
+            <input type="number" id="p4-hibernate" min="0" max="10080" />
+          </label>
+          <button class="secondary" id="p4-hibernate-save">保存</button>
+        </p>
+        <label class="check">
+          <input type="checkbox" id="p4-cookie-autodelete" />
+          タブを閉じたらそのサイトのCookie・サイトデータを自動削除
+        </label>
+        <p>
+          <label>消さないサイト（カンマ区切り）
+            <input type="text" id="p4-cookie-keep" size="40" placeholder="example.com" />
+          </label>
+          <button class="secondary" id="p4-cookie-save">保存</button>
+        </p>
+        <p class="small">
+          一時コンテナは Ctrl+Alt+T、またはコマンドパレットから開けます。
+          閉じるとコンテナごとデータが消えます。
+        </p>
+        <h3>アドレスバーと操作</h3>
+        <label class="check">
+          <input type="checkbox" id="p4-bangs" />
+          !bangsを有効にする（例: !w ネクタイ / !yt 曲名）
+        </label>
+        <p>
+          <label>カスタム!bangs（JSON、{q}が検索語）
+            <input type="text" id="p4-bangs-custom" size="50" placeholder='{"mine":"https://example.com/?q={q}"}' />
+          </label>
+          <button class="secondary" id="p4-bangs-save">保存</button>
+          <span class="status" id="p4-bangs-status"></span>
+        </p>
+        <label class="check">
+          <input type="checkbox" id="p4-palette" />
+          コマンドパレット（Ctrl+Shift+P）
+        </label>
+        <label class="check">
+          <input type="checkbox" id="p4-gestures" />
+          マウスジェスチャー（右ドラッグ: ←戻る →進む ↑↓再読込 ↓→閉じる）
+        </label>
+        <h3>DNS over HTTPS / プロキシ</h3>
+        <p>
+          <label>DoH
+            <select id="p4-doh">
+              <option value="5">オフ（システムDNS）</option>
+              <option value="2">優先（失敗したら通常DNS）</option>
+              <option value="3">最大（DoHのみ）</option>
+            </select>
+          </label>
+          <label>プロバイダURL
+            <input type="text" id="p4-doh-url" size="36" placeholder="https://cloudflare-dns.com/dns-query" />
+          </label>
+          <button class="secondary" id="p4-doh-save">保存</button>
+          <span class="status" id="p4-doh-status"></span>
+        </p>
+        <p>
+          <label>プロキシ
+            <select id="p4-proxy-type">
+              <option value="0">使わない</option>
+              <option value="5">システム設定</option>
+              <option value="4">自動検出</option>
+              <option value="1">手動</option>
+              <option value="2">PAC URL</option>
+            </select>
+          </label>
+          <label>ホスト <input type="text" id="p4-proxy-host" size="18" /></label>
+          <label>ポート <input type="number" id="p4-proxy-port" min="1" max="65535" /></label>
+          <label>PAC <input type="text" id="p4-proxy-pac" size="28" /></label>
+          <button class="secondary" id="p4-proxy-save">保存</button>
+          <span class="status" id="p4-proxy-status"></span>
+        </p>
+        <h3>ダウンロード / Tidespeed連携</h3>
+        <label class="check">
+          <input type="checkbox" id="p4-tidespeed" />
+          Tidespeed連携を有効にする
+        </label>
+        <label class="check">
+          <input type="checkbox" id="p4-tidespeed-auto" />
+          条件に合うダウンロードを自動でTidespeedへ委譲
+        </label>
+        <p>
+          <label>API URL <input type="text" id="p4-tidespeed-url" size="28" /></label>
+          <label>トークン <input type="password" id="p4-tidespeed-token" size="18" /></label>
+          <label>拡張子 <input type="text" id="p4-tidespeed-ext" size="28" /></label>
+          <label>最小バイト <input type="number" id="p4-tidespeed-min" min="0" /></label>
+          <button class="secondary" id="p4-tidespeed-save">保存</button>
+          <span class="status" id="p4-tidespeed-status"></span>
+        </p>
+        <p class="small">
+          プライベートウィンドウのダウンロードは委譲しません。
+          API URLをループバック以外にするとURLがその先へ送られます。
+        </p>
+        <h3>プロトコル</h3>
+        <label class="check">
+          <input type="checkbox" id="p4-protocols" />
+          ftp / gemini / gopher / vnc / telnet / feed / ipfs / magnet 等を開けるようにする
+        </label>
+        <p class="small">
+          <a href="about:keyboard">キーボードショートカット変更</a> /
+          <a href="about:addons">テーマ・拡張機能</a> /
+          <a href="about:preferences#general-migrate">他のブラウザからインポート</a> /
+          <a href="about:preferences">すべての設定</a>
+        </p>
+        <p class="error" id="p4-error"></p>
+      </section>
+
       <section class="card" id="section-eastereggs" data-search="easteregg 実績 tai 演出 音">
         <h2>演出と実績</h2>
         <label class="check">
