@@ -634,6 +634,12 @@ export var AboutNewTabResourceMapping = {
   },
 
   scheduleUpdateTrainhopAddonState() {
+    // TieFox: no MOZ_NORMANDY means ExperimentAPI is never initialized
+    // and nimbusFeature.ready() never resolves (see AboutNewTab.sys.mjs);
+    // there is no train-hop add-on to schedule updates for.
+    if (!AppConstants.MOZ_NORMANDY) {
+      return;
+    }
     if (!this._updateAddonStateDeferredTask) {
       this.logger.debug("creating _updateAddonStateDeferredTask");
       const delayMs = lazy.trainhopAddonScheduledUpdateDelay;
@@ -683,6 +689,9 @@ export var AboutNewTabResourceMapping = {
    *   during installation or uninstallation process.
    */
   async updateTrainhopAddonState(forceRestartlessInstall = false) {
+    if (!AppConstants.MOZ_NORMANDY) {
+      return;
+    }
     if (this.inSafeMode) {
       this.logger.debug(
         "train-hop add-on update state disabled while running in SafeMode"
@@ -1006,6 +1015,9 @@ export var AboutNewTabResourceMapping = {
    * @returns {Promise<void>}
    */
   async firstStartupNewProfile() {
+    if (!AppConstants.MOZ_NORMANDY) {
+      return;
+    }
     if (this.initialized) {
       this.logger.error(
         "firstStartupNewProfile is being run after AboutNewTabResourceMapping initializes, so we're too late."
