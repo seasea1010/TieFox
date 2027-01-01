@@ -2,8 +2,12 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-// tiefox://tie-game. Self-contained canvas game: move Tai, collect
-// ties, avoid blocks. No network, no assets; shapes are drawn here.
+// tiefox://tie-game — Tie Game. Tai (shield fox) collects ties,
+// deflects tracker monsters with the shield (Space / gamepad A),
+// clears stages, and fights a boss tracker every 3 stages.
+// Keyboard, pointer and gamepad. Progress (stage, high score) is
+// saved in prefs; private windows keep it session-only. No network,
+// no assets; everything is drawn here.
 
 "use strict";
 
@@ -13,20 +17,6 @@
   const W = canvas.width;
   const H = canvas.height;
   const $ = id => document.getElementById(id);
-
-  let running = false;
-  let paused = false;
-  let score = 0;
-  let lives = 3;
-  let level = 1;
-  let player = { x: W / 2, y: H - 60, r: 18 };
-  let ties = [];
-  let blocks = [];
-  let keys = new Set();
-  let last = 0;
-  let spawnTimer = 0;
-  let rafId = 0;
-  let tiesCollected = 0;
   const isPrivate = (() => {
     try {
       const { PrivateBrowsingUtils } = ChromeUtils.importESModule(
@@ -38,261 +28,494 @@
     }
   })();
 
-  let sessionHigh = 0;
-  function highScore() {
+  let sessionSave = { high: 0, stage: 1, ties: 0 };
+  function loadSave() {
     if (isPrivate) {
-      // Private windows leave no trace: session-only high score.
-      return sessionHigh;
+      return sessionSave;
     }
     try {
-      return Services.prefs.getIntPref("tiefox.tieGame.highScore", 0);
+      return {
+        high: Services.prefs.getIntPref("tiefox.tieGame.highScore", 0),
+        stage: Math.max(
+          1,
+          Services.prefs.getIntPref("tiefox.tieGame.stage", 1)
+        ),
+        ties: Services.prefs.getIntPref("tiefox.tieGame.tiesTotal", 0),
+      };
     } catch {
-      return 0;
+      return sessionSave;
     }
   }
-  function saveHighScore() {
+  function storeSave(save) {
+    sessionSave = save;
     if (isPrivate) {
-      sessionHigh = Math.max(sessionHigh, score);
-    } else {
-      try {
-        if (score > highScore()) {
-          Services.prefs.setIntPref("tiefox.tieGame.highScore", score);
-        }
-      } catch {}
+      return;
     }
-    $("high").textContent = String(highScore());
+    try {
+      Services.prefs.setIntPref("tiefox.tieGame.highScore", save.high);
+      Services.prefs.setIntPref("tiefox.tieGame.stage", save.stage);
+      Services.prefs.setIntPref("tiefox.tieGame.tiesTotal", save.ties);
+    } catch {}
+  }
+  function unlock(id) {
+    try {
+      const { TieFoxEasterEggs } = ChromeUtils.importESModule(
+        "resource:///modules/TieFoxEasterEggs.sys.mjs"
+      );
+      TieFoxEasterEggs.unlock(id, window);
+    } catch {}
+  }
+
+  let save = loadSave();
+  let running = false;
+  let paused = false;
+  let score = 0;
+  let lives = 3;
+  let stage = save.stage;
+  let tiesCollected = 0;
+  let player = { x: W / 2, y: H - 60, r: 18, shieldUntil: 0, invulnUntil: 0 };
+  let ties = [];
+  let monsters = [];
+  let boss = null;
+  let keys = new Set();
+  let pointer = null;
+  let last = 0;
+  let spawnTimer = 0;
+  let rafId = 0;
+  let stageGoal = 10;
+
+  function isBossStage(s) {
+    return s % 3 == 0;
   }
   function renderHud() {
     $("score").textContent = String(score);
     $("lives").textContent = String(lives);
-    $("level").textContent = String(level);
+    $("level").textContent =
+      stage + (isBossStage(stage) ? "（ボス）" : "") +
+      " / ネクタイ " + tiesCollected + "/" + stageGoal;
+    $("high").textContent = String(Math.max(save.high, score));
   }
-  function spawn() {
-    const x = 30 + Math.random() * (W - 60);
-    if (Math.random() < 0.62) {
-      ties.push({ x, y: -20, vy: 90 + level * 18 + Math.random() * 60 });
-    } else {
-      blocks.push({
-        x,
-        y: -24,
-        w: 34,
-        h: 34,
-        vy: 110 + level * 22 + Math.random() * 70,
-      });
-    }
+  function setStatus(text) {
+    $("status").textContent = text;
   }
-  function drawTie(x, y) {
-    ctx.fillStyle = "#c81e3a";
-    ctx.beginPath();
-    ctx.moveTo(x, y - 14);
-    ctx.lineTo(x + 8, y - 4);
-    ctx.lineTo(x + 5, y + 16);
-    ctx.lineTo(x, y + 21);
-    ctx.lineTo(x - 5, y + 16);
-    ctx.lineTo(x - 8, y - 4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = "#8f1228";
-    ctx.fillRect(x - 6, y - 17, 12, 7);
-  }
-  function drawPlayer() {
-    const { x, y } = player;
-    // Ears and face (Tai, drawn from shapes; no emoji, no assets).
-    ctx.fillStyle = "#e8762c";
-    ctx.beginPath();
-    ctx.moveTo(x - 17, y - 8);
-    ctx.lineTo(x - 20, y - 30);
-    ctx.lineTo(x - 4, y - 17);
-    ctx.moveTo(x + 17, y - 8);
-    ctx.lineTo(x + 20, y - 30);
-    ctx.lineTo(x + 4, y - 17);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(x, y, player.r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#fff4e8";
-    ctx.beginPath();
-    ctx.arc(x, y + 8, 10, 0, Math.PI);
-    ctx.fill();
-    ctx.fillStyle = "#222";
-    ctx.beginPath();
-    ctx.arc(x - 7, y - 3, 2.4, 0, Math.PI * 2);
-    ctx.arc(x + 7, y - 3, 2.4, 0, Math.PI * 2);
-    ctx.fill();
-    drawTie(x, y + 24);
-  }
-  function draw() {
-    ctx.fillStyle = "#16202e";
-    ctx.fillRect(0, 0, W, H);
-    ctx.strokeStyle = "rgba(255,255,255,0.08)";
-    for (let gx = 0; gx < W; gx += 48) {
-      ctx.beginPath();
-      ctx.moveTo(gx, 0);
-      ctx.lineTo(gx, H);
-      ctx.stroke();
-    }
-    for (const t of ties) {
-      drawTie(t.x, t.y);
-    }
-    ctx.fillStyle = "#5a6675";
-    for (const b of blocks) {
-      ctx.fillRect(b.x - b.w / 2, b.y - b.h / 2, b.w, b.h);
-    }
-    drawPlayer();
-    if (!running) {
-      ctx.fillStyle = "rgba(255,255,255,0.92)";
-      ctx.font = "bold 28px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(
-        lives <= 0 ? "ゲームオーバー" : "スタートを押してね",
-        W / 2,
-        H / 2
-      );
-    } else if (paused) {
-      ctx.fillStyle = "rgba(255,255,255,0.92)";
-      ctx.font = "bold 28px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText("一時停止中", W / 2, H / 2);
-    }
-  }
-  function step(now) {
-    if (!running) {
-      draw();
-      return;
-    }
-    const dt = Math.min(0.05, (now - last) / 1000 || 0);
-    last = now;
-    if (!paused) {
-      const speed = 330;
-      if (keys.has("arrowleft") || keys.has("a")) {
-        player.x -= speed * dt;
-      }
-      if (keys.has("arrowright") || keys.has("d")) {
-        player.x += speed * dt;
-      }
-      if (keys.has("arrowup") || keys.has("w")) {
-        player.y -= speed * dt;
-      }
-      if (keys.has("arrowdown") || keys.has("s")) {
-        player.y += speed * dt;
-      }
-      player.x = Math.max(22, Math.min(W - 22, player.x));
-      player.y = Math.max(34, Math.min(H - 30, player.y));
-      spawnTimer -= dt;
-      if (spawnTimer <= 0) {
-        spawn();
-        spawnTimer = Math.max(0.28, 0.75 - level * 0.06);
-      }
-      for (const t of ties) {
-        t.y += t.vy * dt;
-      }
-      for (const b of blocks) {
-        b.y += b.vy * dt;
-      }
-      ties = ties.filter(t => {
-        if (Math.hypot(t.x - player.x, t.y - player.y) < 34) {
-          score += 10;
-          tiesCollected++;
-          if (tiesCollected === 10) {
-            try {
-              const { TieFoxEasterEggs } = ChromeUtils.importESModule(
-                "resource:///modules/TieFoxEasterEggs.sys.mjs"
-              );
-              TieFoxEasterEggs.unlock("tie-collect-game", window);
-            } catch {}
-          }
-          if (score % 150 === 0) {
-            level += 1;
-          }
-          renderHud();
-          return false;
-        }
-        return t.y < H + 30;
-      });
-      blocks = blocks.filter(b => {
-        if (
-          Math.abs(b.x - player.x) < b.w / 2 + 14 &&
-          Math.abs(b.y - player.y) < b.h / 2 + 14
-        ) {
-          lives -= 1;
-          renderHud();
-          if (lives <= 0) {
-            running = false;
-            saveHighScore();
-            $("status").textContent =
-              "ゲームオーバー。スコア " + score + " 点。";
-          }
-          return false;
-        }
-        return b.y < H + 40;
-      });
-    }
-    draw();
-    if (running) {
-      rafId = requestAnimationFrame(step);
-    }
-  }
-  function start() {
-    // One loop only: repeated Start clicks used to stack
-    // requestAnimationFrame loops and multiply game speed.
-    if (rafId) {
-      cancelAnimationFrame(rafId);
-      rafId = 0;
-    }
+
+  function startStage(s) {
+    stage = s;
+    ties = [];
+    monsters = [];
+    boss = null;
     tiesCollected = 0;
+    stageGoal = isBossStage(s) ? 5 : 8 + s * 2;
+    player.x = W / 2;
+    player.y = H - 60;
+    if (isBossStage(s)) {
+      boss = {
+        x: W / 2,
+        y: 80,
+        r: 44,
+        hp: 12 + s * 4,
+        maxHp: 12 + s * 4,
+        vx: 90 + s * 12,
+        shootTimer: 1.2,
+      };
+      setStatus("ステージ" + s + ": ボストラッカー出現！盾（スペース）で弾を跳ね返して当てよう");
+    } else {
+      setStatus("ステージ" + s + ": ネクタイを" + stageGoal + "本集めよう");
+    }
+    renderHud();
+  }
+
+  function reset(fromSave) {
     score = 0;
     lives = 3;
-    level = 1;
-    ties = [];
-    blocks = [];
-    player = { x: W / 2, y: H - 60, r: 18 };
-    paused = false;
-    running = true;
-    last = performance.now();
-    spawnTimer = 0;
-    $("status").textContent = "";
-    renderHud();
-    canvas.focus();
-    rafId = requestAnimationFrame(step);
+    startStage(fromSave ? save.stage : 1);
   }
-  $("start").addEventListener("click", start);
-  $("pause").addEventListener("click", () => {
+
+  function spawn() {
+    let x = 30 + Math.random() * (W - 60);
+    if (Math.random() < 0.6) {
+      ties.push({ x, y: -20, vy: 90 + stage * 16 + Math.random() * 60 });
+    } else {
+      monsters.push({
+        x,
+        y: -24,
+        r: 17,
+        vy: 105 + stage * 20 + Math.random() * 70,
+        vx: (Math.random() - 0.5) * 60,
+        hp: 1,
+        shot: false,
+      });
+    }
+  }
+
+  function gameOver() {
+    running = false;
+    save.high = Math.max(save.high, score);
+    save.stage = Math.max(1, stage);
+    storeSave(save);
+    setStatus(
+      "ゲームオーバー。スコア " + score + " 点。ステージ" + stage +
+        "から再開できます。"
+    );
+    renderHud();
+  }
+
+  function clearStage() {
+    score += 200 + stage * 50;
+    save.high = Math.max(save.high, score);
+    save.stage = stage + 1;
+    save.ties += tiesCollected;
+    storeSave(save);
+    if (save.ties >= 10) {
+      unlock("tie-collect-game");
+    }
+    if (isBossStage(stage)) {
+      unlock("tie-game-boss");
+    }
+    setStatus("ステージ" + stage + "クリア！");
+    startStage(stage + 1);
+  }
+
+  function hitPlayer(now) {
+    if (now < player.invulnUntil) {
+      return;
+    }
+    lives--;
+    player.invulnUntil = now + 1500;
+    renderHud();
+    if (lives <= 0) {
+      gameOver();
+    } else {
+      setStatus("当たった！残りライフ " + lives);
+    }
+  }
+
+  function gamepadInput() {
+    let pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (let pad of pads) {
+      if (!pad || !pad.connected) {
+        continue;
+      }
+      return {
+        x: Math.abs(pad.axes[0] || 0) > 0.25 ? pad.axes[0] : 0,
+        y: Math.abs(pad.axes[1] || 0) > 0.25 ? pad.axes[1] : 0,
+        shield: !!(pad.buttons[0]?.pressed || pad.buttons[2]?.pressed),
+        pause: !!pad.buttons[9]?.pressed,
+      };
+    }
+    return null;
+  }
+  let padPauseWas = false;
+
+  function step(ts) {
+    if (!running) {
+      return;
+    }
+    rafId = requestAnimationFrame(step);
+    if (paused) {
+      last = ts;
+      return;
+    }
+    let dt = Math.min(0.05, (ts - last) / 1000 || 0.016);
+    last = ts;
+    let now = ts;
+
+    // Movement: keyboard, pointer drag, gamepad.
+    let speed = 340;
+    let pad = gamepadInput();
+    if (keys.has("arrowleft") || keys.has("a")) player.x -= speed * dt;
+    if (keys.has("arrowright") || keys.has("d")) player.x += speed * dt;
+    if (keys.has("arrowup") || keys.has("w")) player.y -= speed * dt;
+    if (keys.has("arrowdown") || keys.has("s")) player.y += speed * dt;
+    if (pad) {
+      player.x += pad.x * speed * dt;
+      player.y += pad.y * speed * dt;
+      if (pad.shield) {
+        player.shieldUntil = now + 220;
+      }
+      if (pad.pause && !padPauseWas) {
+        togglePause();
+      }
+      padPauseWas = pad.pause;
+    }
+    if (pointer) {
+      player.x += (pointer.x - player.x) * Math.min(1, dt * 14);
+      player.y += (pointer.y - player.y) * Math.min(1, dt * 14);
+    }
+    player.x = Math.max(player.r, Math.min(W - player.r, player.x));
+    player.y = Math.max(player.r, Math.min(H - player.r, player.y));
+    let shielding = now < player.shieldUntil;
+
+    spawnTimer -= dt;
+    if (spawnTimer <= 0) {
+      spawn();
+      spawnTimer = Math.max(0.3, 0.8 - stage * 0.05);
+    }
+
+    for (let tie of ties) {
+      tie.y += tie.vy * dt;
+    }
+    ties = ties.filter(tie => {
+      if (tie.y > H + 30) return false;
+      if (Math.hypot(tie.x - player.x, tie.y - player.y) < player.r + 14) {
+        tiesCollected++;
+        score += 10;
+        renderHud();
+        if (tiesCollected >= stageGoal && !boss) {
+          clearStage();
+        }
+        return false;
+      }
+      return true;
+    });
+
+    // Boss behaviour: patrol + aimed shots (monsters with shot=true).
+    if (boss) {
+      boss.x += boss.vx * dt;
+      if (boss.x < boss.r || boss.x > W - boss.r) {
+        boss.vx *= -1;
+        boss.x = Math.max(boss.r, Math.min(W - boss.r, boss.x));
+      }
+      boss.shootTimer -= dt;
+      if (boss.shootTimer <= 0) {
+        boss.shootTimer = Math.max(0.55, 1.5 - stage * 0.08);
+        let dx = player.x - boss.x;
+        let dy = player.y - boss.y;
+        let len = Math.hypot(dx, dy) || 1;
+        monsters.push({
+          x: boss.x,
+          y: boss.y + boss.r,
+          r: 11,
+          vx: (dx / len) * 190,
+          vy: (dy / len) * 190,
+          hp: 1,
+          shot: true,
+        });
+      }
+    }
+
+    monsters = monsters.filter(m => {
+      m.x += (m.vx || 0) * dt;
+      m.y += m.vy * dt;
+      if (m.y > H + 40 || m.x < -40 || m.x > W + 40) {
+        return false;
+      }
+      // Reflected shots fly back up and can hit the boss/monsters.
+      if (m.reflected) {
+        if (boss && Math.hypot(m.x - boss.x, m.y - boss.y) < boss.r + m.r) {
+          boss.hp -= 2;
+          score += 50;
+          setStatus("ボスに命中！残りHP " + Math.max(0, boss.hp));
+          if (boss.hp <= 0) {
+            score += 500;
+            boss = null;
+            clearStage();
+          }
+          renderHud();
+          return false;
+        }
+        return m.y > -40;
+      }
+      if (Math.hypot(m.x - player.x, m.y - player.y) < player.r + m.r) {
+        if (shielding) {
+          // Shield deflect: bounce it back upward.
+          m.reflected = true;
+          m.vy = -Math.abs(m.vy) - 160;
+          m.vx = (m.x - player.x) * 4;
+          score += 25;
+          renderHud();
+          return true;
+        }
+        hitPlayer(now);
+        return false;
+      }
+      return true;
+    });
+
+    draw(now, shielding);
+  }
+
+  function drawTai(x, y, r, shielding, invuln) {
+    ctx.save();
+    ctx.globalAlpha = invuln ? 0.45 : 1;
+    // Ears
+    ctx.fillStyle = "#e07b2a";
+    for (let s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(x + s * r * 0.75, y - r * 0.55);
+      ctx.lineTo(x + s * r * 0.95, y - r * 1.35);
+      ctx.lineTo(x + s * r * 0.25, y - r * 0.95);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Face
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = "#f59b3c";
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(x, y + r * 0.35, r * 0.55, r * 0.42, 0, 0, Math.PI * 2);
+    ctx.fillStyle = "#fff3e0";
+    ctx.fill();
+    // Eyes / nose
+    ctx.fillStyle = "#222";
+    for (let s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(x + s * r * 0.38, y - r * 0.15, r * 0.09, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(x, y + r * 0.22, r * 0.11, 0, Math.PI * 2);
+    ctx.fill();
+    // Tie
+    ctx.fillStyle = "#c0392b";
+    ctx.beginPath();
+    ctx.moveTo(x, y + r * 0.62);
+    ctx.lineTo(x - r * 0.22, y + r * 1.05);
+    ctx.lineTo(x, y + r * 1.5);
+    ctx.lineTo(x + r * 0.22, y + r * 1.05);
+    ctx.closePath();
+    ctx.fill();
+    if (shielding) {
+      ctx.beginPath();
+      ctx.arc(x, y, r + 16, Math.PI * 1.05, Math.PI * 1.95);
+      ctx.strokeStyle = "#2e7fd9";
+      ctx.lineWidth = 6;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function draw(now, shielding) {
+    ctx.clearRect(0, 0, W, H);
+    let dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    ctx.fillStyle = dark ? "#14181d" : "#eef4f8";
+    ctx.fillRect(0, 0, W, H);
+    // Ties
+    for (let tie of ties) {
+      ctx.save();
+      ctx.translate(tie.x, tie.y);
+      ctx.fillStyle = "#c0392b";
+      ctx.beginPath();
+      ctx.moveTo(0, -14);
+      ctx.lineTo(-8, 4);
+      ctx.lineTo(0, 18);
+      ctx.lineTo(8, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillRect(-5, -18, 10, 7);
+      ctx.restore();
+    }
+    // Tracker monsters
+    for (let m of monsters) {
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      ctx.fillStyle = m.reflected ? "#2e7fd9" : m.shot ? "#7d3c98" : "#555f6b";
+      ctx.beginPath();
+      ctx.arc(0, 0, m.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.beginPath();
+      ctx.arc(0, -2, m.r * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#c0392b";
+      ctx.beginPath();
+      ctx.arc(0, -2, m.r * 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    if (boss) {
+      ctx.save();
+      ctx.translate(boss.x, boss.y);
+      ctx.fillStyle = "#3b2d4d";
+      ctx.beginPath();
+      ctx.arc(0, 0, boss.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.beginPath();
+      ctx.arc(0, -6, boss.r * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#c0392b";
+      ctx.beginPath();
+      ctx.arc(0, -6, boss.r * 0.24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      // Boss HP bar
+      ctx.fillStyle = "#8886";
+      ctx.fillRect(W / 2 - 160, 14, 320, 12);
+      ctx.fillStyle = "#c0392b";
+      ctx.fillRect(
+        W / 2 - 160,
+        14,
+        320 * Math.max(0, boss.hp / boss.maxHp),
+        12
+      );
+    }
+    drawTai(player.x, player.y, player.r, shielding, now < player.invulnUntil);
+  }
+
+  function togglePause() {
+    if (!running) {
+      return;
+    }
     paused = !paused;
-    draw();
+    setStatus(paused ? "一時停止中" : "再開");
+  }
+
+  $("start").addEventListener("click", () => {
+    save = loadSave();
+    reset(true);
+    running = true;
+    paused = false;
+    last = performance.now();
+    cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(step);
+    canvas.focus();
   });
-  window.addEventListener("keydown", event => {
-    const key = event.key.toLowerCase();
-    if (key === " ") {
-      event.preventDefault();
-      paused = !paused;
-      draw();
+  $("pause").addEventListener("click", togglePause);
+  window.addEventListener("keydown", e => {
+    let key = e.key.toLowerCase();
+    if (key == " " || key == "spacebar") {
+      e.preventDefault();
+      if (running && !paused) {
+        player.shieldUntil = performance.now() + 260;
+      }
+      return;
+    }
+    if (key == "p" || key == "escape") {
+      togglePause();
       return;
     }
     keys.add(key);
     if (key.startsWith("arrow")) {
-      event.preventDefault();
+      e.preventDefault();
     }
   });
-  window.addEventListener("keyup", event => {
-    keys.delete(event.key.toLowerCase());
+  window.addEventListener("keyup", e => keys.delete(e.key.toLowerCase()));
+  canvas.addEventListener("pointerdown", e => {
+    let rect = canvas.getBoundingClientRect();
+    pointer = {
+      x: ((e.clientX - rect.left) / rect.width) * W,
+      y: ((e.clientY - rect.top) / rect.height) * H,
+    };
+    player.shieldUntil = performance.now() + 260;
   });
-  window.addEventListener("blur", () => {
-    // A missed keyup must not leave Tai moving forever.
-    keys.clear();
-    if (running && !paused) {
-      paused = true;
-      draw();
-    }
+  canvas.addEventListener("pointermove", e => {
+    if (!pointer) return;
+    let rect = canvas.getBoundingClientRect();
+    pointer = {
+      x: ((e.clientX - rect.left) / rect.width) * W,
+      y: ((e.clientY - rect.top) / rect.height) * H,
+    };
   });
-  canvas.addEventListener("pointermove", event => {
-    if (!running || paused || !(event.buttons & 1)) {
-      return;
-    }
-    const rect = canvas.getBoundingClientRect();
-    player.x = ((event.clientX - rect.left) / rect.width) * W;
-    player.y = ((event.clientY - rect.top) / rect.height) * H;
+  window.addEventListener("pointerup", () => (pointer = null));
+  window.addEventListener("gamepadconnected", e => {
+    setStatus("ゲームパッド接続: " + e.gamepad.id);
   });
-  renderHud();
-  saveHighScore();
-  draw();
+
+  reset(true);
+  draw(performance.now(), false);
+  setStatus(
+    "ステージ" + stage + "から開始できます。スペース/クリック/ゲームパッドAで盾、Pで一時停止。"
+  );
 })();
