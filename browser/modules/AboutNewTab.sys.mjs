@@ -198,7 +198,20 @@ export const AboutNewTab = {
     // trainhopConfig value computed in PrefsFeed is ready to be read.
 
     const nimbusFeature = lazy.NimbusFeatures[TRAINHOP_NIMBUS_FEATURE];
-    const trainhopFeatureReady = nimbusFeature.ready();
+    // TieFox: MOZ_NORMANDY is compiled out (browser/moz.configure), so
+    // Normandy.init -- the startup caller of ExperimentAPI.init() -- is
+    // never registered (BrowserComponents.manifest gates it on
+    // MOZ_NORMANDY), and the about:welcome Nimbus gate is disabled by
+    // pref. ExperimentAPI.ready() therefore never resolves: it waits on
+    // the ExperimentStore, which only becomes ready inside
+    // ExperimentAPI.init(). Awaiting it here left ActivityStream
+    // uncreated forever, so AboutNewTabParent queued the content Init
+    // message and about:home/about:newtab rendered an empty (dark)
+    // root. With no Normandy there are no train-hop enrollments to
+    // wait for, so skip the wait entirely.
+    const trainhopFeatureReady = AppConstants.MOZ_NORMANDY
+      ? nimbusFeature.ready()
+      : Promise.resolve();
 
     let redirector = Cc[
       "@mozilla.org/network/protocol/about;1?what=newtab"
