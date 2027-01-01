@@ -370,8 +370,20 @@ public sealed partial class MainWindow : Window
         UninstallButton.IsEnabled = !installing;
     }
 
-    private void OnDefaultBrowser(object sender, RoutedEventArgs e) =>
-        Process.Start(new ProcessStartInfo("ms-settings:defaultapps") { UseShellExecute = true });
+    private void OnDefaultBrowser(object sender, RoutedEventArgs e)
+    {
+        // Open this install's own default-apps page, like the
+        // browser itself does (WindowsDefaultBrowser.cpp:
+        // registeredAppUser=TieFox-<install hash>), instead of the
+        // generic list where the user must hunt for TieFox among
+        // every registered app. Fall back to the generic page when
+        // the install directory is unknown.
+        var dir = _installedDir ?? InstalledDir();
+        var uri = dir != null
+            ? $"ms-settings:defaultapps?registeredAppUser=TieFox-{AumidsFor(dir)[0]}"
+            : "ms-settings:defaultapps";
+        Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+    }
 
     private async void OnInstall(object sender, RoutedEventArgs e)
     {
