@@ -46,6 +46,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   TieFoxSpecialExtensions:
     "resource://gre/modules/addons/TieFoxSpecialExtensions.sys.mjs",
   AddonManager: "resource://gre/modules/AddonManager.sys.mjs",
+  CustomizableUI:
+    "moz-src:///browser/components/customizableui/CustomizableUI.sys.mjs",
   // lazy.SearchService no longer exists; the search service is this
   // module singleton (same import AboutWelcomeParent uses).
   SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
@@ -254,6 +256,64 @@ async function syncBuiltinHolds() {
       Services.prefs.clearUserPref(heldPref);
     }
   }
+}
+
+// ---------------------------------------------------------------------
+// Shield-button placement migration (one-time)
+// ---------------------------------------------------------------------
+
+// Tieblock Origin and uBlock Origin both declare
+// browser_action.default_area: "navbar" in their manifests, so their
+// shield buttons were pinned to the toolbar by default, next to the
+// address bar. The TieShields button (a urlbar page action, before
+// the bookmark star, like Brave's Shields icon) is the shield that
+// belongs there; the extension shields next to it were mistaken for
+// it, and on about:home -- where page actions used to be hidden --
+// the Tieblock button was the only shield on screen, so clicking it
+// opened the Tieblock popup instead of the TieShields panel.
+//
+// The build workflows now strip default_area from the bundled
+// manifests, so fresh profiles get these buttons in the extensions
+// panel. Existing profiles already have the navbar placement saved,
+// so unpin them once here. This is a migration, not a policy: the
+// pref is set when it runs, and a user who pins Tieblock back to
+// the toolbar afterwards keeps it there.
+const SHIELD_WIDGET_UNPIN_PREF = "tiefox.builtin.shieldWidgetsUnpinned.v1";
+const SHIELD_BUILTIN_ADDON_IDS = [
+  "tieblock-origin@seasea1010.github.io",
+  "uBlock0@raymondhill.net",
+];
+
+function unpinBuiltinShieldWidgets() {
+  if (Services.prefs.getBoolPref(SHIELD_WIDGET_UNPIN_PREF, false)) {
+    return;
+  }
+  let navbarIds;
+  try {
+    // Throws until the navbar area has been registered and its
+    // placements restored; leave the pref unset so the next window
+    // (or the load retry in initWindow) tries again.
+    navbarIds = lazy.CustomizableUI.getWidgetIdsInArea(
+      lazy.CustomizableUI.AREA_NAVBAR
+    );
+  } catch {
+    return;
+  }
+  for (let addonId of SHIELD_BUILTIN_ADDON_IDS) {
+    // Same transform as ExtensionCommon.makeWidgetId, plus the
+    // "-browser-action" suffix from ext-browserAction.js.
+    let widgetId =
+      addonId.toLowerCase().replace(/[^a-z0-9_-]/g, "_") +
+      "-browser-action";
+    if (navbarIds.includes(widgetId)) {
+      // Removing the placement is enough: the widget is in
+      // CustomizableUI's seen set, so on (re)creation it lands in
+      // the extensions panel instead of returning to its default
+      // area. It stays reachable there and can be re-pinned.
+      lazy.CustomizableUI.removeWidgetFromArea(widgetId);
+    }
+  }
+  Services.prefs.setBoolPref(SHIELD_WIDGET_UNPIN_PREF, true);
 }
 
 // ---------------------------------------------------------------------
@@ -721,6 +781,33 @@ export const TieFoxInit = {
     // blocks onLoad (session restore) and delayed startup (initial
     // URI) until the choice is made or the app quits.
     maybeShowWelcomeGate(win);
+    try {
+      unpinBuiltinShieldWidgets();
+      if (
+        !Services.prefs.getBoolPref(SHIELD_WIDGET_UNPIN_PREF, false) &&
+        win.document?.readyState !== "complete"
+      ) {
+        // Navbar placements may not be restored yet at
+        // DOMContentLoaded; retry once the window has loaded.
+        win.addEventListener(
+          "load",
+          () => {
+            try {
+              unpinBuiltinShieldWidgets();
+            } catch (e) {
+              recordFailure(
+                "shield-widget-unpin",
+                "盾ボタンの配置移行",
+                e
+              );
+            }
+          },
+          { once: true }
+        );
+      }
+    } catch (e) {
+      recordFailure("shield-widget-unpin", "盾ボタンの配置移行", e);
+    }
     try {
       lazy.TieFoxTor.initWindow(win);
     } catch (e) {
