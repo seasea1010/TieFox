@@ -51,6 +51,14 @@
     "extensions.experiments.enabled",
     "tiefox.specialExtensions.enabled",
     "dom.ipc.processCount.webIsolated",
+    "browser.newtabpage.activity-stream.telemetry",
+    "browser.aboutwelcome.experimentsGate.enabled",
+    "termsofuse.acceptedVersion",
+    "termsofuse.currentVersion",
+    "termsofuse.minimumVersion",
+    "termsofuse.bypassNotification",
+    "browser.preonboarding.enabled",
+    "datareporting.policy.dataSubmissionPolicyBypassNotification",
   ];
 
   function prefValue(name) {
@@ -159,8 +167,121 @@
           "defaultEngine: " + engine,
           "syncChoice: " + prefValue("tiefox.sync.choice"),
           "siteRestrictionDomains: " +
-            (prefValue("tiefox.siteRestriction.domains") ? "(設定あり)" : "(空)"),
+            (Services.prefs.getPrefType("tiefox.siteRestriction.domains") ===
+              Ci.nsIPrefBranch.PREF_STRING &&
+            Services.prefs.getStringPref("tiefox.siteRestriction.domains")
+              ? "(設定あり)"
+              : "(空)"),
         ].join("\n");
+      })
+    );
+parts.push(
+      await section("New Tab / Activity Stream", async () => {
+        // 真因確認用: MOZ_NORMANDY 無効ビルドでは ExperimentAPI.init() が
+        // 誰からも呼ばれず Nimbus ready が永遠に pending になり、
+        // ActivityStream が生成されずホームが真っ暗になっていた。
+        // ここでは状態を読むだけで初期化は進めない (import のみ)。
+        const withTimeout = (promise, ms) =>
+          Promise.race([
+            Promise.resolve(promise).then(
+              () => "resolved",
+              e => "rejected: " + (e && e.message ? e.message : e)
+            ),
+            new Promise(resolve =>
+              setTimeout(() => resolve("pending (>" + ms + "ms)"), ms)
+            ),
+          ]);
+        let lines = [];
+        const { AppConstants } = ChromeUtils.importESModule(
+          "resource://gre/modules/AppConstants.sys.mjs"
+        );
+        lines.push("MOZ_NORMANDY: " + AppConstants.MOZ_NORMANDY);
+        lines.push("MOZ_DATA_REPORTING: " + AppConstants.MOZ_DATA_REPORTING);
+        lines.push("MOZILLA_OFFICIAL: " + AppConstants.MOZILLA_OFFICIAL);
+        const { AboutNewTab } = ChromeUtils.importESModule(
+          "resource:///modules/AboutNewTab.sys.mjs"
+        );
+        lines.push("AboutNewTab.initialized: " + AboutNewTab.initialized);
+        lines.push(
+          "AboutNewTab.activityStream: " +
+            (AboutNewTab.activityStream
+              ? "あり initialized=" + AboutNewTab.activityStream.initialized
+              : "なし")
+        );
+        lines.push(
+          "activityStreamPromise: " +
+            (AboutNewTab.activityStreamPromise
+              ? await withTimeout(AboutNewTab.activityStreamPromise, 1500)
+              : "(なし)")
+        );
+        const { AboutNewTabResourceMapping } = ChromeUtils.importESModule(
+          "resource:///modules/AboutNewTabResourceMapping.sys.mjs"
+        );
+        lines.push(
+          "ResourceMapping.initialized: " +
+            AboutNewTabResourceMapping.initialized
+        );
+        lines.push(
+          "ResourceMapping.newTabAsAddonDisabled: " +
+            AboutNewTabResourceMapping.newTabAsAddonDisabled
+        );
+        try {
+          let redirector = Cc[
+            "@mozilla.org/network/protocol/about;1?what=newtab"
+          ].getService(Ci.nsIAboutModule).wrappedJSObject;
+          lines.push(
+            "promiseBuiltInAddonInitialized: " +
+              await withTimeout(
+                redirector.promiseBuiltInAddonInitialized,
+                1500
+              )
+          );
+        } catch (e) {
+          lines.push("promiseBuiltInAddonInitialized: (取得失敗: " + e.message + ")");
+        }
+        try {
+          const { NimbusFeatures } = ChromeUtils.importESModule(
+            "resource://nimbus/ExperimentAPI.sys.mjs"
+          );
+          lines.push(
+            "Nimbus newtabTrainhop.ready(): " +
+              await withTimeout(NimbusFeatures.newtabTrainhop.ready(), 1500)
+          );
+        } catch (e) {
+          lines.push("Nimbus ready: (取得失敗: " + e.message + ")");
+        }
+        for (let url of [
+          "resource://newtab/prerendered/activity-stream-noscripts.html",
+          "chrome://newtab/content/css/activity-stream.css",
+          "resource://newtab/data/css/activity-stream.css",
+        ]) {
+          try {
+            let res = await fetch(url);
+            let text = await res.text();
+            lines.push(url + ": status=" + res.status + " length=" + text.length);
+          } catch (e) {
+            lines.push(url + ": (取得失敗: " + e.message + ")");
+          }
+        }
+        try {
+          let l10n = new Localization(
+            ["browser/newtab/newtab.ftl", "toolkit/neterror/netError.ftl"],
+            true
+          );
+          lines.push(
+            "Fluent newtab-page-title: " +
+              JSON.stringify(l10n.formatValueSync("newtab-page-title"))
+          );
+        } catch (e) {
+          lines.push("Fluent format: (取得失敗: " + e.message + ")");
+        }
+        lines.push(
+          "availableLocales: " + Services.locale.availableLocales.join(",")
+        );
+        lines.push(
+          "requestedLocales: " + Services.locale.requestedLocales.join(",")
+        );
+        return lines.join("\n");
       })
     );
     parts.push(
