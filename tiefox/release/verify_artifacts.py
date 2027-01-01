@@ -12,7 +12,9 @@ run the same verification on downloaded artifacts:
   * installer/zip names carry the expected version (when given) and
     classify as known TieFox artifacts (no DUMMY payloads)
   * Windows executables are PE files for the architecture their name
-    claims (x86_64 = 0x8664, arm64 = 0xAA64)
+    claims (x86_64 = 0x8664, arm64 = 0xAA64); the NSIS fallback
+    installer's stub is always 32-bit x86 (0x014c) whatever payload
+    architecture it carries, so installer-nsis is checked for that
   * the payload zip really contains the browser executable,
     dxcompiler.dll (WebGPU) and browser/omni.ja, and that omni.ja
     contains the Japanese locale and the built-in add-on manifests
@@ -177,7 +179,14 @@ def verify(dist_dir, version=None, required_kinds=(), sums_name="SHA256SUMS.txt"
             errors.append(f"{name}: SHA-256 does not match {sums_name}")
         if name.endswith(".exe"):
             machine = pe_machine(path)
-            expected = PE_MACHINES.get(arch)
+            # NSIS stubs are 32-bit x86 even when the payload inside
+            # is x86_64 or arm64 (Build #46: TieFox-Setup-NSIS-*.exe
+            # is 0x014c by design, not a wrong-arch build).
+            if artifact_kind == "installer-nsis":
+                expected = 0x014C
+                arch = "x86 (NSIS stub)"
+            else:
+                expected = PE_MACHINES.get(arch)
             if machine is None:
                 errors.append(f"{name}: not a PE executable")
             elif expected is not None and machine != expected:
