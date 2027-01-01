@@ -11,7 +11,7 @@
         <Grid x:Name="TitleBarArea" Height="40" Padding="16,0">
             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                 <Image Source="Assets/tai.png" Width="20" Height="20"/>
-                <TextBlock Text="TieFox セットアップ" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center"/>
+                <TextBlock x:Name="TitleBarText" Text="TieFox セットアップ" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center"/>
             </StackPanel>
         </Grid>
         <ScrollViewer Grid.Row="1" Padding="32,8,32,16">
@@ -19,8 +19,8 @@
                 <StackPanel Orientation="Horizontal" Spacing="16">
                     <Image Source="Assets/tai.png" Width="72" Height="72"/>
                     <StackPanel VerticalAlignment="Center" Spacing="4">
-                        <TextBlock Text="TieFoxへようこそ" Style="{StaticResource TitleTextBlockStyle}"/>
-                        <TextBlock x:Name="VersionText" Text="プライバシー特化ブラウザをインストールします" Style="{StaticResource BodyTextBlockStyle}" Opacity="0.75"/>
+                        <TextBlock x:Name="HeadingText" Text="TieFoxへようこそ" Style="{StaticResource TitleTextBlockStyle}"/>
+                        <TextBlock x:Name="VersionText" Text="プライバシー特化ブラウザをインストールします" Style="{StaticResource BodyTextBlockStyle}" Opacity="0.75" TextWrapping="Wrap"/>
                     </StackPanel>
                 </StackPanel>
                 <InfoBar x:Name="StatusBar" IsOpen="False" Severity="Informational" Title="" Message=""/>
