@@ -393,6 +393,14 @@ Preferences.addAll([
   { id: "privacy.globalprivacycontrol.functionality.enabled", type: "bool" },
   { id: "privacy.globalprivacycontrol.enabled", type: "bool" },
   { id: "tiefox.tieshields.enabled", type: "bool" },
+  { id: "tiefox.tieshields.farbling.enabled", type: "bool" },
+  { id: "tiefox.tieshields.cosmetic.enabled", type: "bool" },
+  { id: "tiefox.tieshields.scriptlets.enabled", type: "bool" },
+  { id: "tiefox.tieshields.cname.enabled", type: "bool" },
+  { id: "tiefox.tieshields.debounce.enabled", type: "bool" },
+  { id: "tiefox.tieshields.deamp.enabled", type: "bool" },
+  { id: "tiefox.tieshields.social.enabled", type: "bool" },
+  { id: "tiefox.tieshields.adblockOnly", type: "bool" },
   { id: "privacy.query_stripping.enabled", type: "bool" },
   { id: "privacy.query_stripping.enabled.pbmode", type: "bool" },
   {
@@ -560,6 +568,13 @@ SettingGroupManager.registerGroups({
       { id: "tieshieldsReferrerCap", l10nId: "tieshields-referrer-cap" },
       { id: "tieshieldsNativeEngine", l10nId: "tieshields-native-engine" },
       { id: "tieshieldsFarbling", l10nId: "tieshields-farbling" },
+      { id: "tieshieldsCosmetic", l10nId: "tieshields-cosmetic" },
+      { id: "tieshieldsScriptlets", l10nId: "tieshields-scriptlets" },
+      { id: "tieshieldsCname", l10nId: "tieshields-cname" },
+      { id: "tieshieldsDebounce", l10nId: "tieshields-debounce" },
+      { id: "tieshieldsDeamp", l10nId: "tieshields-deamp" },
+      { id: "tieshieldsSocial", l10nId: "tieshields-social" },
+      { id: "tieshieldsAdblockOnly", l10nId: "tieshields-adblock-only" },
     ],
   },
   httpsOnly: {
@@ -2402,12 +2417,40 @@ Preferences.addSetting({
   pref: "privacy.trackingprotection.content.protection.enabled",
 });
 Preferences.addSetting({
-  // Brave farbling equivalent in Gecko: resistFingerprinting
-  // randomizes canvas/audio/font surfaces per session. Off by
-  // default (also spoofs timezone/language, can break sites);
-  // fingerprintingProtection stays on regardless.
+  // Brave farbling: per-site/per-session seeded randomization
+  // (TieShieldsPhase2 + content child) on top of the native
+  // fingerprintingProtection layer. resistFingerprinting remains
+  // the separate opt-in strict mode, not this switch.
   id: "tieshieldsFarbling",
-  pref: "privacy.resistFingerprinting",
+  pref: "tiefox.tieshields.farbling.enabled",
+});
+Preferences.addSetting({
+  id: "tieshieldsCosmetic",
+  pref: "tiefox.tieshields.cosmetic.enabled",
+});
+Preferences.addSetting({
+  id: "tieshieldsScriptlets",
+  pref: "tiefox.tieshields.scriptlets.enabled",
+});
+Preferences.addSetting({
+  id: "tieshieldsCname",
+  pref: "tiefox.tieshields.cname.enabled",
+});
+Preferences.addSetting({
+  id: "tieshieldsDebounce",
+  pref: "tiefox.tieshields.debounce.enabled",
+});
+Preferences.addSetting({
+  id: "tieshieldsDeamp",
+  pref: "tiefox.tieshields.deamp.enabled",
+});
+Preferences.addSetting({
+  id: "tieshieldsSocial",
+  pref: "tiefox.tieshields.social.enabled",
+});
+Preferences.addSetting({
+  id: "tieshieldsAdblockOnly",
+  pref: "tiefox.tieshields.adblockOnly",
 });
 Preferences.addSetting({
   id: "httpsOnlyEnabledPBM",

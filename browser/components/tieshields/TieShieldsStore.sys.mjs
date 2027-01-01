@@ -29,6 +29,10 @@
  *       https: "default"|"upgrade"|"strict"|"dont-upgrade",
  *       scripts: true|false,          // block scripts on this site
  *       fingerprinting: true|false,   // block fingerprinting (default on)
+ *       fpMethods: {canvas: bool, ...}, // farbling per-method switches
+ *       cosmetic: true|false,         // cosmetic filtering on this site
+ *       scriptlets: true|false,       // scriptlet injection on this site
+ *       blockedElements: [selector],  // element-picker rules
  *       forget: true|false,           // clear site data when tab closes
  *       pausedUntil: 0,               // epoch ms, 0 = not paused
  *       updatedAt: 0,                 // epoch ms of last write
@@ -61,7 +65,41 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   ContentBlockingAllowList:
     "resource://gre/modules/ContentBlockingAllowList.sys.mjs",
+  TieShieldsPhase2:
+    "moz-src:///browser/components/tieshields/TieShieldsPhase2.sys.mjs",
+  TieShieldsFilters:
+    "moz-src:///browser/components/tieshields/TieShieldsFilters.sys.mjs",
 });
+
+// Farbling surfaces (Brave's per-method switches). All on by default
+// when fingerprinting protection is on for the site.
+export const FP_METHODS = [
+  "canvas", "webgl", "audio", "fonts", "hardware", "screen",
+  "languages", "devices", "voices", "battery", "plugins",
+];
+
+function sanitizeFpMethods(raw) {
+  let methods = {};
+  for (let name of FP_METHODS) {
+    methods[name] = !raw || raw[name] !== false;
+  }
+  return methods;
+}
+
+function sanitizeBlockedElements(raw) {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw
+    .filter(
+      selector =>
+        typeof selector === "string" &&
+        selector.length > 0 &&
+        selector.length <= 512 &&
+        !/[{};]/.test(selector)
+    )
+    .slice(0, 500);
+}
 
 function sanitizeSiteEntry(raw) {
   if (!raw || typeof raw != "object") {
@@ -74,6 +112,10 @@ function sanitizeSiteEntry(raw) {
     https: HTTPS_MODES.has(raw.https) ? raw.https : "default",
     scripts: raw.scripts === true,
     fingerprinting: raw.fingerprinting !== false,
+    fpMethods: sanitizeFpMethods(raw.fpMethods),
+    cosmetic: raw.cosmetic !== false,
+    scriptlets: raw.scriptlets !== false,
+    blockedElements: sanitizeBlockedElements(raw.blockedElements),
     forget: raw.forget === true,
     pausedUntil:
       Number.isFinite(raw.pausedUntil) && raw.pausedUntil > 0
@@ -92,58 +134,30 @@ function sanitizeSiteEntry(raw) {
 }
 
 
-// Conservative de-AMP / debounce unwrapping. Returns the canonical
-// URL string or null. Only well-known redirector shapes whose target
-// is carried in a query parameter, plus Google AMP cache URLs.
+// Debounce / de-AMP unwrapping lives in TieShieldsFilters (pure,
+// unit-tested): known param redirectors, base64 redirect shape,
+// generic /redirect/<url> paths, AMP cache/suffix/subdomain forms.
+// Security/sign-in redirectors are excluded there. Global toggles
+// follow Brave: "Auto-redirect tracking URLs" and "Auto-redirect
+// AMP pages", both on by default.
 function unwrapRedirectorURL(uri) {
-  let url;
+  let spec = uri.spec;
   try {
-    url = new URL(uri.spec);
-  } catch {
-    return null;
-  }
-  let host = url.hostname.toLowerCase();
-  let paramTarget = name => {
-    let value = url.searchParams.get(name);
-    return value && /^https?:\/\//i.test(value) ? value : null;
-  };
-  if (
-    (host === "l.facebook.com" || host === "lm.facebook.com") &&
-    url.pathname.startsWith("/l.php")
-  ) {
-    return paramTarget("u");
-  }
-  if (host === "out.reddit.com" || host === "out.redditmail.com") {
-    return paramTarget("url");
-  }
-  if (host === "steamcommunity.com" && url.pathname.startsWith("/linkfilter")) {
-    return paramTarget("url");
-  }
-  if (host === "www.youtube.com" && url.pathname === "/redirect") {
-    return paramTarget("q");
-  }
-  if (host === "www.google.com" && url.pathname.startsWith("/url")) {
-    return paramTarget("q") || paramTarget("url");
-  }
-  let ampMatch =
-    /^\/amp\/s\/(.+)$/.exec(url.pathname) ||
-    (host.endsWith(".cdn.ampproject.org")
-      ? /^\/c\/s\/(.+)$/.exec(url.pathname)
-      : null);
-  if (ampMatch) {
-    // The captured tail becomes the new authority+path; only
-    // accept a plain host[/path] shape so a crafted cache URL
-    // cannot smuggle userinfo ("@evil") or backslashes into it.
-    let tail = ampMatch[1];
-    if (/^[a-z0-9.-]+(?::\d+)?(?:\/[^\s\\]*)?$/i.test(tail)) {
-      return "https://" + tail + url.search;
+    if (Services.prefs.getBoolPref("tiefox.tieshields.debounce.enabled", true)) {
+      let debounced = lazy.TieShieldsFilters.debounceURL(spec);
+      if (debounced && debounced !== spec) {
+        return debounced;
+      }
     }
-    return null;
+    if (Services.prefs.getBoolPref("tiefox.tieshields.deamp.enabled", true)) {
+      let deAmped = lazy.TieShieldsFilters.deAmpURL(spec);
+      if (deAmped && deAmped !== spec) {
+        return deAmped;
+      }
+    }
+  } catch (e) {
+    console.error("TieShields: debounce/de-AMP failed", e);
   }
-  // No blind "/amp/" suffix stripping: plenty of real pages live
-  // under /amp/ paths, and Brave's de-AMP keys off the canonical
-  // link, which a channel observer cannot see. AMP cache URLs
-  // above are the unambiguous case.
   return null;
 }
 
@@ -262,16 +276,6 @@ export const TieShieldsStore = {
         }
       },
     });
-    // The JSON pref is inspectable/editable in about:config and
-    // may be changed by Sync; without invalidation the in-memory
-    // cache would silently overwrite such changes on next save.
-    // Our own _save() also fires this: dropping the cache and
-    // re-reading the pref we just wrote is harmless.
-    Services.prefs.addObserver(PREF_SITE_SETTINGS, {
-      observe: () => {
-        this._cache = null;
-      },
-    });
     this._schedulePauseExpiry();
     Services.obs.addObserver(
       {
@@ -383,6 +387,26 @@ export const TieShieldsStore = {
     } catch (e) {
       console.error("TieShields: de-AMP/debounce failed", e);
     }
+    // Accept-Language farbling (Brave): report only the top language
+    // with a seeded q-value shape, when farbling is on for the
+    // destination site. The navigator.languages half is in the
+    // content child; both report the same single language.
+    try {
+      if (
+        dest.effectiveEnabled &&
+        dest.fingerprinting &&
+        dest.fpMethods.languages &&
+        Services.prefs.getBoolPref("tiefox.tieshields.farbling.enabled", true)
+      ) {
+        let primary = Services.prefs
+          .getStringPref("intl.accept_languages", "en-US")
+          .split(",")[0]
+          .trim();
+        if (primary) {
+          channel.setRequestHeader("Accept-Language", primary, false);
+        }
+      }
+    } catch {}
     let topHost = null;
     try {
       topHost =
@@ -394,12 +418,39 @@ export const TieShieldsStore = {
       return;
     }
     const topSite = this.siteKeyForHost(topHost);
-    if (!topSite || topSite === site) {
-      return; // first-party
+    if (!topSite) {
+      return;
     }
     const top = this.getForSite(topSite);
     if (!top.effectiveEnabled) {
       return;
+    }
+    // CNAME uncloaking: a request that looks first-party (subdomain
+    // of the top site) may CNAME to a tracker. Standard checks those
+    // cloaked first-party hosts; Aggressive also checks third-party
+    // hosts. maybeUncloak suspends the channel pending DNS and
+    // cancels it if cloaked; it is a no-op behind any proxy. This
+    // must run before the first-party return below, since cloaked
+    // hosts are exactly the ones that look first-party.
+    try {
+      let looksFirstParty = site === topSite && uri.host !== topHost;
+      if (looksFirstParty || top.preset === "aggressive") {
+        if (
+          lazy.TieShieldsPhase2.maybeUncloak(
+            channel,
+            uri.host,
+            topSite,
+            top.preset
+          )
+        ) {
+          return;
+        }
+      }
+    } catch (e) {
+      console.error("TieShields: CNAME uncloaking failed", e);
+    }
+    if (topSite === site) {
+      return; // first-party: no header stripping
     }
     // Cookie "block-third" has no per-site permission in Gecko;
     // enforce it here by stripping Cookie on third-party requests.
@@ -484,25 +535,12 @@ export const TieShieldsStore = {
       };
     }
     let data = this._load();
-    let raw = {
+    let merged = sanitizeSiteEntry({
       ...(data.sites[site] || {}),
       ...(update || {}),
       updatedAt: Date.now(),
       source: SOURCES.has(source) ? source : "panel",
-    };
-    // Turning the master switch back on must actually turn shields
-    // on: a stored preset "off" (from the ads dropdown) otherwise
-    // forces enabled=false in sanitizeSiteEntry and the panel
-    // toggle looks dead. An explicit preset in the same update
-    // still wins.
-    if (
-      update?.enabled === true &&
-      !("preset" in update) &&
-      raw.preset == "off"
-    ) {
-      raw.preset = "standard";
-    }
-    let merged = sanitizeSiteEntry(raw);
+    });
     // A site back at pure defaults leaves no trace in the store.
     let isDefault =
       merged.enabled &&
@@ -511,6 +549,10 @@ export const TieShieldsStore = {
       merged.https == "default" &&
       !merged.scripts &&
       merged.fingerprinting &&
+      FP_METHODS.every(name => merged.fpMethods[name]) &&
+      merged.cosmetic &&
+      merged.scriptlets &&
+      !merged.blockedElements.length &&
       !merged.forget &&
       !merged.pausedUntil;
     if (isDefault) {
@@ -593,17 +635,7 @@ export const TieShieldsStore = {
         .split(",")
         .map(d => d.trim())
         .filter(Boolean);
-      // Shields down means down: the fingerprinting exemption
-      // applies whenever the user turned fingerprinting off OR
-      // shields are off for the site. (Previously shields-off
-      // removed the exemption, so resistFingerprinting kept
-      // applying to a site the user had fully excepted.)
-      // Only for sites with a stored entry, so turning shields
-      // off globally cannot grow the exemption pref with every
-      // site ever visited.
-      let wantExempt =
-        !entry.isDefault &&
-        (!entry.effectiveEnabled || !entry.fingerprinting);
+      let wantExempt = entry.effectiveEnabled && !entry.fingerprinting;
       let has = exempted.includes(entry.site);
       if (wantExempt && !has) {
         exempted.push(entry.site);
@@ -619,40 +651,33 @@ export const TieShieldsStore = {
     }
     let principal = browser.contentPrincipal;
     if (principal?.isContentPrincipal) {
-      // Shields down restores the defaults for the permission-
-      // backed modes too: a stored block-all cookie mode must not
-      // keep breaking a site after the user turned shields off
-      // for it (the panel's own "try shields down" advice).
-      // Turning shields back on reapplies the stored modes.
-      let cookieMode = entry.effectiveEnabled ? entry.cookies : "default";
-      let httpsMode = entry.effectiveEnabled ? entry.https : "default";
       try {
-        if (cookieMode == "block-all") {
+        if (entry.cookies == "block-all") {
           Services.perms.addFromPrincipal(
             principal,
             "cookie",
             Services.perms.DENY_ACTION
           );
-        } else if (cookieMode == "allow-all") {
+        } else if (entry.cookies == "allow-all") {
           Services.perms.addFromPrincipal(
             principal,
             "cookie",
             Services.perms.ALLOW_ACTION
           );
-        } else if (cookieMode == "default") {
+        } else if (entry.cookies == "default") {
           Services.perms.removeFromPrincipal(principal, "cookie");
         }
         // "block-third" is the global default behaviour
         // (cookieBehavior=5, partition foreign); there is no
         // per-site permission that tightens only third parties,
         // so it intentionally leaves the permission untouched.
-        if (httpsMode == "dont-upgrade") {
+        if (entry.https == "dont-upgrade") {
           Services.perms.addFromPrincipal(
             principal,
             "https-only-load-insecure",
             Services.perms.ALLOW_ACTION
           );
-        } else if (httpsMode == "default" || httpsMode == "upgrade") {
+        } else if (entry.https == "default" || entry.https == "upgrade") {
           Services.perms.removeFromPrincipal(
             principal,
             "https-only-load-insecure"
@@ -684,6 +709,10 @@ export const TieShieldsStore = {
           https,
           scripts,
           fingerprinting,
+          fpMethods,
+          cosmetic,
+          scriptlets,
+          blockedElements,
           forget,
           pausedUntil,
         }) => ({
@@ -694,6 +723,10 @@ export const TieShieldsStore = {
           https,
           scripts,
           fingerprinting,
+          fpMethods,
+          cosmetic,
+          scriptlets,
+          blockedElements,
           forget,
           pausedUntil,
         })
@@ -729,6 +762,10 @@ export const TieShieldsStore = {
       "https",
       "scripts",
       "fingerprinting",
+      "fpMethods",
+      "cosmetic",
+      "scriptlets",
+      "blockedElements",
       "forget",
       "pausedUntil",
     ]) {

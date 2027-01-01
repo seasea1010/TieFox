@@ -128,3 +128,88 @@ Stats report (Tieblock -> browser), `TieShieldsStats.recordExternal()`:
   from the l10n pipeline like the rest of the UI.
 - Not build-verified in this change (no build run); JS syntax
   and static wiring were checked, runtime behaviour was not.
+
+## Phase 2 (farbling / cosmetic / scriptlets / CNAME / debounce / de-AMP)
+
+Implemented in this tree, all state still through TieShieldsStore
+(single source of truth, exported to Tieblock with the new fields
+`fpMethods`, `cosmetic`, `scriptlets`, `blockedElements`):
+
+- `TieShieldsFilters.sys.mjs` — pure logic: cosmetic/scriptlet
+  parsing and matching (##, #@#, procedural `:has-text`/`:has`/
+  `:upward`/`:style`/`:remove`/`:remove-attr`/`:remove-class`/
+  `:min-text-length`/`:matches-media`), a 14-entry scriptlet
+  registry reimplemented from documented behaviour, debounce
+  (param/base64/generic redirect shapes, sign-in redirectors
+  excluded), de-AMP (cache, suffix, subdomain, parameters, plus
+  canonical-link in the content child), copy-clean-link stripping,
+  CNAME-cloaked tracker suffix matching, farbling seed derivation
+  (session x eTLD+1 x surface x partition) and noise, element-picker
+  selector generation. Unit-tested in
+  `test/xpcshell/test_tieshields_filters.js`.
+- `TieShieldsPhase2.sys.mjs` — parent half: in-memory session seed
+  (never persisted), the `TieShields` JSWindowActor pair, filter
+  subscriptions (https only, update-consent gated, 5-hour refresh;
+  cosmetic/scriptlet rules enforced natively, network rules left to
+  Tieblock/native engine so nothing double-blocks), custom filters
+  and developer-mode custom scriptlets (`user-*.js`) from prefs,
+  social-embed selectors, adblock-only mode, and CNAME uncloaking
+  (suspend channel, resolve canonical name, cancel if cloaked;
+  skipped behind any proxy/Tor; 3s cap, fail-open, 10-minute cache).
+- `TieShieldsContentChild.sys.mjs` — content half, all frames:
+  farbling wrappers via `Cu.exportFunction` on the page's own
+  prototypes (canvas readback + toDataURL/toBlob on a copy, WebGL
+  readPixels/vendor/renderer/parameter buckets/extension order,
+  OfflineAudioContext + Analyser, font-check subset, hardware
+  concurrency/device memory, screen depth, languages, media-device
+  order, speech-voice subset, battery fixed values, pdfViewerEnabled),
+  cosmetic style + procedural evaluation with mutation re-apply,
+  scriptlet injection, de-AMP canonical, element picker.
+- Panel: farbling per-method toggles in the fingerprinting details
+  view, block-element picker, clear blocked elements, shred
+  (clear site data + close tab), copy clean link.
+- Settings: global toggles for farbling (now its own pref, not
+  resistFingerprinting), cosmetic, scriptlets, CNAME, debounce,
+  de-AMP, social embeds, adblock-only mode.
+- Channel layer: debounce/de-AMP now use the full Filters logic
+  with global toggles; Accept-Language reports only the top
+  language when farbling is on; CNAME uncloaking runs for
+  cloaked-looking first-party hosts (Standard) and all third-party
+  hosts (Aggressive).
+
+### Phase 2 honest limitations
+
+- Farbling timing: the actor applies on DOMDocElementInserted plus
+  an async config query, so a first-task fingerprint read can beat
+  it. Native Fingerprinting Protection (on by default) covers
+  canvas/font/hardware from the first read; farbling adds per-site
+  variation after that. Closing the race needs a native
+  (C++/StaticPrefs) seed path, which is not in this change.
+- Screen size, timezone and user-agent are not farbled: size is
+  layout-visible (FPP rounds the available area), and Brave's
+  current standard mode does not farble UA/timezone either
+  (PLAN.md section 1.9 left this unconfirmed; we match the
+  documented standard surface).
+- Font farbling covers `document.fonts.check()` enumeration;
+  canvas-measureText font probing is only blunted by canvas noise
+  and FPP font visibility, not eliminated.
+- The scriptlet registry is the 14 most common scriptlets, not the
+  full uBO/Brave library; unknown names are logged and counted as
+  not applied, never faked. Tieblock still provides the full set.
+- CNAME suffix list is a conservative seed set; subscription lists
+  do not yet contribute CNAME suffixes (adblock-rust list format
+  has no such section), and DNS-over-HTTPS resolver differences
+  can change canonical-name results.
+- Filter subscriptions are fetched and parsed but not yet cached
+  to disk across restarts (re-fetched at startup, consent-gated),
+  and there is no subscription management UI beyond the
+  `tiefox.tieshields.filterSubscriptions` pref.
+- Permission lifetime (expiring site permissions), ephemeral
+  storage timing, unlinkable-bouncing/1PES and Request-OTR are
+  not implemented: Gecko has no per-site storage-partition switch
+  or permission-expiry UI hook reachable from this layer, and
+  faking them in the panel would be a shell. Forgetful browsing
+  (per-site, on tab close) and shred (immediate) are implemented.
+- Not build-verified in this change (no build run, per task);
+  JS syntax and the pure-logic unit tests were run, runtime
+  behaviour in a built TieFox was not.

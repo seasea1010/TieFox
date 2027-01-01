@@ -26,9 +26,10 @@
  *    details), upgrade connections to HTTPS (dropdown), block
  *    scripts (toggle + counter + details), block fingerprinting
  *    (toggle + details), block cookies (dropdown), forget me when I
- *    close this site (toggle). Brave's "block elements" row only
- *    appears when elements are blocked; TieFox has no element
- *    blocker state yet, so the row is omitted rather than faked.
+ *    close this site (toggle). Phase 2 adds: farbling per-method
+ *    toggles in the fingerprinting details view, element picker
+ *    (block element / clear blocked elements), shred (clear site
+ *    data + close tab) and copy clean link.
  *  - Footer: outline buttons "Filter lists" / "Global settings"
  *    (shown when shields are off or advanced options are expanded)
  *    and, while shields are on, the centred "try shields down" note.
@@ -49,7 +50,9 @@
 import {
   TieShieldsStore,
   TIESHIELDS_CHANGED_TOPIC,
+  FP_METHODS,
 } from "moz-src:///browser/components/tieshields/TieShieldsStore.sys.mjs";
+import { cleanLinkURL } from "moz-src:///browser/components/tieshields/TieShieldsFilters.sys.mjs";
 import { TieShieldsStats } from "moz-src:///browser/components/tieshields/TieShieldsStats.sys.mjs";
 
 const lazy = {};
@@ -516,13 +519,79 @@ function buildPanel(doc, win) {
   );
   forget.row.appendChild(h(doc, "span", "flex:0 0 auto;width:28px;"));
 
+  // Phase 2 actions: element picker, shred, copy clean link.
+  let actionsRow = h(
+    doc,
+    "div",
+    "display:flex;flex-wrap:wrap;gap:8px;padding:8px;"
+  );
+  let blockElementButton = outlineButton(doc, "要素をブロック", () => {
+    panel.hidePopup();
+    try {
+      let actor = win.gBrowser.selectedBrowser.browsingContext
+        .currentWindowGlobal.getActor("TieShields");
+      actor.sendAsyncMessage("TieShields:StartPicker", {});
+    } catch (e) {
+      console.error("TieShields: element picker failed", e);
+      Services.prompt.alert(
+        win,
+        "TieShields",
+        "要素ピッカーを開始できませんでした。\n\n" + String(e?.message || e)
+      );
+    }
+  });
+  let clearBlockedButton = outlineButton(
+    doc,
+    "ブロックした要素を消す",
+    () => applySiteUpdate({ blockedElements: [] })
+  );
+  let shredButton = outlineButton(doc, "今すぐ忘れる", () => {
+    let entry = currentEntry();
+    panel.hidePopup();
+    if (!entry.site) {
+      return;
+    }
+    try {
+      let clearData = Cc["@mozilla.org/clear-data-service;1"].getService(
+        Ci.nsIClearDataService
+      );
+      clearData.deleteDataFromHost(
+        entry.site,
+        true,
+        Ci.nsIClearDataService.CLEAR_ALL,
+        () => {}
+      );
+    } catch (e) {
+      console.error("TieShields: shred failed", e);
+    }
+    win.gBrowser.removeTab(win.gBrowser.selectedTab);
+  });
+  let cleanLinkButton = outlineButton(doc, "きれいなリンクをコピー", () => {
+    let clean = cleanLinkURL(win.gBrowser.currentURI.spec);
+    try {
+      Cc["@mozilla.org/widget/clipboardhelper;1"]
+        .getService(Ci.nsIClipboardHelper)
+        .copyString(clean);
+    } catch (e) {
+      console.error("TieShields: copy clean link failed", e);
+    }
+    panel.hidePopup();
+  });
+  actionsRow.append(
+    blockElementButton,
+    clearBlockedButton,
+    shredButton,
+    cleanLinkButton
+  );
+
   advanced.append(
     adsRow,
     httpsRow,
     scripts.row,
     fingerprinting.row,
     cookiesRow,
-    forget.row
+    forget.row,
+    actionsRow
   );
 
   // ---- footer ------------------------------------------------------
@@ -614,20 +683,7 @@ function buildPanel(doc, win) {
     if (!site) {
       return;
     }
-    if (!TieShieldsStore.setForSite(site, update, "panel")) {
-      // Rejected site key (e.g. a host shape the store does not
-      // accept): say so instead of reloading and looking applied.
-      console.error("TieShields: site update rejected for", site);
-      try {
-        Services.prompt.alert(
-          win,
-          "TieShields",
-          "このサイトの設定を保存できませんでした。"
-        );
-      } catch {}
-      refresh();
-      return;
-    }
+    TieShieldsStore.setForSite(site, update, "panel");
     TieShieldsStore.applyToBrowser(win.gBrowser.selectedBrowser);
     refresh();
     if (reload) {
@@ -684,21 +740,41 @@ function buildPanel(doc, win) {
     } else if (view == "fingerprinting") {
       detailsTitle.textContent = "フィンガープリント保護";
       addLine(
-        "適用中の保護は、このページがフィンガープリントを試みていることを示すものではありません。"
+        "サイトごと・セッションごとに値をずらします（farbling）。" +
+          "適用中の保護は、このページがフィンガープリントを試みていることを示すものではありません。"
       );
-      for (let name of [
-        "Canvas",
-        "Audio",
-        "WebGL",
-        "フォント",
-        "画面",
-        "言語",
-        "タイムゾーン",
-        "ハードウェア同時実行数",
-        "デバイスメモリ",
-        "メディアデバイス",
-      ]) {
-        addLine(name);
+      let labels = {
+        canvas: "Canvas",
+        webgl: "WebGL",
+        audio: "Audio",
+        fonts: "フォント",
+        hardware: "ハードウェア同時実行数・デバイスメモリ",
+        screen: "画面の色深度",
+        languages: "言語",
+        devices: "メディアデバイス",
+        voices: "音声合成の声",
+        battery: "バッテリー",
+        plugins: "プラグイン",
+      };
+      for (let method of FP_METHODS) {
+        let line = h(
+          doc,
+          "div",
+          "display:flex;align-items:center;gap:8px;padding:6px 0;"
+        );
+        let label = h(doc, "span", "flex:1 1 auto;", labels[method] || method);
+        let toggle = makeToggle(doc, {
+          onChange: checked => {
+            let current = currentEntry();
+            applySiteUpdate({
+              fpMethods: { ...current.fpMethods, [method]: checked },
+            });
+          },
+        });
+        toggle._set(entry.fpMethods?.[method] !== false, !entry.site);
+        toggle.setAttribute("aria-label", labels[method] || method);
+        line.append(label, toggle);
+        detailsList.appendChild(line);
       }
     }
   }
@@ -768,6 +844,10 @@ function buildPanel(doc, win) {
       !usable
     );
     forget.toggle._set(!!entry.forget, !usable);
+    clearBlockedButton.disabled = !(entry.blockedElements?.length > 0);
+    clearBlockedButton.style.opacity = clearBlockedButton.disabled
+      ? "0.5"
+      : "1";
 
     // Brave footer: actions when off or advanced expanded; the
     // "try shields down" note only while shields are on.

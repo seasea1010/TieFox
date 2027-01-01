@@ -44,6 +44,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
     "moz-src:///browser/components/tieshields/TieShieldsPanel.sys.mjs",
   TieShieldsStore:
     "moz-src:///browser/components/tieshields/TieShieldsStore.sys.mjs",
+  TieShieldsPhase2:
+    "moz-src:///browser/components/tieshields/TieShieldsPhase2.sys.mjs",
   TieFoxSpecialExtensions:
     "resource://gre/modules/addons/TieFoxSpecialExtensions.sys.mjs",
   AddonManager: "resource://gre/modules/AddonManager.sys.mjs",
@@ -565,6 +567,11 @@ const INIT_STEPS = [
     id: "tieshields-store",
     label: "TieShields（遮断ルールの保存・適用）",
     run: () => lazy.TieShieldsStore.init(),
+  },
+  {
+    id: "tieshields-phase2",
+    label: "TieShields Phase 2（farbling・cosmetic・scriptlet・CNAME）",
+    run: () => lazy.TieShieldsPhase2.init(),
   },
   {
     id: "special-grant-prune",
