@@ -67,6 +67,10 @@ menu-file-new-window =
 menu-file-new-private-window =
     .label = New Private Window
     .accesskey = W
+# TieFox: Tor private window (Alt+Shift+N).
+menu-file-new-tor-window =
+    .label = New Tor Private Window
+    .accesskey = r
 # "Open Location" is only displayed on macOS, and only on windows
 # that aren't main browser windows, or when there are no windows
 # but Firefox is still running.
