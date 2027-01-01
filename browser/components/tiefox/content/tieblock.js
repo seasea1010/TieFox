@@ -27,6 +27,7 @@
       root.textContent = "AddonManagerを読み込めませんでした: " + e.message;
       return;
     }
+    let activeBlockers = 0;
     for (const { id, label } of BLOCKERS) {
       const row = document.createElement("p");
       let addon = null;
@@ -39,22 +40,43 @@
         root.appendChild(row);
         continue;
       }
+      const held =
+        Services.prefs.getBoolPref(
+          "tiefox.builtin.consentHeld." + id,
+          false
+        ) && addon.userDisabled;
+      const state = addon.appDisabled
+        ? "使用できません（互換性・署名などの問題）"
+        : held
+          ? "無効（同意までは保留中。有効にすると保留は解除されます）"
+          : addon.userDisabled || !addon.isActive
+            ? "無効"
+            : "有効";
       const text = document.createElement("span");
       text.textContent =
         label +
         " " +
         addon.version +
         " — " +
-        (addon.userDisabled || !addon.isActive ? "無効" : "有効") +
+        state +
         (addon.isBuiltin ? "（組み込み・削除不可）" : "") +
         " ";
       row.appendChild(text);
       const toggle = document.createElement("button");
       toggle.type = "button";
       toggle.textContent = addon.userDisabled ? "有効にする" : "無効にする";
+      toggle.disabled = !!addon.appDisabled;
       toggle.addEventListener("click", async () => {
+        toggle.disabled = true;
         try {
-          addon.userDisabled = !addon.userDisabled;
+          // AddonWrapper.userDisabled is getter-only; assigning to
+          // it threw and this toggle never worked. Use enable() /
+          // disable() like TieFoxInit and AboutWelcomeParent do.
+          if (addon.userDisabled) {
+            await addon.enable({ allowSystemAddons: true });
+          } else {
+            await addon.disable({ allowSystemAddons: true });
+          }
           status.textContent =
             label +
             "を" +
@@ -65,6 +87,9 @@
         }
         refresh();
       });
+      if (!addon.userDisabled && addon.isActive) {
+        activeBlockers++;
+      }
       row.appendChild(toggle);
       if (addon.optionsURL) {
         const options = document.createElement("button");
@@ -76,6 +101,13 @@
         row.appendChild(options);
       }
       root.appendChild(row);
+    }
+    if (activeBlockers > 1) {
+      const warn = document.createElement("p");
+      warn.textContent =
+        "警告: Tieblock OriginとuBlock Originが両方有効です。" +
+        "二重ブロックでサイトが壊れることがあるため、どちらか一方だけ有効にしてください。";
+      root.appendChild(warn);
     }
   }
   refresh();
