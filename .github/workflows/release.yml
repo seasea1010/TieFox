@@ -1,0 +1,221 @@
+name: Release
+# Public release pipeline (Phase 5). Two stages, Waterfox-style:
+#   soft: take the artifacts of an already-green Build Windows run,
+#         verify them again here, create a *draft* GitHub Release
+#         with the installer/zip/checksums and a signed update
+#         manifest, and upload the manifest as a workflow artifact.
+#   hard: publish that draft and (re-)verify the signed manifest.
+# The signed manifest then has to be deployed to tiefox.pages.dev
+# (update-manifest.json + .sig) for browsers to see the update; that
+# deploy is a separate, deliberate step (see tiefox/release/README.md)
+# so a release can never reach users by accident.
+# This workflow never builds the browser and never runs on push.
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: "soft = create draft release from a build run; hard = publish an existing draft"
+        required: true
+        type: choice
+        options: [soft, hard]
+        default: soft
+      version:
+        description: "Release version, must match browser/config/version.txt (e.g. 153.9.0)"
+        required: true
+      channel:
+        description: "Update channel written into the signed manifest"
+        required: true
+        type: choice
+        options: [stable, beta]
+        default: stable
+      build_run_id:
+        description: "soft only: run id of the successful Build Windows run whose TieFox-windows-x64 artifact is released"
+        required: false
+        default: ""
+      prerelease:
+        description: "Mark the GitHub Release as a pre-release"
+        required: false
+        type: boolean
+        default: false
+concurrency:
+  group: release-${{ inputs.version }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  soft-release:
+    if: inputs.stage == 'soft'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    env:
+      VERSION: ${{ inputs.version }}
+      CHANNEL: ${{ inputs.channel }}
+      TAG: v${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+      - name: Validate inputs against the tree
+        run: |
+          set -euo pipefail
+          test -n "${{ inputs.build_run_id }}" || { echo "build_run_id is required for the soft stage"; exit 1; }
+          tree_version="$(cat browser/config/version.txt)"
+          if [ "$tree_version" != "$VERSION" ]; then
+            echo "version input $VERSION != browser/config/version.txt $tree_version"
+            exit 1
+          fi
+          python3 -m unittest discover -s tiefox/release -p 'test_*.py'
+      - name: Download build artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          conclusion="$(gh run view "${{ inputs.build_run_id }}" --json conclusion --jq .conclusion)"
+          if [ "$conclusion" != "success" ]; then
+            echo "build run ${{ inputs.build_run_id }} conclusion is $conclusion, not success"
+            exit 1
+          fi
+          gh run download "${{ inputs.build_run_id }}" \
+            --name TieFox-windows-x64 --dir dist
+      - name: Verify artifacts (checksums, PE arch, payload, ja locale)
+        run: |
+          set -euo pipefail
+          ls -lh dist
+          python3 tiefox/release/verify_artifacts.py dist \
+            --version "$VERSION" --require installer,zip
+      - name: Create and sign update manifest
+        env:
+          TIEFOX_SIGNING_CERT_PFX_BASE64: ${{ secrets.TIEFOX_SIGNING_CERT_PFX_BASE64 }}
+          TIEFOX_SIGNING_CERT_PASSWORD: ${{ secrets.TIEFOX_SIGNING_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TIEFOX_SIGNING_CERT_PFX_BASE64" ] || [ -z "$TIEFOX_SIGNING_CERT_PASSWORD" ]; then
+            echo "signing secrets are missing; refusing to create an unsigned release"
+            exit 1
+          fi
+          base_url="https://github.com/${{ github.repository }}/releases/download/$TAG"
+          artifacts=()
+          for f in dist/TieFox-Setup-*.exe dist/TieFox-*-win64.zip; do
+            [ -e "$f" ] && artifacts+=(--artifact "$f")
+          done
+          python3 tiefox/release/manifest.py create \
+            --version "$VERSION" --channel "$CHANNEL" \
+            --base-url "$base_url" \
+            --notes-url "https://github.com/${{ github.repository }}/releases/tag/$TAG" \
+            "${artifacts[@]}" --out dist/update-manifest.json
+          # Extract the signing key from the PFX secret into a temp
+          # file outside the workspace; it is deleted in the same
+          # step and never printed. The manifest is signed with the
+          # same pinned key that signs the Windows binaries.
+          key_dir="$(mktemp -d)"
+          trap 'rm -rf "$key_dir"' EXIT
+          printf '%s' "$TIEFOX_SIGNING_CERT_PFX_BASE64" | base64 -d > "$key_dir/cert.pfx"
+          openssl pkcs12 -in "$key_dir/cert.pfx" -nocerts -nodes \
+            -passin env:TIEFOX_SIGNING_CERT_PASSWORD -out "$key_dir/key.pem"
+          python3 tiefox/release/manifest.py sign \
+            --manifest dist/update-manifest.json \
+            --key "$key_dir/key.pem" \
+            --out dist/update-manifest.json.sig
+          python3 tiefox/release/manifest.py verify \
+            --manifest dist/update-manifest.json \
+            --sig dist/update-manifest.json.sig \
+            --cert tiefox/docs/tiefox-signing-cert.cer \
+            --expect-version "$VERSION" --expect-channel "$CHANNEL"
+          cat dist/update-manifest.json
+      - name: Create draft release (soft release)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG already exists; refusing to overwrite it"
+            exit 1
+          fi
+          notes="$(cat <<EOF
+          TieFox $VERSION ($CHANNEL)
+
+          - Windows x86_64 installer (Fluent) and NSIS fallback, plus payload zip.
+          - SHA256SUMS.txt lists the SHA-256 of every file; verify before installing.
+          - Binaries are signed with the TieFox self-signed certificate
+            (SHA-256 fingerprint F8:72:61:12:53:64:60:A5:26:17:E3:4B:B4:AD:59:E7:48:4F:8F:CF:1F:28:51:DC:FC:FB:65:31:14:27:90:BF).
+            SmartScreen will still warn; that is expected for a self-signed build.
+          - update-manifest.json is signed with the same key; TieFox checks it
+            at https://tiefox.pages.dev/update-manifest.json once deployed.
+          - TieFox is planned/directed by seasea1010 and built with extensive
+            AI (Muse) support. Not affiliated with Mozilla or Brave.
+          EOF
+          )"
+          prerelease_flag=""
+          if [ "${{ inputs.prerelease }}" = "true" ]; then
+            prerelease_flag="--prerelease"
+          fi
+          gh release create "$TAG" \
+            --draft $prerelease_flag \
+            --title "TieFox $VERSION" \
+            --notes "$notes" \
+            dist/TieFox-Setup-*.exe \
+            dist/TieFox-*-win64.zip \
+            dist/SHA256SUMS.txt \
+            dist/update-manifest.json \
+            dist/update-manifest.json.sig
+          echo "Draft release $TAG created. Next: verify it, then run this workflow with stage=hard, then deploy update-manifest.json(.sig) to tiefox.pages.dev." >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload signed manifest for site deployment
+        uses: actions/upload-artifact@v7
+        with:
+          name: tiefox-update-manifest-${{ inputs.version }}
+          path: |
+            dist/update-manifest.json
+            dist/update-manifest.json.sig
+          if-no-files-found: error
+  hard-release:
+    if: inputs.stage == 'hard'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      CHANNEL: ${{ inputs.channel }}
+      TAG: v${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+      - name: Download draft release assets and re-verify everything
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
+          if [ "$is_draft" != "true" ]; then
+            echo "release $TAG is not a draft (isDraft=$is_draft); nothing to publish"
+            exit 1
+          fi
+          mkdir -p dist
+          gh release download "$TAG" --dir dist
+          ls -lh dist
+          python3 tiefox/release/verify_artifacts.py dist \
+            --version "$VERSION" --require installer,zip
+          python3 tiefox/release/manifest.py verify \
+            --manifest dist/update-manifest.json \
+            --sig dist/update-manifest.json.sig \
+            --cert tiefox/docs/tiefox-signing-cert.cer \
+            --expect-version "$VERSION" --expect-channel "$CHANNEL"
+      - name: Publish release (hard release)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release edit "$TAG" --draft=false
+          echo "Release $TAG published. Deploy update-manifest.json and update-manifest.json.sig to tiefox.pages.dev to offer the update in-browser (see tiefox/release/README.md)." >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload signed manifest for site deployment
+        uses: actions/upload-artifact@v7
+        with:
+          name: tiefox-update-manifest-${{ inputs.version }}
+          path: |
+            dist/update-manifest.json
+            dist/update-manifest.json.sig
+          if-no-files-found: error
