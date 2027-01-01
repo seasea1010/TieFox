@@ -60,10 +60,9 @@
          extracted to %TEMP% on every first launch. -->
     <EmbeddedResource Include="payload.zip" Condition="Exists('payload.zip')" LogicalName="payload.zip" />
   </ItemGroup>
-  <ItemGroup>
-    <!-- The setup's own IL is tiny, so JIT-ing it costs nothing;
-         excluding it also stops crossgen from copying an embedded
-         payload resource (dev fallback above) into an R2R image. -->
-    <PublishReadyToRunExclude Include="TieFoxSetup.dll" />
-  </ItemGroup>
+  <!-- Do NOT PublishReadyToRunExclude TieFoxSetup.dll: with the
+       entry assembly excluded, the published single-file bundle
+       no longer contains TieFoxSetup.dll and the host fails with
+       "Failed to locate managed application" (installer runs
+       #25/#26, pre-append selftest). -->
 </Project>
