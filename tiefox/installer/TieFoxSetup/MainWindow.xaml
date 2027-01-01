@@ -29,7 +29,7 @@
                     <Grid ColumnSpacing="8">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <TextBox x:Name="PathBox"/>
-                        <Button Grid.Column="1" Content="参照..." Click="OnBrowse"/>
+                        <Button x:Name="BrowseButton" Grid.Column="1" Content="参照..." Click="OnBrowse"/>
                     </Grid>
                 </StackPanel>
                 <StackPanel Spacing="2">
@@ -50,6 +50,7 @@
             <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                 <Button x:Name="DefaultBrowserButton" Content="既定のブラウザ設定を開く" Click="OnDefaultBrowser" Visibility="Collapsed"/>
                 <Button x:Name="UninstallButton" Content="アンインストール" Click="OnUninstall" Visibility="Collapsed"/>
+                <Button x:Name="LaunchButton" Content="TieFoxを起動" Click="OnLaunch" Visibility="Collapsed"/>
                 <Button x:Name="CancelButton" Content="キャンセル" Click="OnCancel"/>
                 <Button x:Name="InstallButton" Content="インストール" Style="{StaticResource AccentButtonStyle}" Click="OnInstall"/>
             </StackPanel>
