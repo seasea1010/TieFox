@@ -891,8 +891,13 @@ export class AddonInternal {
       this.foreignInstall &&
       !(this.location.scope & lazy.AddonSettings.SCOPES_SIDELOAD);
     if (changesAllowed || isLegacySideload) {
-      permissions |= lazy.AddonManager.PERM_API_CAN_UNINSTALL;
+      // Built-in add-ons can be disabled, never uninstalled -- not
+      // through about:addons and not through the API either. The
+      // app-builtin location is not locked, so changesAllowed alone
+      // would grant PERM_API_CAN_UNINSTALL for the bundled
+      // Tieblock/uBlock/Cookie Switcher.
       if (!this.location.isBuiltin) {
+        permissions |= lazy.AddonManager.PERM_API_CAN_UNINSTALL;
         permissions |= lazy.AddonManager.PERM_CAN_UNINSTALL;
       }
     }
@@ -1562,9 +1567,13 @@ export class AddonWrapper {
     logger.debug(`reloading add-on ${addon.id}`);
 
     if (!this.temporarilyInstalled) {
+      // Reloading must not silently enable an add-on the user (or
+      // the TieFox consent hold for a bundled add-on) disabled:
+      // only toggle an add-on that was enabled to begin with.
+      let wasUserDisabled = addon.location.isBuiltin && addon.userDisabled;
       await XPIDatabase.updateAddonDisabledState(addon, { userDisabled: true });
       await XPIDatabase.updateAddonDisabledState(addon, {
-        userDisabled: false,
+        userDisabled: wasUserDisabled,
       });
     } else {
       // This function supports re-installing an existing add-on.
