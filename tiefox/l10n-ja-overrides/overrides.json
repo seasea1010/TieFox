@@ -6074,5 +6074,19 @@
   "ja": "不要で一般的でないソフトウェアを警告する（TieFox では利用できません：Safe Browsing API キーがないため）",
   "reason": "遠隔判定が動かず実態と表示がずれるため利用不可を明記",
   "before": "不要で一般的でないソフトウェアを警告する"
+ },
+ {
+  "file": "browser/browser/preferences/preferences.ftl",
+  "key": "tiefox-settings-group",
+  "ja": "tiefox-settings-group =\n    .label = TieFox 設定\n    .description = サイトアクセス制限、userChrome.css、Torウィンドウ、メディア部品の同意。",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/preferences/preferences.ftl",
+  "key": "tiefox-settings-link",
+  "ja": "tiefox-settings-link =\n    .label = TieFox 設定を開く",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
  }
 ]
