@@ -145,16 +145,33 @@ jobs:
           # Built-in add-ons update with the app, never by
           # themselves: strip update_url (Tieblock's points at a
           # 404 updates.json; uBlock's would bypass the bundle).
+          # Also strip browser_action.default_area: Tieblock and
+          # uBlock declare "navbar", which pins their shield
+          # buttons to the toolbar next to the address bar, where
+          # they are mistaken for the TieShields button (the
+          # built-in shield at the right end of the address bar,
+          # like Brave's). Without default_area they land in the
+          # extensions panel; users can still pin them back.
+          # Existing profiles are unpinned once by TieFoxInit
+          # (tiefox.builtin.shieldWidgetsUnpinned.v1).
           python3 - <<'PYEOF'
           import json
           for path in ["browser/extensions/tieblock-origin/addon/manifest.json",
                        "browser/extensions/ublock-origin/addon/manifest.json",
                        "browser/extensions/cookie-switcher/addon/manifest.json"]:
               m = json.load(open(path))
+              changed = False
               gecko = m.get("browser_specific_settings", {}).get("gecko", {})
               if gecko.pop("update_url", None) is not None:
-                  json.dump(m, open(path, "w"), ensure_ascii=False, indent=2)
+                  changed = True
                   print("stripped update_url from", path)
+              for action_key in ("browser_action", "action", "page_action"):
+                  action = m.get(action_key)
+                  if isinstance(action, dict) and action.pop("default_area", None) is not None:
+                      changed = True
+                      print("stripped default_area from", path)
+              if changed:
+                  json.dump(m, open(path, "w"), ensure_ascii=False, indent=2)
           PYEOF
           time ./mach build
           sccache --show-stats || true
