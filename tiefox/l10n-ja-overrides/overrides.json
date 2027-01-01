@@ -6088,5 +6088,19 @@
   "ja": "tiefox-settings-link =\n    .label = TieFox 設定を開く",
   "add": true,
   "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/appmenu.ftl",
+  "key": "appmenuitem-new-tor-window",
+  "ja": "appmenuitem-new-tor-window =\n    .label = Torプライベートウィンドウ",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加。旧直書き「Torを使う新しいプライベートウィンドウ」はメニュー幅＋ショートカット表示で省略されていたため短縮"
+ },
+ {
+  "file": "browser/browser/menubar.ftl",
+  "key": "menu-file-new-tor-window",
+  "ja": "menu-file-new-tor-window =\n    .label = Torプライベートウィンドウ\n    .accesskey = r",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加。アプリメニュー側と表記を統一して短縮"
  }
 ]
