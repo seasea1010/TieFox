@@ -755,6 +755,36 @@ var loadManifest = async function (aPackage, aLocation, aOldAddon) {
     }
   }
 
+  // TieFox built-in protection (see
+  // XPIProvider.isProtectedBuiltinAddonId): a package whose ID
+  // belongs to a built-in add-on -- Tieblock Origin, uBlock
+  // Origin and Cookie Switcher in particular -- may not be loaded
+  // into any location that would shadow the bundled copy. This
+  // single check covers every install path that reads a manifest:
+  // web/file/drag-and-drop installs and updates (AddonInstall),
+  // temporary installs, distribution and staged installs, system
+  // add-on sets, and the startup scan of sideloaded copies
+  // (syncLoadManifest, where the caller treats the throw as an
+  // invalid add-on and removes the shadow copy). A built-in
+  // location may only load the copy packed into the application
+  // (resource: URL), never a downloaded/file package, so an
+  // update install aimed at the built-in location cannot replace
+  // the bundle either.
+  if (
+    XPIExports.XPIInternal.isProtectedBuiltinAddonId(addon.id, aLocation) ||
+    (aLocation.isBuiltin && aPackage.rootURI?.scheme !== "resource")
+  ) {
+    let error = new Error(
+      `Refusing to install add-on ${addon.id} into ${aLocation.name}: ` +
+        `it is a TieFox built-in add-on and same-ID installs over ` +
+        `the bundled copy are not allowed`
+    );
+    error.tiefoxBuiltinProtected = true;
+    error.addonId = addon.id;
+    error.addonName = addon.name;
+    throw error;
+  }
+
   addon.propagateDisabledState(aOldAddon);
   if (!aLocation.isSystem && !aLocation.isBuiltin) {
     if (addon.type === "extension" && !aLocation.isTemporary) {
@@ -1634,6 +1664,17 @@ class AddonInstall {
         // errors.
         this.name = this.name ?? this.addon.name;
       } catch (e) {
+        if (e?.tiefoxBuiltinProtected) {
+          // Dedicated error so the install-failed notification can
+          // say why (built-in protection), instead of the misleading
+          // "corrupt file" message. Keep the name/id for that text.
+          this.name = this.name ?? e.addonName ?? e.addonId;
+          this.id = this.id ?? e.addonId;
+          return Promise.reject([
+            AddonManager.ERROR_BUILTIN_ADDON_PROTECTED,
+            e,
+          ]);
+        }
         return Promise.reject([AddonManager.ERROR_CORRUPT_FILE, e]);
       }
 
@@ -3137,6 +3178,7 @@ AddonInstallWrapper.prototype = {
 
 [
   "name",
+  "id",
   "version",
   "icons",
   "releaseNotesURI",
@@ -3356,7 +3398,15 @@ UpdateChecker.prototype = {
       ignoreStrictCompat
     );
 
-    if (update && !this.addon.location.locked) {
+    // Built-in add-ons are updated with the browser, never by an
+    // add-on update install (the app-builtin location is not
+    // locked, so the locked check alone would let a manual/policy
+    // update check replace the bundled copy).
+    if (
+      update &&
+      !this.addon.location.locked &&
+      !this.addon.location.isBuiltin
+    ) {
       for (let currentInstall of XPIInstall.installs) {
         // Skip installs that don't match the available update
         if (
@@ -5107,6 +5157,20 @@ export var XPIInstall = {
       throw new Error(
         `Cannot uninstall addon ${aAddon.id} ` +
           `from locked install location ${location.name}`
+      );
+    }
+
+    // TieFox: built-in add-ons (Tieblock Origin, uBlock Origin,
+    // Cookie Switcher, and the Mozilla built-ins) ship with the
+    // browser. They can be disabled, never uninstalled. The
+    // app-builtin location is not locked upstream, so without
+    // this check AddonWrapper.uninstall() / the management API
+    // could remove a bundled add-on for the rest of the session
+    // even though about:addons hides the remove button.
+    if (location.isBuiltin) {
+      throw new Error(
+        `Cannot uninstall built-in addon ${aAddon.id}: ` +
+          `built-in add-ons can be disabled, not uninstalled`
       );
     }
 
