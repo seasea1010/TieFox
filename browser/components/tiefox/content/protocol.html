@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>TieFox プロトコル</title>
+<link rel="stylesheet" href="chrome://browser/content/tiefox/tiefox.css" />
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2em auto; max-width: 880px; padding: 0 1em; }
+  #out { white-space: pre-wrap; word-break: break-word; border: 1px solid #8884; border-radius: 8px; padding: 1em; min-height: 200px; }
+  #term { background: #111; color: #ddd; font-family: ui-monospace, monospace; }
+  .row { display: flex; gap: .5em; flex-wrap: wrap; margin: 1em 0; }
+  input[type="text"], input[type="password"] { padding: .45em; }
+  canvas { max-width: 100%; border: 1px solid #8884; background: #000; }
+  a { color: LinkText; }
+</style>
+</head>
+<body>
+<h1 id="title">プロトコル</h1>
+<p id="target"></p>
+<p id="note"></p>
+<div class="row">
+  <button id="connect">接続</button>
+  <button id="external" hidden>外部アプリで開く</button>
+  <button id="tidespeed" hidden>Tidespeedへ渡す</button>
+</div>
+<div class="row" id="input-row" hidden>
+  <input type="text" id="line" size="60" placeholder="入力してEnter" aria-label="入力" />
+  <button id="send">送信</button>
+</div>
+<div class="row" id="auth-row" hidden>
+  <input type="password" id="password" placeholder="パスワード（保存しません）" aria-label="パスワード" />
+</div>
+<canvas id="screen" width="1024" height="768" hidden></canvas>
+<pre id="out">未接続です。</pre>
+<script src="chrome://browser/content/tiefox/protocol.js"></script>
+</body>
+</html>
