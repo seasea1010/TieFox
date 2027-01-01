@@ -3458,6 +3458,12 @@ export var XPIProvider = {
               "tiefox.builtin.shadowedByProfileCopy." + id,
               shadowVersion
             );
+            if (killSwitch && visible && !visible.userDisabled) {
+              await visible.setUserDisabled(true, true);
+              logger.warn(
+                `Built-in add-on ${id} profile copy disabled by kill switch`
+              );
+            }
             return visible?.wrapper || null;
           }
           if (visible && visible.location !== BuiltInLocation) {
@@ -3488,6 +3494,19 @@ export var XPIProvider = {
           );
         if (!needsInstall) {
           // Same version and same manifest: nothing to re-register.
+          // Clear stale diagnostics from an earlier mismatch /
+          // shadow / failure that has since resolved, so the
+          // diagnostics page does not keep reporting a fixed
+          // problem as current.
+          Services.prefs.clearUserPref(
+            "tiefox.builtin.manifestMismatch." + id
+          );
+          Services.prefs.clearUserPref(
+            "tiefox.builtin.shadowedByProfileCopy." + id
+          );
+          Services.prefs.clearUserPref(
+            "tiefox.builtin.registrationFailed." + id
+          );
           // The kill switch is still honoured on this path so a
           // compromised bundled add-on can be stopped without
           // waiting for a browser update.
@@ -3523,6 +3542,9 @@ export var XPIProvider = {
           );
           Services.prefs.clearUserPref(
             "tiefox.builtin.manifestMismatch." + id
+          );
+          Services.prefs.clearUserPref(
+            "tiefox.builtin.registrationFailed." + id
           );
         }
         // Consent gate: built-in blockers fetch filter lists in the
