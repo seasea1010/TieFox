@@ -9,8 +9,20 @@ AccentButton等）製のセットアップ。成果物名は `TieFox-Setup-<vers
 （単一ファイル、自己完結、Windows App SDK同梱）。
 
 - ペイロード: ビルド時に `payload.zip`（中身に `tiefox.exe` または
-  `firefox.exe` を含むzip）を埋め込む。zip内のexeのあるフォルダを
-  インストール先へ展開する。
+  `firefox.exe` を含むzip）を、publish後の単体exeへオーバーレイとして
+  末尾に付ける（`append-payload.ps1`）。アセンブリ埋め込みにすると、
+  WinUI単体ファイル必須の `IncludeAllContentForSelfExtract` により
+  初回起動時にブラウザ本体サイズのzipまで `%TEMP%` へ展開されて
+  ウィンドウ表示が遅くなるため。オーバーレイは展開対象外で、
+  インストール実行時にだけ読まれる。zip内のexeのあるフォルダを
+  インストール先へ展開する。起動高速化としてReadyToRunも有効
+  （単体ファイル圧縮は起動時に展開コストが増えるため意図的に無効）。
+- 既存インストール検出: レジストリ（InstallLocation／DisplayVersion、
+  無ければインストール済みexeのファイルバージョン）とセットアップの
+  バージョンを比べ、新規／更新（現在版→新版表示・更新ボタン・完了も
+  更新文言）／同版（再インストール・修復）／ダウングレード（警告付き）／
+  バージョン不明（修復）に分岐する。既存インストールがある場合は
+  インストール先を固定し、別フォルダへの二重インストールを防ぐ。
 - 既定のインストール先: `%LOCALAPPDATA%\Programs\TieFox`（管理者権限不要）。
   参照ボタンで変更可。
 - デスクトップ／スタートメニューのショートカット、インストール後の起動は
@@ -28,7 +40,7 @@ AccentButton等）製のセットアップ。成果物名は `TieFox-Setup-<vers
 
 ビルド: 通常はGitHub Actions「Build Windows」
 （`.github/workflows/build-windows.yml`）が、本体ビルドと同じrunの中で
-そのrunの `TieFox-<version>-win64.zip` をペイロードとして埋め込み、
+そのrunの `TieFox-<version>-win64.zip` をペイロードとしてオーバーレイで付け、
 `TieFox-Setup-<version>.exe` としてArtifactへ出す（署名・SHA256SUMS・
 `--selftest` ゲート込み）。単体確認用に「Build Installer (Fluent)」
 （`.github/workflows/build-installer.yml`）もあり、手動実行で `version` と
