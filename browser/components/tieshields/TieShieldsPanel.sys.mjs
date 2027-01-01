@@ -614,7 +614,20 @@ function buildPanel(doc, win) {
     if (!site) {
       return;
     }
-    TieShieldsStore.setForSite(site, update, "panel");
+    if (!TieShieldsStore.setForSite(site, update, "panel")) {
+      // Rejected site key (e.g. a host shape the store does not
+      // accept): say so instead of reloading and looking applied.
+      console.error("TieShields: site update rejected for", site);
+      try {
+        Services.prompt.alert(
+          win,
+          "TieShields",
+          "このサイトの設定を保存できませんでした。"
+        );
+      } catch {}
+      refresh();
+      return;
+    }
     TieShieldsStore.applyToBrowser(win.gBrowser.selectedBrowser);
     refresh();
     if (reload) {
