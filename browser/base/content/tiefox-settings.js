@@ -477,3 +477,216 @@ refreshTor();
 if (location.hash === "#tor") {
   document.getElementById("tor")?.scrollIntoView();
 }
+
+// --- Phase 4: customization / Helium leftovers / everything else ---
+{
+  const { TieFoxPhase4, THEME_PRESETS } = ChromeUtils.importESModule(
+    "resource:///modules/TieFoxPhase4.sys.mjs"
+  );
+  const p4Error = e => {
+    $("p4-error").textContent = "失敗しました: " + (e?.message || e);
+  };
+  const boolPref = (id, pref, fallback) => {
+    let box = $(id);
+    box.checked = Services.prefs.getBoolPref(pref, fallback);
+    box.addEventListener("change", () =>
+      Services.prefs.setBoolPref(pref, box.checked)
+    );
+  };
+  try {
+    $("p4-layout").value = Services.prefs.getStringPref(
+      "tiefox.layout.mode",
+      "classic"
+    );
+    $("p4-layout-apply").addEventListener("click", () => {
+      try {
+        TieFoxPhase4.applyLayout($("p4-layout").value);
+        $("p4-layout-status").textContent = "適用しました";
+      } catch (e) {
+        p4Error(e);
+      }
+    });
+    $("p4-theme-apply").addEventListener("click", async () => {
+      try {
+        let css = THEME_PRESETS[$("p4-theme").value] || "";
+        let current = await TieFoxUserChrome.read("userChrome");
+        let marker = "/* tiefox-theme-preset */";
+        let base = current.includes(marker)
+          ? current.slice(0, current.indexOf(marker)).trimEnd()
+          : current;
+        await TieFoxUserChrome.write(
+          (base ? base + "\n" : "") + marker + "\n" + css + "\n",
+          "userChrome"
+        );
+        $("p4-theme-status").textContent =
+          "保存しました（再起動で反映）";
+      } catch (e) {
+        p4Error(e);
+      }
+    });
+    const renderWorkspaces = () => {
+      let active = TieFoxPhase4.activeWorkspaceId();
+      $("p4-workspaces").textContent = TieFoxPhase4.getWorkspaces()
+        .map(w => (w.id == active ? "● " : "○ ") + w.name)
+        .join("　");
+    };
+    renderWorkspaces();
+    $("p4-workspace-create").addEventListener("click", () => {
+      try {
+        let name = $("p4-workspace-name").value.trim();
+        if (!name) {
+          throw new Error("名前を入れてください");
+        }
+        TieFoxPhase4.createWorkspace(name);
+        $("p4-workspace-name").value = "";
+        renderWorkspaces();
+        $("p4-workspace-status").textContent =
+          "作成しました（コマンドパレットから切替）";
+      } catch (e) {
+        p4Error(e);
+      }
+    });
+    $("p4-hibernate").value = Services.prefs.getIntPref(
+      "tiefox.tabs.hibernateMinutes",
+      0
+    );
+    $("p4-hibernate-save").addEventListener("click", () => {
+      Services.prefs.setIntPref(
+        "tiefox.tabs.hibernateMinutes",
+        Math.max(0, Number($("p4-hibernate").value) || 0)
+      );
+    });
+    boolPref("p4-cookie-autodelete", "tiefox.cookies.autoDelete", false);
+    $("p4-cookie-keep").value = Services.prefs.getStringPref(
+      "tiefox.cookies.keepList",
+      ""
+    );
+    $("p4-cookie-save").addEventListener("click", () => {
+      Services.prefs.setStringPref(
+        "tiefox.cookies.keepList",
+        $("p4-cookie-keep").value
+      );
+    });
+    boolPref("p4-bangs", "tiefox.bangs.enabled", true);
+    $("p4-bangs-custom").value = Services.prefs.getStringPref(
+      "tiefox.bangs.custom",
+      "{}"
+    );
+    $("p4-bangs-save").addEventListener("click", () => {
+      try {
+        JSON.parse($("p4-bangs-custom").value || "{}");
+        Services.prefs.setStringPref(
+          "tiefox.bangs.custom",
+          $("p4-bangs-custom").value || "{}"
+        );
+        $("p4-bangs-status").textContent = "保存しました";
+      } catch (e) {
+        $("p4-bangs-status").textContent = "JSONとして読めません: " + e.message;
+      }
+    });
+    boolPref("p4-palette", "tiefox.palette.enabled", true);
+    boolPref("p4-gestures", "tiefox.gestures.enabled", false);
+    $("p4-doh").value = String(
+      Services.prefs.getIntPref("network.trr.mode", 5)
+    );
+    $("p4-doh-url").value = Services.prefs.getStringPref(
+      "network.trr.uri",
+      ""
+    );
+    $("p4-doh-save").addEventListener("click", () => {
+      let mode = Number($("p4-doh").value);
+      let uri = $("p4-doh-url").value.trim();
+      if (mode != 5 && uri && !uri.startsWith("https://")) {
+        $("p4-doh-status").textContent = "DoH URLはhttps://で始めてください";
+        return;
+      }
+      Services.prefs.setIntPref("network.trr.mode", mode);
+      if (uri) {
+        Services.prefs.setStringPref("network.trr.uri", uri);
+        Services.prefs.setStringPref("network.trr.custom_uri", uri);
+      }
+      $("p4-doh-status").textContent = "保存しました";
+    });
+    $("p4-proxy-type").value = String(
+      Services.prefs.getIntPref("network.proxy.type", 0)
+    );
+    $("p4-proxy-host").value = Services.prefs.getStringPref(
+      "network.proxy.http",
+      ""
+    );
+    $("p4-proxy-port").value = Services.prefs.getIntPref(
+      "network.proxy.http_port",
+      8080
+    );
+    $("p4-proxy-pac").value = Services.prefs.getStringPref(
+      "network.proxy.autoconfig_url",
+      ""
+    );
+    $("p4-proxy-save").addEventListener("click", () => {
+      let type = Number($("p4-proxy-type").value);
+      Services.prefs.setIntPref("network.proxy.type", type);
+      let host = $("p4-proxy-host").value.trim();
+      let port = Number($("p4-proxy-port").value) || 8080;
+      if (host) {
+        for (let kind of ["http", "ssl", "socks"]) {
+          Services.prefs.setStringPref("network.proxy." + kind, host);
+          Services.prefs.setIntPref("network.proxy." + kind + "_port", port);
+        }
+        Services.prefs.setBoolPref("network.proxy.share_proxy_settings", true);
+      }
+      if ($("p4-proxy-pac").value.trim()) {
+        Services.prefs.setStringPref(
+          "network.proxy.autoconfig_url",
+          $("p4-proxy-pac").value.trim()
+        );
+      }
+      $("p4-proxy-status").textContent = "保存しました";
+    });
+    boolPref("p4-tidespeed", "tiefox.tidespeed.enabled", false);
+    boolPref("p4-tidespeed-auto", "tiefox.tidespeed.autoDelegate", false);
+    $("p4-tidespeed-url").value = Services.prefs.getStringPref(
+      "tiefox.tidespeed.apiUrl",
+      "http://127.0.0.1:9999"
+    );
+    $("p4-tidespeed-token").value = Services.prefs.getStringPref(
+      "tiefox.tidespeed.apiToken",
+      ""
+    );
+    $("p4-tidespeed-ext").value = Services.prefs.getStringPref(
+      "tiefox.tidespeed.extensions",
+      ""
+    );
+    $("p4-tidespeed-min").value = Services.prefs.getIntPref(
+      "tiefox.tidespeed.minBytes",
+      0
+    );
+    $("p4-tidespeed-save").addEventListener("click", () => {
+      Services.prefs.setStringPref(
+        "tiefox.tidespeed.apiUrl",
+        $("p4-tidespeed-url").value.trim() || "http://127.0.0.1:9999"
+      );
+      Services.prefs.setStringPref(
+        "tiefox.tidespeed.apiToken",
+        $("p4-tidespeed-token").value
+      );
+      Services.prefs.setStringPref(
+        "tiefox.tidespeed.extensions",
+        $("p4-tidespeed-ext").value
+      );
+      Services.prefs.setIntPref(
+        "tiefox.tidespeed.minBytes",
+        Math.max(0, Number($("p4-tidespeed-min").value) || 0)
+      );
+      $("p4-tidespeed-status").textContent = "保存しました";
+    });
+    boolPref("p4-protocols", "tiefox.protocols.enabled", true);
+    // Developer-credit egg: searching the developer name in settings.
+    $("settings-search").addEventListener("input", event => {
+      if (event.target.value.trim() == "seasea1010") {
+        TieFoxEasterEggs.unlock("developer-credit", window);
+      }
+    });
+  } catch (e) {
+    p4Error(e);
+  }
+}
