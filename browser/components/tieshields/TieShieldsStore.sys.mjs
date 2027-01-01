@@ -131,12 +131,19 @@ function unwrapRedirectorURL(uri) {
       ? /^\/c\/s\/(.+)$/.exec(url.pathname)
       : null);
   if (ampMatch) {
-    return "https://" + ampMatch[1] + url.search;
+    // The captured tail becomes the new authority+path; only
+    // accept a plain host[/path] shape so a crafted cache URL
+    // cannot smuggle userinfo ("@evil") or backslashes into it.
+    let tail = ampMatch[1];
+    if (/^[a-z0-9.-]+(?::\d+)?(?:\/[^\s\\]*)?$/i.test(tail)) {
+      return "https://" + tail + url.search;
+    }
+    return null;
   }
-  if (/\/amp\/?$/.test(url.pathname)) {
-    url.pathname = url.pathname.replace(/\/amp\/?$/, "/");
-    return url.href;
-  }
+  // No blind "/amp/" suffix stripping: plenty of real pages live
+  // under /amp/ paths, and Brave's de-AMP keys off the canonical
+  // link, which a channel observer cannot see. AMP cache URLs
+  // above are the unambiguous case.
   return null;
 }
 
@@ -253,6 +260,16 @@ export const TieShieldsStore = {
         } finally {
           applyingTieblockUpdate = false;
         }
+      },
+    });
+    // The JSON pref is inspectable/editable in about:config and
+    // may be changed by Sync; without invalidation the in-memory
+    // cache would silently overwrite such changes on next save.
+    // Our own _save() also fires this: dropping the cache and
+    // re-reading the pref we just wrote is harmless.
+    Services.prefs.addObserver(PREF_SITE_SETTINGS, {
+      observe: () => {
+        this._cache = null;
       },
     });
     this._schedulePauseExpiry();
@@ -467,12 +484,25 @@ export const TieShieldsStore = {
       };
     }
     let data = this._load();
-    let merged = sanitizeSiteEntry({
+    let raw = {
       ...(data.sites[site] || {}),
       ...(update || {}),
       updatedAt: Date.now(),
       source: SOURCES.has(source) ? source : "panel",
-    });
+    };
+    // Turning the master switch back on must actually turn shields
+    // on: a stored preset "off" (from the ads dropdown) otherwise
+    // forces enabled=false in sanitizeSiteEntry and the panel
+    // toggle looks dead. An explicit preset in the same update
+    // still wins.
+    if (
+      update?.enabled === true &&
+      !("preset" in update) &&
+      raw.preset == "off"
+    ) {
+      raw.preset = "standard";
+    }
+    let merged = sanitizeSiteEntry(raw);
     // A site back at pure defaults leaves no trace in the store.
     let isDefault =
       merged.enabled &&
@@ -563,7 +593,17 @@ export const TieShieldsStore = {
         .split(",")
         .map(d => d.trim())
         .filter(Boolean);
-      let wantExempt = entry.effectiveEnabled && !entry.fingerprinting;
+      // Shields down means down: the fingerprinting exemption
+      // applies whenever the user turned fingerprinting off OR
+      // shields are off for the site. (Previously shields-off
+      // removed the exemption, so resistFingerprinting kept
+      // applying to a site the user had fully excepted.)
+      // Only for sites with a stored entry, so turning shields
+      // off globally cannot grow the exemption pref with every
+      // site ever visited.
+      let wantExempt =
+        !entry.isDefault &&
+        (!entry.effectiveEnabled || !entry.fingerprinting);
       let has = exempted.includes(entry.site);
       if (wantExempt && !has) {
         exempted.push(entry.site);
@@ -579,33 +619,40 @@ export const TieShieldsStore = {
     }
     let principal = browser.contentPrincipal;
     if (principal?.isContentPrincipal) {
+      // Shields down restores the defaults for the permission-
+      // backed modes too: a stored block-all cookie mode must not
+      // keep breaking a site after the user turned shields off
+      // for it (the panel's own "try shields down" advice).
+      // Turning shields back on reapplies the stored modes.
+      let cookieMode = entry.effectiveEnabled ? entry.cookies : "default";
+      let httpsMode = entry.effectiveEnabled ? entry.https : "default";
       try {
-        if (entry.cookies == "block-all") {
+        if (cookieMode == "block-all") {
           Services.perms.addFromPrincipal(
             principal,
             "cookie",
             Services.perms.DENY_ACTION
           );
-        } else if (entry.cookies == "allow-all") {
+        } else if (cookieMode == "allow-all") {
           Services.perms.addFromPrincipal(
             principal,
             "cookie",
             Services.perms.ALLOW_ACTION
           );
-        } else if (entry.cookies == "default") {
+        } else if (cookieMode == "default") {
           Services.perms.removeFromPrincipal(principal, "cookie");
         }
         // "block-third" is the global default behaviour
         // (cookieBehavior=5, partition foreign); there is no
         // per-site permission that tightens only third parties,
         // so it intentionally leaves the permission untouched.
-        if (entry.https == "dont-upgrade") {
+        if (httpsMode == "dont-upgrade") {
           Services.perms.addFromPrincipal(
             principal,
             "https-only-load-insecure",
             Services.perms.ALLOW_ACTION
           );
-        } else if (entry.https == "default" || entry.https == "upgrade") {
+        } else if (httpsMode == "default" || httpsMode == "upgrade") {
           Services.perms.removeFromPrincipal(
             principal,
             "https-only-load-insecure"
