@@ -6028,6 +6028,55 @@
  },
  {
   "file": "browser/browser/preferences/preferences.ftl",
+  "key": "tieshields-cosmetic",
+  "ja": "tieshields-cosmetic =\n    .label = コスメティックフィルタでページ要素を隠す\n    .description = カスタムフィルタとフィルタ購読の要素非表示ルールを、Tieblock Origin に加えて適用します。",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/preferences/preferences.ftl",
+  "key": "tieshields-scriptlets",
+  "ja": "tieshields-scriptlets =\n    .label = フィルタリストのスクリプトレットを実行する\n    .description = フィルタルールで指定された小さな追跡防止スクリプトを挿入します。これができるのは、購読したリストと自分で書いたリストだけです。",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/preferences/preferences.ftl",
+  "key": "tieshields-cname",
+  "ja": "tieshields-cname =\n    .label = CNAME で隠れたトラッカーを暴く\n    .description = ファーストパーティのサブドメインが密かにトラッカーを指していないか確認し、そうならブロックします。プロキシや Tor の背後では自動でオフになります。",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/preferences/preferences.ftl",
+  "key": "tieshields-debounce",
+  "ja": "tieshields-debounce =\n    .label = トラッキング URL を自動でリダイレクトする\n    .description = 既知のバウンス型トラッカーのリダイレクトを飛ばして、直接目的地へ進みます。",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/preferences/preferences.ftl",
+  "key": "tieshields-deamp",
+  "ja": "tieshields-deamp =\n    .label = AMP ページを自動でリダイレクトする\n    .description = AMP 版ではなく、発行元の元のページを開きます。",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/preferences/preferences.ftl",
+  "key": "tieshields-social",
+  "ja": "tieshields-social =\n    .label = ソーシャルメディアの埋め込みをブロックする\n    .description = 埋め込みソーシャルウィジェット（いいね／共有ボタンや埋め込み投稿）を隠します。",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/preferences/preferences.ftl",
+  "key": "tieshields-adblock-only",
+  "ja": "tieshields-adblock-only =\n    .label = 広告ブロックのみモード\n    .description = 広告とトラッカーのブロックは維持し、farbling、CNAME の暴き、その他の高度なプライバシー層を切って、サイト互換性を最大にします。",
+  "add": true,
+  "reason": "TieFox独自文字列。ja梱包に無くen-USフォールバックも無いため空ラベルになるのでjaメッセージを追加"
+ },
+ {
+  "file": "browser/browser/preferences/preferences.ftl",
   "key": "tiefox-language-download-enabled",
   "ja": "tiefox-language-download-enabled =\n    .label = 言語パックの一覧取得とダウンロードを許可する\n    .description = オンにすると、利用可能な言語の一覧をMozillaのサーバーから取得します。オフの間は言語まわりの通信をしません。",
   "add": true,
