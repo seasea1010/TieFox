@@ -38,6 +38,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   TieFoxUserChrome: "resource:///modules/TieFoxUserChrome.sys.mjs",
   TieFoxEasterEggs: "resource:///modules/TieFoxEasterEggs.sys.mjs",
   TieFoxTor: "resource:///modules/TieFoxTor.sys.mjs",
+  TieFoxPhase4: "resource:///modules/TieFoxPhase4.sys.mjs",
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   TieShieldsPanel:
     "moz-src:///browser/components/tieshields/TieShieldsPanel.sys.mjs",
@@ -242,8 +243,7 @@ function enforcePreConsentShutdown() {
 // filter fetches the consent text said would not happen. Cookie
 // Switcher does no background communication and is released once the
 // welcome completes. Re-checked at every startup (not one-shot), so
-// granting updates/security-lists consent later (re-running the
-// welcome, or about:config) + restart also releases it, and
+// enabling updates later in settings + restart also releases it, and
 // a pre-consent profile re-holds Tieblock even if a previous run's
 // hold was lost. Manually enabling a held add-on in about:addons
 // clears its hold (see the addon listener below).
@@ -823,6 +823,11 @@ const INIT_STEPS = [
     // so a restored Tor-container tab can never silently go direct.
     run: () => lazy.TieFoxTor.init(),
   },
+  {
+    id: "phase4",
+    label: "カスタマイズ（ワークスペース/!bangs/パレット等）",
+    run: () => lazy.TieFoxPhase4.init(),
+  },
 ];
 
 export const TieFoxInit = {
@@ -880,6 +885,7 @@ export const TieFoxInit = {
     }
     try {
       lazy.TieFoxTor.initWindow(win);
+      lazy.TieFoxPhase4.initWindow(win);
     } catch (e) {
       recordFailure("tor-window", "Torウィンドウ配線", e);
     }
