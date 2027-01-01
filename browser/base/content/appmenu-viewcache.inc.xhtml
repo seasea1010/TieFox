@@ -69,7 +69,7 @@
                      command="Tools:PrivateBrowsing"/>
       <toolbarbutton id="appMenu-new-tor-window-button"
                      class="subviewbutton"
-                     label="Torを使う新しいプライベートウィンドウ"
+                     data-l10n-id="appmenuitem-new-tor-window"
                      key="key_tiefoxTor"
                      command="Tools:TieFoxTor"/>
       <toolbarseparator/>
@@ -654,8 +654,7 @@
             </hbox>
             <label id="sync-description-text"
                   class="sync-setup-description"
-                  data-l10n-id="appmenuitem-fxa-sync-off-description"
-                  crop="end"/>
+                  data-l10n-id="appmenuitem-fxa-sync-off-description"/>
             <toolbarbutton id="PanelUI-fxa-menu-setup-sync-button"
                     class="subviewbutton"
                     data-l10n-id="appmenu-fxa-setup-sync-new"/>
@@ -709,7 +708,7 @@
                   <image class="PanelUI-fxa-menu-relay-button ctaMenuLogo" role="presentation" />
                   <label id="fxa-menu-header-title" crop="end" data-l10n-id="appmenuitem-relay-title" />
                 </hbox>
-                <label id="cta-menu-header-description" crop="end" data-l10n-id="appmenuitem-services-relay-description" />
+                <label id="cta-menu-header-description" data-l10n-id="appmenuitem-services-relay-description" />
               </vbox>
             </toolbarbutton>
           </vbox>
@@ -717,14 +716,14 @@
       <!-- updateCTAPanel will control if we show this panel -->
       <vbox id="PanelUI-fxa-cta-menu" hidden="true">
         <toolbarseparator id="PanelUI-products-separator" />
-        <label crop="end" class="subview-subheader" data-l10n-id="appmenu-other-protection-header2" />
+        <label class="subview-subheader" data-l10n-id="appmenu-other-protection-header2" />
         <toolbarbutton id="PanelUI-fxa-menu-monitor-button" class="fxa-cta-button subviewbutton subviewbutton-iconic">
           <vbox flex="1">
             <hbox align="center">
               <image class="PanelUI-fxa-menu-monitor-button ctaMenuLogo" role="presentation" />
               <label id="fxa-menu-header-title" crop="end" data-l10n-id="appmenuitem-monitor-title" />
             </hbox>
-            <label id="cta-menu-header-description" crop="end" data-l10n-id="appmenuitem-monitor-description" />
+            <label id="cta-menu-header-description" data-l10n-id="appmenuitem-monitor-description" />
           </vbox>
         </toolbarbutton>
         <toolbarbutton id="PanelUI-fxa-menu-relay-button" class="fxa-cta-button subviewbutton subviewbutton-iconic">
@@ -733,7 +732,7 @@
               <image class="PanelUI-fxa-menu-relay-button ctaMenuLogo" role="presentation" />
               <label id="fxa-menu-header-title" crop="end" data-l10n-id="appmenuitem-relay-title" />
             </hbox>
-            <label id="cta-menu-header-description" crop="end" data-l10n-id="appmenuitem-relay-description" />
+            <label id="cta-menu-header-description" data-l10n-id="appmenuitem-relay-description" />
           </vbox>
         </toolbarbutton>
         <toolbarbutton id="PanelUI-fxa-menu-vpn-button" class="fxa-cta-button subviewbutton subviewbutton-iconic">
@@ -742,7 +741,7 @@
               <image class="PanelUI-fxa-menu-vpn-button ctaMenuLogo" role="presentation" />
               <label id="fxa-menu-header-title" crop="end" data-l10n-id="appmenuitem-vpn-title" />
             </hbox>
-            <label id="cta-menu-header-description" crop="end" data-l10n-id="appmenuitem-vpn-description-2" />
+            <label id="cta-menu-header-description" data-l10n-id="appmenuitem-vpn-description-2" />
           </vbox>
         </toolbarbutton>
       </vbox>
