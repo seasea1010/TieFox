@@ -12,3 +12,5 @@ firefox-appdir = "browser"
 ["test_tiefox_phase4.js"]
 
 ["test_tiefox_chrome_ext.js"]
+
+["test_tiefox_builtin_guard.js"]
