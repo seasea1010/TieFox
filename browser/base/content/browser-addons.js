@@ -1608,7 +1608,23 @@ var gXPInstallObserver = {
           }
 
           let messageString;
-          if (
+          if (install.error == AddonManager.ERROR_BUILTIN_ADDON_PROTECTED) {
+            // TieFox built-in protection: same-ID installs over a
+            // bundled add-on (Tieblock Origin, uBlock Origin, Cookie
+            // Switcher, ...) are refused. Say so plainly instead of
+            // the generic corrupt/incompatible message. Hardcoded
+            // Japanese like the other TieFox extension UI strings
+            // (a new Fluent id would fail the ja missing-check,
+            // which has no en-US fallback in the ja build).
+            messageString =
+              `「${install.name || install.id || "この拡張機能"}」は` +
+              `TieFoxの標準搭載拡張（組み込み）と` +
+              `同じIDのため、導入できませんでした。` +
+              `標準搭載拡張はブラウザ本体と一緒に更新され、削除は` +
+              `できません（無効化はできます）。` +
+              `同IDのXPIで上書きすることは、署名の有無や` +
+              `バージョンにかかわらず許可されていません。`;
+          } else if (
             install.addon &&
             !Services.policies.mayInstallAddon(install.addon)
           ) {
