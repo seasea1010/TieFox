@@ -11,12 +11,10 @@ pref("startup.homepage_welcome_url.additional", "");
 pref("app.update.interval", 86400); // 24 hours
 // Give the user x seconds to react before showing the big UI. default=24 hours
 pref("app.update.promptWaitTime", 86400);
-// URL user can browse to manually if for some reason all update installation
-// attempts fail.
-pref("app.update.url.manual", "https://nightly.mozilla.org");
-// A default value for the "More information about this update" link
-// supplied in the "An update is available" page of the update wizard.
-pref("app.update.url.details", "https://nightly.mozilla.org");
+// app.update.url.manual / .details are set to the TieFox site
+// below (search "tiefox.pages.dev/wiki/install.html"); do not
+// re-add the upstream nightly.mozilla.org values here, they were
+// dead defaults overridden later in this same file.
 
 // The number of days a binary is permitted to be old
 // without checking for an update.  This assumes that
