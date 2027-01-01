@@ -13,7 +13,30 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <!-- Required by the Windows App SDK single-file validation
+         (WindowsAppSDKSingleFileVerifyConfiguration errors without
+         it): the whole bundle is extracted to %TEMP% on first launch
+         of each version. That is exactly why the browser payload
+         must NOT be inside the bundle: the workflows append
+         payload.zip as an overlay after publish (see
+         tiefox/installer/append-payload.ps1 and Payload in
+         Program.cs), so extraction only covers the runtime/WinUI
+         part, not the ~browser-sized payload. -->
     <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <!-- Pre-JIT the runtime/WinUI assemblies: WinUI startup is
+         JIT-heavy, and this is the standard WinUI publish profile
+         setting. -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <PublishReadyToRunUseCrossgen2>true</PublishReadyToRunUseCrossgen2>
+    <!-- Compression would shrink the download but the runtime then
+         has to decompress every assembly (incl. the R2R images) at
+         startup, which is the opposite of a fast first window.
+         Keep it off on purpose. -->
+    <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
+    <!-- The setup UI is Japanese only; shipping every culture's
+         satellite assemblies just adds files to the first-launch
+         extraction. -->
+    <SatelliteResourceLanguages>ja;en-US</SatelliteResourceLanguages>
     <EnableMsixTooling>true</EnableMsixTooling>
     <ApplicationIcon>tiefox.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -29,6 +52,18 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="Assets\tai.png"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <!-- Fallback for local/dev publishes only: if a payload.zip is
+         dropped next to the project it is embedded and Payload.Open
+         reads it from the assembly. The release workflows must NOT
+         place payload.zip here (they assert this), because an
+         embedded payload lands in the single-file bundle and gets
+         extracted to %TEMP% on every first launch. -->
     <EmbeddedResource Include="payload.zip" Condition="Exists('payload.zip')" LogicalName="payload.zip" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The setup's own IL is tiny, so JIT-ing it costs nothing;
+         excluding it also stops crossgen from copying an embedded
+         payload resource (dev fallback above) into an R2R image. -->
+    <PublishReadyToRunExclude Include="TieFoxSetup.dll" />
   </ItemGroup>
 </Project>
