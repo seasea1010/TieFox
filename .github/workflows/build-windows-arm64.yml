@@ -157,7 +157,7 @@ jobs:
             if [ -e "$p" ]; then echo "present: $p"; else echo "::error::required toolchain piece missing: $p"; missing=1; fi
           done
           if [ -x mozbuild/clang/bin/clang-cl.exe ]; then echo "clang: mozbuild/clang (bootstrap)"; elif [ -x "/c/Program Files/LLVM/bin/clang.exe" ]; then echo "clang: preinstalled LLVM"; else echo "::error::no clang found (neither bootstrap nor preinstalled LLVM)"; missing=1; fi
-          if [ "${BOOTSTRAP_OK:-}" = "1" ]; then echo "toolchain source: mach bootstrap + pinned manual fetch (dxc/WindowsAppSDK/wasi sysroot)"; else echo "::warning::toolchain source: pinned manual fetch fallback only (mach bootstrap failed earlier)"; fi
+          if [ "${BOOTSTRAP_OK:-}" = "1" ]; then echo "toolchain source: mach bootstrap + pinned manual fetch (dxc/WindowsAppSDK/wasi sysroot)"; else echo "NOTE: toolchain source: pinned manual fetch fallback only (mach bootstrap failed earlier)"; fi
           test "$missing" = 0
       - name: Bundle uBlock Origin as built-in add-on (before build)
         shell: bash
@@ -366,7 +366,7 @@ jobs:
           # content/tiefox-extensions/<name>/ or they cannot reach
           # browser/omni.ja. Warning + listing only here; the omni.ja
           # check below is the authoritative failure.
-          for x in tieblock ublock cookie; do f="obj-tiefox-win64-aarch64/dist/bin/browser/chrome/browser/content/tiefox-extensions/$x/manifest.json"; if [ -f "$f" ]; then echo "built-in add-on loose in dist/bin: $f ($(find "$(dirname "$f")" -type f | wc -l) files)"; else echo "::warning::built-in add-on loose file not at expected path: $f"; find obj-tiefox-win64-aarch64/dist/bin -path '*tiefox-extensions*' -name manifest.json; ls obj-tiefox-win64-aarch64/dist/bin/browser/chrome/browser/content/ 2>/dev/null || true; ls obj-tiefox-win64-aarch64/dist/bin/browser/chrome/browser/builtin-addons/ 2>/dev/null || true; fi; done
+          for x in tieblock ublock cookie; do f="obj-tiefox-win64-aarch64/dist/bin/browser/chrome/browser/content/tiefox-extensions/$x/manifest.json"; if [ -f "$f" ]; then echo "built-in add-on loose in dist/bin: $f ($(find "$(dirname "$f")" -type f | wc -l) files)"; else echo "NOTE: built-in add-on loose file not at expected path: $f"; find obj-tiefox-win64-aarch64/dist/bin -path '*tiefox-extensions*' -name manifest.json; ls obj-tiefox-win64-aarch64/dist/bin/browser/chrome/browser/content/ 2>/dev/null || true; ls obj-tiefox-win64-aarch64/dist/bin/browser/chrome/browser/builtin-addons/ 2>/dev/null || true; fi; done
           time ./mach package
           # omni.ja only exists after packaging (loose chrome before):
           # locate it in the staged tree and verify built-ins + ja.
@@ -476,6 +476,11 @@ jobs:
           $lines | Set-Content SHA256SUMS.txt -Encoding ascii
           Get-Content SHA256SUMS.txt
           Pop-Location
+      - name: Verify final artifacts
+        shell: bash
+        run: |
+          python3 tiefox/release/verify_artifacts.py obj-tiefox-win64-aarch64/dist \
+            --version "$TIEFOX_VERSION" --require installer,zip
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
