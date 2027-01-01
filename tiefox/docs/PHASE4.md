@@ -15,7 +15,7 @@ userChrome.css公式エディタ（Phase 1）、ftp/ftps（再実装済み）。
 - 一時コンテナ（Ctrl+Alt+T、閉じたらデータごと削除）
 - cookie自動削除（サイト単位、保持リスト、遅延＋再確認）
 - DoH UI / プロキシUI（TieFox設定内）
-- コマンドパレット（Ctrl+Shift+P、全コマンド＋ワークスペース）
+- コマンドパレット（Ctrl+Alt+P、全コマンド＋ワークスペース）
 - !bangs（組み込み約35件＋カスタムJSON、ローカル処理）
 - userChromeテーマプリセット
 - レイアウト切替（Classic/Compact/Vertical/Vertical Compact/Frameless）
