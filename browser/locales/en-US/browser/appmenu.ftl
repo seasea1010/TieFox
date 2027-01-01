@@ -25,6 +25,11 @@ appmenuitem-new-window =
     .label = New Window
 appmenuitem-new-private-window =
     .label = New Private Window
+# TieFox: Tor private window. Keep the label short: the app menu panel has a
+# fixed width and the Alt+Shift+N shortcut is shown next to the label, so a
+# longer wording gets ellipsised (ja label is "Torプライベートウィンドウ").
+appmenuitem-new-tor-window =
+    .label = New Tor Private Window
 appmenuitem-history =
   .label = History
 appmenuitem-tab-groups =
