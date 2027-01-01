@@ -14,7 +14,9 @@
   --panel-banner-item-update-supported-bgcolor: light-dark(#2ac3a2, #54ffbd);
   --panel-banner-item-info-icon-bgcolor: light-dark(#0090ed, #80ebff);
 
-  --menu-panel-width: 22.35em;
+  /* TieFox: widened from 22.35em. Japanese menu labels plus their shortcut
+   * text (e.g. the Tor private window item) did not fit and were ellipsised. */
+  --menu-panel-width: 23.85em;
   --menu-panel-width-wide: 29em;
 
   --panel-header-info-icon-padding: 4px;
@@ -500,7 +502,8 @@ menupopup[emptyplacesresult] > .hide-if-empty-places-result {
  * as if it was a standard panelview opened from the app menu. */
 #report-broken-site-popup-mainView[mainview],
 #PanelUI-fxa {
-  width: 22.5em;
+  /* TieFox: widened from 22.5em, see --menu-panel-width above. */
+  width: 24em;
 }
 
 :where(#customizationui-widget-multiview) panelview:not([extension]) {
