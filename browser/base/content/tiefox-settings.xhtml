@@ -202,8 +202,9 @@
           <span class="status" id="p4-layout-status"></span>
         </p>
         <p>
-          <label>テーマプリセット（userChrome.cssへ追記）
+          <label>テーマプリセット
             <select id="p4-theme">
+              <option value="material">Material（標準搭載・UI全部・即時反映）</option>
               <option value="tieRed">タイレッド</option>
               <option value="navy">ネイビー</option>
               <option value="paper">ペーパー</option>
@@ -212,8 +213,27 @@
               <option value="roundTabs">丸いタブ</option>
             </select>
           </label>
-          <button class="secondary" id="p4-theme-apply">適用（再起動で反映）</button>
+          <button class="secondary" id="p4-theme-apply">適用</button>
           <span class="status" id="p4-theme-status"></span>
+        </p>
+        <p id="p4-material-options">
+          <label>Materialの種色（ダイナミックカラー）
+            <input type="color" id="p4-material-seed" value="#6750a4" />
+          </label>
+          <label>
+            <input type="checkbox" id="p4-material-dynamic" />
+            色をゆっくり回す
+          </label>
+          <label>回転速度
+            <select id="p4-material-rotate">
+              <option value="1">1分で1度</option>
+              <option value="5">5分で1度</option>
+              <option value="15">15分で1度</option>
+              <option value="60">60分で1度</option>
+              <option value="0">回さない</option>
+            </select>
+          </label>
+          <span class="small">タブ・ツールバー・設定・アドオン・新しいタブ・ウェルカム・TieShieldsなどUI全部に効きます。Webサイト自体の見た目は変えません。</span>
         </p>
         <h3>ワークスペース</h3>
         <p id="p4-workspaces"></p>

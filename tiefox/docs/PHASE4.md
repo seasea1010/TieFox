@@ -18,6 +18,7 @@ userChrome.css公式エディタ（Phase 1）、ftp/ftps（再実装済み）。
 - コマンドパレット（Ctrl+Alt+P、全コマンド＋ワークスペース）
 - !bangs（組み込み約35件＋カスタムJSON、ローカル処理）
 - userChromeテーマプリセット
+- 標準搭載Materialテーマ（UI全部・内部ページ全部・自作SVGアイコン・ダイナミックカラー回転。詳細は MATERIAL-THEME.md）
 - レイアウト切替（Classic/Compact/Vertical/Vertical Compact/Frameless）
 - マウスジェスチャー（右ドラッグ、既定オフ）
 - ダウンロード＋Tidespeed連携（手動委譲＋条件付き自動委譲、REST

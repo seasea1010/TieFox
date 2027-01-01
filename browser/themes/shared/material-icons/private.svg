@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- TieFox Material theme icon "private": original geometric artwork drawn for
+     TieFox in a Material Design style (24x24 grid, rounded joins). Not copied
+     from any icon set. MPL-2.0. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="context-fill" stroke="context-stroke">
+  <g fill-rule="evenodd"><path d="M12 3a7 7 0 0 1 7 7c0 1.6-.5 3-1.4 4.2L20 20H4l2.4-5.8A7 7 0 0 1 12 3zm-3.2 8A1.8 1.8 0 1 0 8.8 14.6 1.8 1.8 0 0 0 8.8 11zm6.4 0a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z"/></g>
+</svg>

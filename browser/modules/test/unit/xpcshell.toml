@@ -71,3 +71,5 @@ head =  "../../../../toolkit/components/enterprisepolicies/tests/xpcshell/head.j
 firefox-appdir = "browser"
 
 ["test_discovery.js"]
+
+["test_TieFoxMaterialTheme.js"]

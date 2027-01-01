@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- TieFox Material theme icon "trash": original geometric artwork drawn for
+     TieFox in a Material Design style (24x24 grid, rounded joins). Not copied
+     from any icon set. MPL-2.0. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="context-fill" stroke="context-stroke">
+  <g fill-rule="evenodd"><path d="M9 3h6l1 2h5v2H3V5h5zm-3 6h12l-1 12H7z"/></g>
+</svg>

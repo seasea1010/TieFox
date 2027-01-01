@@ -506,8 +506,53 @@ if (location.hash === "#tor") {
         p4Error(e);
       }
     });
+    // Material is the built-in theme, not a userChrome snippet:
+    // reflect the current selection and wire its dynamic-colour
+    // controls. Selecting any other preset deselects Material.
+    const { TieFoxMaterialTheme } = ChromeUtils.importESModule(
+      "resource:///modules/TieFoxMaterialTheme.sys.mjs"
+    );
+    if (TieFoxMaterialTheme.isSelected()) {
+      $("p4-theme").value = "material";
+    }
+    $("p4-material-seed").value = Services.prefs.getStringPref(
+      "tiefox.theme.material.seed",
+      "#6750a4"
+    );
+    $("p4-material-dynamic").checked = Services.prefs.getBoolPref(
+      "tiefox.theme.material.dynamic",
+      true
+    );
+    $("p4-material-rotate").value = String(
+      Services.prefs.getIntPref("tiefox.theme.material.rotateMinutes", 5)
+    );
+    $("p4-material-seed").addEventListener("input", () => {
+      Services.prefs.setStringPref(
+        "tiefox.theme.material.seed",
+        $("p4-material-seed").value
+      );
+    });
+    $("p4-material-dynamic").addEventListener("change", () => {
+      Services.prefs.setBoolPref(
+        "tiefox.theme.material.dynamic",
+        $("p4-material-dynamic").checked
+      );
+    });
+    $("p4-material-rotate").addEventListener("change", () => {
+      Services.prefs.setIntPref(
+        "tiefox.theme.material.rotateMinutes",
+        Number($("p4-material-rotate").value) || 0
+      );
+    });
     $("p4-theme-apply").addEventListener("click", async () => {
       try {
+        if ($("p4-theme").value === "material") {
+          TieFoxMaterialTheme.select();
+          $("p4-theme-status").textContent =
+            "Materialテーマを適用しました（UI全部・再起動不要）";
+          return;
+        }
+        TieFoxMaterialTheme.deselect();
         let css = THEME_PRESETS[$("p4-theme").value] || "";
         let current = await TieFoxUserChrome.read("userChrome");
         let marker = "/* tiefox-theme-preset */";

@@ -1,0 +1,369 @@
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml">
+  <head>
+    <meta http-equiv="Content-Security-Policy" content="default-src chrome: resource:; object-src 'none'" />
+    <meta name="color-scheme" content="light dark" />
+    <title>TieFox 設定</title>
+    <link rel="stylesheet" href="chrome://browser/content/tiefox.css" />
+  </head>
+  <body>
+    <main>
+      <h1>TieFox 設定</h1>
+      <p class="lead">サイトアクセス制限、userChrome.css、Torウィンドウの設定です。</p>
+      <p><input type="search" id="settings-search" placeholder="設定を検索" aria-label="設定を検索" /></p>
+
+      <section class="card" id="section-site-restriction" data-search="サイト アクセス 制限 ブロック ドメイン site restriction block domain">
+        <h2>サイトアクセス制限</h2>
+        <p>
+          ここに書いたドメインは、サブドメインも含めて開けなくなります。
+          既定では空で、何も制限されません。1行に1ドメインで書いてください
+          （例: example.com）。制限を解除するには、ここでそのドメインを消して保存します。
+          ブロック画面からその場で開く方法はありません。
+        </p>
+        <textarea id="restriction-domains" aria-label="制限するドメイン" placeholder="example.com"></textarea>
+        <div class="row">
+          <button id="restriction-save">保存</button>
+          <span class="status" id="restriction-status"></span>
+        </div>
+        <p class="error" id="restriction-error"></p>
+      </section>
+
+      <section class="card" id="section-userchrome" data-search="userchrome css カスタマイズ 見た目 テーマ usercontent">
+        <h2>userChrome.css（公式サポート）</h2>
+        <p>
+          ブラウザの見た目をCSSで自由に変えられます。保存したCSSは
+          次回起動時から反映されます。CSSのみで、スクリプトは実行されません。
+          壊れたCSSで起動しづらくなった場合は、まず下の「バックアップから復元」を試してください。
+          それでも直らなければ、Shiftキーを押しながら起動するトラブルシューティングモード
+          （<a href="about:support">about:support</a> からも入れて、CSSは読み込まれません）で起動するか、
+          プロファイルの chrome フォルダにある userChrome.css を削除してください。
+        </p>
+        <label class="check">
+          <input type="checkbox" id="userchrome-enabled" />
+          userChrome.css / userContent.css を有効にする
+        </label>
+        <p class="small" id="userchrome-path"></p>
+        <div class="row">
+          <button class="secondary" id="edit-userchrome">userChrome.css を編集</button>
+          <button class="secondary" id="edit-usercontent">userContent.css を編集</button>
+        </div>
+        <p><textarea class="code" id="userchrome-editor" aria-label="CSSエディタ" spellcheck="false"></textarea></p>
+        <div class="row">
+          <button id="userchrome-save">CSSを保存</button>
+          <button class="secondary" id="userchrome-restore">バックアップから復元</button>
+          <button class="secondary" id="userchrome-restart">再起動して反映</button>
+          <span class="status" id="userchrome-status"></span>
+        </div>
+        <p class="error" id="userchrome-warning"></p>
+      </section>
+
+
+      <section class="card" id="tor" data-search="tor トーア onion オニオン ブリッジ bridge 回路 匿名 プライベート">
+        <h2>Torウィンドウ</h2>
+        <p>
+          Torを使うプライベートウィンドウを開けます（Alt+Shift+N）。
+          <strong>Tor Browserと同等の匿名性ではありません。</strong>
+          指紋（画面サイズ・フォントなど）で個人を特定・リンクされる可能性が残り、
+          拡張機能の通信はTorを通らない場合があります。
+          身の安全が匿名性にかかる用途ではTor Browserを使ってください。
+          Torを使うこと自体は、回線事業者などから見える場合があります。
+        </p>
+        <label class="check">
+          <input type="checkbox" id="tor-consent" />
+          上の注意を理解したうえで、Torの利用に同意する
+        </label>
+        <label class="check">
+          <input type="checkbox" id="tor-enabled" />
+          Torウィンドウを有効にする
+        </label>
+        <p class="small">
+          同意と有効化の両方がオンになるまで、TorのダウンロードもTorネットワークへの接続も行いません。
+          Tor本体はTor Project公式のExpert Bundleを、SHA-256固定値で検証してから使います。
+          自動更新はせず、更新はTieFoxの更新で固定バージョンを上げたときに手動で取得し直す形です。
+        </p>
+        <div class="row">
+          <label>方式
+            <select id="tor-mode">
+              <option value="managed">TieFoxがTorを取得・起動する（Windows / Mac）</option>
+              <option value="external">自分で起動しているTorを使う（127.0.0.1）</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <label>SOCKSポート <input type="number" id="tor-socks-port" min="1" max="65535" /></label>
+          <label>制御ポート <input type="number" id="tor-control-port" min="1" max="65535" /></label>
+          <button class="secondary" id="tor-ports-save">ポートを保存</button>
+        </div>
+        <div class="row">
+          <button id="tor-open">Torウィンドウを開く</button>
+          <button class="secondary" id="tor-download">Torを取得／取得し直す</button>
+          <button class="secondary" id="tor-start">Torを起動</button>
+          <button class="secondary" id="tor-stop">Torを停止</button>
+          <button class="secondary" id="tor-remove">Tor本体を削除</button>
+        </div>
+        <p class="status" id="tor-status"></p>
+        <p class="error" id="tor-error"></p>
+        <h3>回路</h3>
+        <div class="row">
+          <button class="secondary" id="tor-circuits-refresh">回路を表示</button>
+          <button class="secondary" id="tor-new-circuit">新規回路</button>
+        </div>
+        <pre class="circuits" id="tor-circuits"></pre>
+        <h3>ブリッジ</h3>
+        <p>
+          Torへの接続自体を隠したい場合に使います。ブリッジ行は
+          bridges.torproject.org などで入手したものを1行に1件貼ってください
+          （obfs4 / snowflake / meek_lite / webtunnel / conjure / 通常ブリッジ対応）。
+        </p>
+        <label class="check">
+          <input type="checkbox" id="tor-bridge-enabled" />
+          ブリッジを使う
+        </label>
+        <textarea id="tor-bridge-lines" aria-label="ブリッジ行" placeholder="obfs4 192.0.2.1:443 FINGERPRINT cert=... iat-mode=0" spellcheck="false"></textarea>
+        <div class="row">
+          <button id="tor-bridge-save">ブリッジを保存</button>
+          <span class="status" id="tor-bridge-status"></span>
+        </div>
+        <h3>Tor内の検索エンジン</h3>
+        <p>
+          Torウィンドウのアドレスバー検索で使うエンジンです。初回にTorウィンドウを
+          開いたときに1回だけ選択を聞き、ここでいつでも変更できます。どれも
+          .onion経由で検索するため、検索語はTorの外へ出ません。
+          Torウィンドウを開いている間はプライベートウィンドウ共通の検索エンジンが
+          これに切り替わり、閉じると元に戻ります。
+        </p>
+        <div class="row">
+          <label>Tor内の検索エンジン
+            <select id="tor-search-engine">
+              <option value="duckduckgo">DuckDuckGo（通常WebをTor内で検索）</option>
+              <option value="ahmia">Ahmia（.onion検索・違法コンテンツを除外）</option>
+              <option value="torch">Torch（.onion検索・除外なし）</option>
+              <option value="haystak">Haystak（.onion検索・大きなインデックス）</option>
+              <option value="onionsearchengine">Onion Search Engine（.onion検索）</option>
+            </select>
+          </label>
+          <span class="status" id="tor-search-status"></span>
+        </div>
+        <label class="check">
+          <input type="checkbox" id="tor-onion-location" />
+          Onion-Locationがあるサイトで、Torウィンドウ内だけOnion版を開くか確認する
+        </label>
+        <p class="small">
+          .onionアドレスはTorウィンドウの中でのみ開けます。通常ウィンドウでは
+          DNS漏れ防止のためブロックされたままです。Torウィンドウを開いている間は、
+          WebRTCと位置情報、DNS・リンクの先読みが全体で無効になります（閉じると戻ります）。
+        </p>
+      </section>
+
+      <section class="card" id="section-widevine" data-search="widevine drm 動画 netflix spotify 保護コンテンツ eme gmp">
+        <h2>動画再生用メディア部品（Widevine等）</h2>
+        <p>
+          NetflixやSpotifyなどの保護された動画・音楽の再生には、Googleの
+          Widevine CDMなどのメディア部品（GMP）のダウンロードが必要です。
+          取得先はGoogle（Widevine CDM）とCisco（OpenH264）で、
+          MozillaのGMP更新サービス経由でダウンロードします。
+          TieFoxでは同意制で、オンにするまで取得も更新確認も行いません。
+          オフにすると取得済みの部品は削除され、保護コンテンツは再生できなくなります。
+        </p>
+        <label class="check">
+          <input type="checkbox" id="widevine-consent" />
+          Widevine等のメディア部品のダウンロードに同意する
+        </label>
+        <p class="status" id="widevine-status"></p>
+        <p class="small">
+          検索エンジンの候補はGoogle / DuckDuckGo / Brave Search /
+          Onion Search Engine / Mojeek（おすすめ：自前インデックスの独立系で追跡なし）です。
+          YahooとBingは既定のエンジン一覧に入れていません。
+          通常の検索エンジンは設定の「検索」から変更できます。
+        </p>
+      </section>
+
+      <section class="card" id="section-phase4" data-search="ワークスペース 縦タブ 分割 タブグループ サイドバー 休止 pip コンテナ 一時コンテナ cookie doh プロキシ 翻訳 リーダー スクショ pdf pwa ダウンロード tidespeed コマンドパレット bangs userchrome テーマ ショートカット マウスジェスチャー インポート ftp gemini gopher vnc workspace bang gesture palette">
+        <h2>カスタマイズと全部盛り</h2>
+        <p class="small">
+          縦タブ・分割表示・タブグループ・サイドバー・PiP・コンテナ・翻訳・
+          リーダーモード・スクリーンショット・PDFは標準搭載です。
+          コマンドパレット（Ctrl+Alt+P）から全部呼び出せます。
+        </p>
+        <p>
+          <label>レイアウト
+            <select id="p4-layout">
+              <option value="classic">Classic</option>
+              <option value="compact">Compact</option>
+              <option value="vertical">Vertical（縦タブ）</option>
+              <option value="verticalCompact">Vertical Compact</option>
+              <option value="frameless">Frameless</option>
+            </select>
+          </label>
+          <button class="secondary" id="p4-layout-apply">適用</button>
+          <span class="status" id="p4-layout-status"></span>
+        </p>
+        <p>
+          <label>テーマプリセット
+            <select id="p4-theme">
+              <option value="material">Material（標準搭載・UI全部・即時反映）</option>
+              <option value="tieRed">タイレッド</option>
+              <option value="navy">ネイビー</option>
+              <option value="paper">ペーパー</option>
+              <option value="mono">モノクロ</option>
+              <option value="compactTabs">コンパクトタブ</option>
+              <option value="roundTabs">丸いタブ</option>
+            </select>
+          </label>
+          <button class="secondary" id="p4-theme-apply">適用</button>
+          <span class="status" id="p4-theme-status"></span>
+        </p>
+        <p id="p4-material-options">
+          <label>Materialの種色（ダイナミックカラー）
+            <input type="color" id="p4-material-seed" value="#6750a4" />
+          </label>
+          <label>
+            <input type="checkbox" id="p4-material-dynamic" />
+            色をゆっくり回す
+          </label>
+          <label>回転速度
+            <select id="p4-material-rotate">
+              <option value="1">1分で1度</option>
+              <option value="5">5分で1度</option>
+              <option value="15">15分で1度</option>
+              <option value="60">60分で1度</option>
+              <option value="0">回さない</option>
+            </select>
+          </label>
+          <span class="small">タブ・ツールバー・設定・アドオン・新しいタブ・ウェルカム・TieShieldsなどUI全部に効きます。Webサイト自体の見た目は変えません。</span>
+        </p>
+        <h3>ワークスペース</h3>
+        <p id="p4-workspaces"></p>
+        <p>
+          <input type="text" id="p4-workspace-name" placeholder="新しいワークスペース名" aria-label="ワークスペース名" />
+          <button class="secondary" id="p4-workspace-create">作成</button>
+          <span class="status" id="p4-workspace-status"></span>
+        </p>
+        <h3>タブとコンテナ</h3>
+        <p>
+          <label>タブ自動休止（分、0で無効）
+            <input type="number" id="p4-hibernate" min="0" max="10080" />
+          </label>
+          <button class="secondary" id="p4-hibernate-save">保存</button>
+        </p>
+        <label class="check">
+          <input type="checkbox" id="p4-cookie-autodelete" />
+          タブを閉じたらそのサイトのCookie・サイトデータを自動削除
+        </label>
+        <p>
+          <label>消さないサイト（カンマ区切り）
+            <input type="text" id="p4-cookie-keep" size="40" placeholder="example.com" />
+          </label>
+          <button class="secondary" id="p4-cookie-save">保存</button>
+        </p>
+        <p class="small">
+          一時コンテナは Ctrl+Alt+T、またはコマンドパレットから開けます。
+          閉じるとコンテナごとデータが消えます。
+        </p>
+        <h3>アドレスバーと操作</h3>
+        <label class="check">
+          <input type="checkbox" id="p4-bangs" />
+          !bangsを有効にする（例: !w ネクタイ / !yt 曲名）
+        </label>
+        <p>
+          <label>カスタム!bangs（JSON、{q}が検索語）
+            <input type="text" id="p4-bangs-custom" size="50" placeholder='{"mine":"https://example.com/?q={q}"}' />
+          </label>
+          <button class="secondary" id="p4-bangs-save">保存</button>
+          <span class="status" id="p4-bangs-status"></span>
+        </p>
+        <label class="check">
+          <input type="checkbox" id="p4-palette" />
+          コマンドパレット（Ctrl+Alt+P）
+        </label>
+        <label class="check">
+          <input type="checkbox" id="p4-gestures" />
+          マウスジェスチャー（右ドラッグ: ←戻る →進む ↑↓再読込 ↓→閉じる）
+        </label>
+        <h3>DNS over HTTPS / プロキシ</h3>
+        <p>
+          <label>DoH
+            <select id="p4-doh">
+              <option value="5">オフ（システムDNS）</option>
+              <option value="2">優先（失敗したら通常DNS）</option>
+              <option value="3">最大（DoHのみ）</option>
+            </select>
+          </label>
+          <label>プロバイダURL
+            <input type="text" id="p4-doh-url" size="36" placeholder="https://cloudflare-dns.com/dns-query" />
+          </label>
+          <button class="secondary" id="p4-doh-save">保存</button>
+          <span class="status" id="p4-doh-status"></span>
+        </p>
+        <p>
+          <label>プロキシ
+            <select id="p4-proxy-type">
+              <option value="0">使わない</option>
+              <option value="5">システム設定</option>
+              <option value="4">自動検出</option>
+              <option value="1">手動</option>
+              <option value="2">PAC URL</option>
+            </select>
+          </label>
+          <label>ホスト <input type="text" id="p4-proxy-host" size="18" /></label>
+          <label>ポート <input type="number" id="p4-proxy-port" min="1" max="65535" /></label>
+          <label>PAC <input type="text" id="p4-proxy-pac" size="28" /></label>
+          <button class="secondary" id="p4-proxy-save">保存</button>
+          <span class="status" id="p4-proxy-status"></span>
+        </p>
+        <h3>ダウンロード / Tidespeed連携</h3>
+        <label class="check">
+          <input type="checkbox" id="p4-tidespeed" />
+          Tidespeed連携を有効にする
+        </label>
+        <label class="check">
+          <input type="checkbox" id="p4-tidespeed-auto" />
+          条件に合うダウンロードを自動でTidespeedへ委譲
+        </label>
+        <p>
+          <label>API URL <input type="text" id="p4-tidespeed-url" size="28" /></label>
+          <label>トークン <input type="password" id="p4-tidespeed-token" size="18" /></label>
+          <label>拡張子 <input type="text" id="p4-tidespeed-ext" size="28" /></label>
+          <label>最小バイト <input type="number" id="p4-tidespeed-min" min="0" /></label>
+          <button class="secondary" id="p4-tidespeed-save">保存</button>
+          <span class="status" id="p4-tidespeed-status"></span>
+        </p>
+        <p class="small">
+          プライベートウィンドウのダウンロードは委譲しません。
+          API URLをループバック以外にするとURLがその先へ送られます。
+        </p>
+        <h3>プロトコル</h3>
+        <label class="check">
+          <input type="checkbox" id="p4-protocols" />
+          ftp / gemini / gopher / vnc / telnet / feed / ipfs / magnet 等を開けるようにする
+        </label>
+        <p class="small">
+          <a href="about:keyboard">キーボードショートカット変更</a> /
+          <a href="about:addons">テーマ・拡張機能</a> /
+          <a href="about:preferences#general-migrate">他のブラウザからインポート</a> /
+          <a href="about:preferences">すべての設定</a>
+        </p>
+        <p class="error" id="p4-error"></p>
+      </section>
+
+      <section class="card" id="section-eastereggs" data-search="easteregg 実績 tai 演出 音">
+        <h2>演出と実績</h2>
+        <label class="check">
+          <input type="checkbox" id="eastereggs-enabled" />
+          隠し演出と実績を有効にする
+        </label>
+        <label class="check">
+          <input type="checkbox" id="eastereggs-sound" />
+          実績通知の音を鳴らす
+        </label>
+        <p class="status" id="eastereggs-status"></p>
+      </section>
+
+      <p class="small"><a href="about:tiefox">Tai に会いに行く</a></p>
+    </main>
+    <script src="chrome://browser/content/tiefox-settings.js" />
+  </body>
+</html>

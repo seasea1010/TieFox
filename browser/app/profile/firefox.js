@@ -64,6 +64,15 @@ pref("tiefox.tor.installedVersion", "");
 // stays unconnected) or "firefox". Google Sync is a future
 // switchable alternative; see the welcome Sync step.
 pref("tiefox.sync.choice", "none");
+// TieFox: built-in Material Design theme (Phase 4 preset "material").
+// Empty preset = the existing default look, unchanged. Selecting
+// Material in about:tiefox-settings sets tiefox.theme.preset and
+// applies live (no restart). Seed + optional slow hue rotation give
+// the dynamic-colour behaviour; see tiefox/docs/MATERIAL-THEME.md.
+pref("tiefox.theme.preset", "");
+pref("tiefox.theme.material.seed", "#6750a4");
+pref("tiefox.theme.material.dynamic", true);
+pref("tiefox.theme.material.rotateMinutes", 5);
 // If enabled, install origin permission verification happens after addons are downloaded.
 pref("extensions.postDownloadThirdPartyPrompt", true);
 

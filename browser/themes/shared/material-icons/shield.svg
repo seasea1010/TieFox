@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- TieFox Material theme icon "shield": original geometric artwork drawn for
+     TieFox in a Material Design style (24x24 grid, rounded joins). Not copied
+     from any icon set. MPL-2.0. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="context-fill" stroke="context-stroke">
+  <g fill-rule="evenodd"><path d="M12 2 4.5 5v6c0 5 3.2 8.7 7.5 11 4.3-2.3 7.5-6 7.5-11V5z"/><path fill="context-fill-opacity" d="m10.8 16.6-3-3 1.4-1.4 1.6 1.6 4-4 1.4 1.4z"/></g>
+</svg>

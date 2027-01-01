@@ -39,6 +39,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   TieFoxEasterEggs: "resource:///modules/TieFoxEasterEggs.sys.mjs",
   TieFoxTor: "resource:///modules/TieFoxTor.sys.mjs",
   TieFoxPhase4: "resource:///modules/TieFoxPhase4.sys.mjs",
+  TieFoxMaterialTheme: "resource:///modules/TieFoxMaterialTheme.sys.mjs",
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   TieShieldsPanel:
     "moz-src:///browser/components/tieshields/TieShieldsPanel.sys.mjs",
@@ -862,6 +863,14 @@ const INIT_STEPS = [
     // A filter-registration failure now throws (see TieFoxTor.init)
     // so a restored Tor-container tab can never silently go direct.
     run: () => lazy.TieFoxTor.init(),
+  },
+  {
+    id: "material-theme",
+    label: "Materialテーマ",
+    // Registers the built-in Material theme agent sheet only when
+    // tiefox.theme.preset == "material"; a no-op for the default
+    // look, so existing profiles are untouched.
+    run: () => lazy.TieFoxMaterialTheme.init(),
   },
   {
     id: "phase4",

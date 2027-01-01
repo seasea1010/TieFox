@@ -142,6 +142,7 @@ EXTRA_JS_MODULES += [
     "SitePermissions.sys.mjs",
     "TieFoxEasterEggs.sys.mjs",
     "TieFoxInit.sys.mjs",
+    "TieFoxMaterialTheme.sys.mjs",
     "TieFoxPhase4.sys.mjs",
     "TieFoxSiteRestriction.sys.mjs",
     "TieFoxTor.sys.mjs",

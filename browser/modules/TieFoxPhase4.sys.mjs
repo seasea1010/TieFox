@@ -315,10 +315,16 @@ export const LAYOUT_PRESETS = {
   },
 };
 
-// userChrome.css theme presets (flat, no gradients). Applied only
-// on explicit user action from settings; never silently.
+// Theme presets (flat, no gradients). Applied only on explicit
+// user action from settings; never silently. Most presets are
+// userChrome.css snippets, but "material" is the built-in Material
+// Design theme (TieFoxMaterialTheme.sys.mjs): it is NOT a snippet,
+// its value here is only a marker and the settings UI routes it to
+// tiefox.theme.preset instead of writing userChrome.css, because a
+// snippet cannot reach internal pages, panels or icons.
 export const THEME_PRESETS = {
   none: "",
+  material: "",
   tieRed:
     ":root{--tiefox-accent:#c0392b} #navigator-toolbox{border-bottom:2px solid var(--tiefox-accent)!important} .tab-background[selected]{outline:1px solid var(--tiefox-accent)!important}",
   navy:
