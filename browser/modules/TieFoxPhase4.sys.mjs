@@ -1084,7 +1084,7 @@ export const TieFoxPhase4 = {
           if (
             prefBool(PHASE4_PREFS.paletteEnabled, true) &&
             (event.ctrlKey || event.metaKey) &&
-            event.shiftKey &&
+            event.altKey &&
             event.key.toLowerCase() == "p"
           ) {
             event.preventDefault();
