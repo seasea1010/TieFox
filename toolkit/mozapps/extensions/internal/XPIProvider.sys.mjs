@@ -3338,6 +3338,9 @@ export var XPIProvider = {
         id: "tieblock-origin@seasea1010.github.io",
         version: "1.77.5.1103",
         base: "resource://tiefox-tieblock/",
+        // Fetches filter lists: consent-held like TieFoxInit's
+        // BUILTIN_HOLDS (keep the two tables in sync).
+        needsCommConsent: true,
       },
       {
         id: "uBlock0@raymondhill.net",
@@ -3353,6 +3356,7 @@ export var XPIProvider = {
         id: "cookie-switcher@seasea1010.github.io",
         version: "1.2.0",
         base: "resource://tiefox-cookie/",
+        needsCommConsent: false,
       },
     ];
     if (!(lazy.enabledScopes & BuiltInLocation.scope)) {
@@ -3376,7 +3380,7 @@ export var XPIProvider = {
         return "";
       }
     };
-    for (let { id, version, base, defaultDisabledOnce } of addons) {
+    for (let { id, version, base, defaultDisabledOnce, needsCommConsent } of addons) {
       // Never let a leftover distribution copy be (re)installed into
       // the profile, where it would shadow the built-in add-on.
       Services.prefs.setBoolPref(PREF_BRANCH_INSTALLED_ADDON + id, true);
@@ -3547,26 +3551,49 @@ export var XPIProvider = {
             "tiefox.builtin.registrationFailed." + id
           );
         }
-        // Consent gate: built-in blockers fetch filter lists in the
-        // background, which is communication before welcome consent.
-        // Hold them disabled until the consent step is applied
-        // (AboutWelcomeParent releases them). Completed profiles are
-        // never held; uBlock is already default-disabled once.
-        if (
-          addon &&
-          !defaultDisabledOnce &&
-          !Services.prefs.getBoolPref("tiefox.welcome.completed", false) &&
-          Services.prefs.getIntPref("tiefox.consent.version", 0) === 0 &&
-          !addon.userDisabled
-        ) {
-          await addon.disable({ allowSystemAddons: true });
-          Services.prefs.setBoolPref(
-            "tiefox.builtin.consentHeld." + id,
-            true
+        // Consent gate, applied here at registration time as well
+        // as in TieFoxInit.syncBuiltinHolds: registration is async
+        // (manifest fetch/validate), so TieFoxInit can run before
+        // the add-on exists and lose the race in both directions.
+        // The old check also only held while consent.version was
+        // 0, so a profile that saved an all-off consent and then
+        // closed the welcome got Tieblock enabled on the next
+        // launch's re-registration despite never consenting to
+        // filter-list fetches. Mirror TieFoxInit's policy exactly:
+        // hold until welcome completes (and, for comm-consent
+        // add-ons, until updates/security-lists consent), release
+        // a hold we placed once consent allows it. Only claim a
+        // hold when we disable an enabled add-on, so a user's own
+        // disable is never undone by the release. uBlock is
+        // excluded: defaultDisabledOnce below owns its state.
+        if (addon && !defaultDisabledOnce) {
+          let completed = Services.prefs.getBoolPref(
+            "tiefox.welcome.completed",
+            false
           );
-          logger.warn(
-            `Built-in add-on ${id} held disabled until welcome consent`
-          );
+          let commConsent =
+            Services.prefs.getBoolPref("tiefox.consent.updates", false) ||
+            Services.prefs.getBoolPref(
+              "tiefox.consent.securityLists",
+              false
+            );
+          let heldPref = "tiefox.builtin.consentHeld." + id;
+          let held = Services.prefs.getBoolPref(heldPref, false);
+          let shouldHold =
+            !completed || (needsCommConsent && !commConsent);
+          if (shouldHold && (!completed || held) && !addon.userDisabled) {
+            await addon.disable({ allowSystemAddons: true });
+            Services.prefs.setBoolPref(heldPref, true);
+            logger.warn(
+              `Built-in add-on ${id} held disabled until welcome consent`
+            );
+          } else if (!shouldHold && held) {
+            await addon.enable({ allowSystemAddons: true });
+            Services.prefs.clearUserPref(heldPref);
+            logger.warn(
+              `Built-in add-on ${id} released from consent hold`
+            );
+          }
         }
         if (
           defaultDisabledOnce &&
