@@ -11,10 +11,12 @@ pref("startup.homepage_welcome_url.additional", "");
 pref("app.update.interval", 86400); // 24 hours
 // Give the user x seconds to react before showing the big UI. default=24 hours
 pref("app.update.promptWaitTime", 86400);
-// app.update.url.manual / .details are set to the TieFox site
-// below (search "tiefox.pages.dev/wiki/install.html"); do not
-// re-add the upstream nightly.mozilla.org values here, they were
-// dead defaults overridden later in this same file.
+// URL user can browse to manually if for some reason all update installation
+// attempts fail.
+pref("app.update.url.manual", "https://nightly.mozilla.org");
+// A default value for the "More information about this update" link
+// supplied in the "An update is available" page of the update wizard.
+pref("app.update.url.details", "https://nightly.mozilla.org");
 
 // The number of days a binary is permitted to be old
 // without checking for an update.  This assumes that
@@ -341,14 +343,19 @@ pref("browser.search.separatePrivateDefault.ui.enabled", true);
 
 // TieFox Phase 1-A: update/support URLs, UA compat, password/userChrome defaults
 pref("browser.startup.homepage", "about:home");
-// No in-browser updater exists yet (mozconfig --disable-updater, no
-// MAR signing key). Do not point at a nonexistent update.xml: updates
-// are installer re-runs from the download page. See
-// tiefox/docs/UPDATE-AND-SIGNING.md.
+// No MAR updater exists (mozconfig --disable-updater, no MAR
+// signing key), so the Mozilla update prefs stay off and empty.
+// Updates are installer re-runs; TieFoxUpdateCheck only *checks*
+// the signed manifest at tiefox.pages.dev/update-manifest.json
+// (background checks require the welcome updates consent) and
+// links to the download. See tiefox/docs/UPDATE-AND-SIGNING.md.
 pref("app.update.url", "");
 pref("app.update.auto", false);
 pref("app.update.enabled", false);
 pref("app.update.service.enabled", false);
+pref("tiefox.update.checkEnabled", true);
+pref("tiefox.update.initialDelaySeconds", 60);
+pref("tiefox.update.checkIntervalSeconds", 86400);
 pref("extensions.systemAddon.update.url", "");
 pref("app.support.baseURL", "https://tiefox.pages.dev/support/");
 pref("app.feedback.baseURL", "https://tiefox.pages.dev/wiki/faq.html");
@@ -417,26 +424,3 @@ pref("browser.preferences.experimental.hidden", true);
 pref("intl.multilingual.downloadEnabled", false);
 // Welcome modal has no kill switch (see TieFoxInit); the old
 // tiefox.welcome.modal.enabled pref is intentionally gone.
-
-// --- Phase 4: カスタマイズ / Helium残り / 全部盛り ---
-pref("tiefox.workspaces.data", "[]");
-pref("tiefox.workspaces.active", "default");
-pref("tiefox.tabs.hibernateMinutes", 0);
-pref("tiefox.tabs.hibernateExcludePinned", true);
-pref("tiefox.containers.temporaryAuto", false);
-pref("tiefox.cookies.autoDelete", false);
-pref("tiefox.cookies.autoDeleteDelaySec", 10);
-pref("tiefox.cookies.keepList", "");
-pref("tiefox.bangs.enabled", true);
-pref("tiefox.bangs.custom", "{}");
-pref("tiefox.palette.enabled", true);
-pref("tiefox.gestures.enabled", false);
-pref("tiefox.tidespeed.enabled", false);
-pref("tiefox.tidespeed.autoDelegate", false);
-pref("tiefox.tidespeed.apiUrl", "http://127.0.0.1:9999");
-pref("tiefox.tidespeed.apiToken", "");
-pref("tiefox.tidespeed.extensions", "zip,7z,rar,iso,mp4,mkv,exe,msi,dmg,pdf");
-pref("tiefox.tidespeed.minBytes", 0);
-pref("tiefox.layout.mode", "classic");
-pref("tiefox.protocols.enabled", true);
-pref("tiefox.ipfs.gateway", "https://ipfs.io");
