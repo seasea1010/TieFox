@@ -106,8 +106,15 @@ toolbar[inactive="true"] .urlbar,
 #urlbar:not([actiontype="switchtab"], [actiontype="extension"]) > .urlbar-input-container > #urlbar-label-box,
 #urlbar:not([actiontype="switchtab"]) > .urlbar-input-container > #urlbar-label-box > #urlbar-label-switchtab,
 #urlbar:not([actiontype="extension"]) > .urlbar-input-container > #urlbar-label-box > #urlbar-label-extension,
-.urlbar-input-container[pageproxystate="invalid"] > #page-action-buttons > .urlbar-page-action,
-#identity-box.chromeUI ~ #page-action-buttons > .urlbar-page-action:not(#star-button-box, #split-view-button),
+/* TieFox: the TieShields button is exempt from both hiding rules
+   below, like the bookmark star. Brave's Shields icon is always in
+   the address bar, including on about:home / new tab; hiding it
+   there left the Tieblock Origin extension button as the only
+   shield on screen, so clicking "the shield" opened the Tieblock
+   popup (home.about-scheme) instead of the TieShields panel. The
+   panel already handles non-site pages (toggle disabled). */
+.urlbar-input-container[pageproxystate="invalid"] > #page-action-buttons > .urlbar-page-action:not(#pageAction-urlbar-tieshields),
+#identity-box.chromeUI ~ #page-action-buttons > .urlbar-page-action:not(#star-button-box, #split-view-button, #pageAction-urlbar-tieshields),
 #urlbar[usertyping] > .urlbar-input-container > #page-action-buttons > #urlbar-zoom-button,
 .urlbar:not([usertyping]) > .urlbar-input-container > .urlbar-go-button,
 .urlbar:not(#searchbar-new, [focused]) > .urlbar-input-container > .urlbar-go-button,
