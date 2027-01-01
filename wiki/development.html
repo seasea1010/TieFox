@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ja" data-root="../">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>開発 | TieFox</title>
+<meta name="description" content="TieFox - プライバシー特化で自由にカスタマイズできる、Firefox ESRベースのブラウザ。">
+<link rel="icon" href="../assets/icon-128.png">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<header class="site"><div class="header-inner">
+<a class="brand" href="../index.html"><img src="../assets/icon.svg" alt="盾キツネ">TieFox</a>
+<nav class="main"><a href="../index.html">トップ</a><a href="../wiki/index.html">Wiki</a><a href="../wiki/tieshields.html">TieShields</a><a href="../wiki/faq.html">FAQ</a><a href="../wiki/development.html">開発</a></nav>
+<div class="search-wrap">
+<input id="site-search" type="search" placeholder="サイト内検索" aria-label="サイト内検索">
+<div id="search-results" class="search-results" hidden></div>
+</div>
+<button id="theme-toggle" class="theme-toggle" type="button">テーマ</button>
+</div></header>
+<main><div class="layout"><aside class="side"><h2>Wiki</h2><ul><li><a href="../wiki/index.html">Wiki トップ</a></li><li><a href="../wiki/install.html">インストール</a></li><li><a href="../wiki/tieshields.html">TieShields</a></li><li><a href="../wiki/tieblock.html">Tieblock Origin</a></li><li><a href="../wiki/customize.html">カスタマイズ</a></li><li><a href="../wiki/protocols.html">プロトコル一覧</a></li><li><a href="../wiki/internal-pages.html">tiefox:// 内部ページ</a></li><li><a href="../wiki/faq.html">FAQ</a></li><li><a href="../wiki/development.html">開発</a></li><li><a href="../wiki/license.html">ライセンス・出典</a></li></ul></aside><article>
+<h1>開発</h1>
+<p>TieFox は Phase 制で進めます。各 Phase の終わりに動作確認とバグチェックを通してから次へ進み、
+全実装後は自前部分と本家由来部分の両方に強めの全体バグチェック（Phase G）を行ってから納品します。</p>
+<table><tr><th>Phase</th><th>内容</th><th>状態</th></tr><tr><td>0</td><td>土台構築（リポジトリ、ブランディング、高速ビルド）</td><td>完了</td></tr><tr><td>1</td><td>プライバシー既定、TieShields コア、Tieblock 同梱、ウェルカム、built-in 保護、Tor メニュー修正</td><td>実装済み（実機確認待ち）</td></tr><tr><td>2</td><td>farbling、cosmetic filtering、CNAME uncloaking 等の残り Shields 項目</td><td>実装済み（実機確認待ち）</td></tr><tr><td>3</td><td>Chrome 拡張完全対応</td><td>実装済み（実機確認待ち）</td></tr><tr><td>4</td><td>カスタマイズ本格化、Material テーマ、プロトコル全部盛り</td><td>実装済み（実機確認待ち）</td></tr><tr><td>5</td><td>公開リリース体制（署名、自動更新）</td><td>実装済み（実機確認・初回公開待ち）</td></tr><tr><td>G</td><td>最終全体バグチェック（自前部分＋本家由来部分）</td><td>未完了（実機確認待ち）</td></tr></table>
+<p>Phase 1〜5 の実装は push 済みです。Windows x64 Build #47（run 53180128771、Artifact: TieFox-windows-x64、Annotations 0）は成功しました。Material テーマ、built-in 保護、Tor メニュー修正も含まれます。実機確認はまだ済んでいないため、各 Phase とも「完了」ではなく「実装済み（実機確認待ち）」と表示します。</p>
+<h2>リポジトリ構成</h2>
+<ul>
+<li><code>upstream-esr153</code> ブランチ：Firefox ESR 153 のポイントリリースごとのスナップショット</li>
+<li><code>main</code> ブランチ：その上に TieFox の変更を論理単位のコミットで積む</li>
+<li>更新時は新しい土台コミットを作って変更列を rebase する</li>
+</ul>
+<h2>ビルド</h2>
+<p>ビルドは GitHub Actions で行い、sccache などでできるだけ速くします。
+ローカルビルド手順はリポジトリ側のドキュメントに整備予定です。
+土台は Firefox ESR 153 で、年 1 回の ESR メジャージャンプを一大作業として計画しています。</p>
+<p>リポジトリ：<a href="https://github.com/seasea1010/TieFox">github.com/seasea1010/TieFox</a></p>
+</article></div></main>
+<footer class="site"><div class="footer-inner">
+<p>TieFox は企画・指示 seasea1010、実装・ビルド作業の大部分は AI（Muse）の全面的な支援で作られています。</p>
+<p>TieFox は Mozilla および Brave とは無関係の独立したプロジェクトです。Firefox は Mozilla Foundation の商標です。
+<span class="en">TieFox is not affiliated with Mozilla or Brave.</span></p>
+<p><a href="https://github.com/seasea1010/TieFox">GitHub: seasea1010/TieFox</a> ／
+<a href="../wiki/license.html">ライセンス・出典</a></p>
+</div></footer>
+<script src="../assets/search.js"></script>
+</body>
+</html>

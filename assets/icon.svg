@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- TieFox: shield fox wearing a tie, flat. Family with Tieblock Origin. -->
+  <path d="M64 4 L112 18 L112 60 C112 90 92 112 64 124 C36 112 16 90 16 60 L16 18 Z" fill="#8a0000"/>
+  <path d="M64 12 L104 24 L104 60 C104 85 88 104 64 115 C40 104 24 85 24 60 L24 24 Z" fill="none" stroke="#ffffff" stroke-opacity="0.45" stroke-width="2"/>
+  <polygon points="34.3,22.5 56.1,36.5 37.4,52.1" fill="#e86a17"/>
+  <polygon points="93.6,22.5 71.7,36.5 90.4,52.1" fill="#e86a17"/>
+  <polygon points="39.7,31.1 50.7,38.9 41.3,46.7" fill="#8a0000"/>
+  <polygon points="88.1,31.1 77.2,38.9 86.5,46.7" fill="#8a0000"/>
+  <polygon points="37.4,41.2 90.4,41.2 93.6,63.0 63.9,91.1 34.3,63.0" fill="#f07d1a"/>
+  <polygon points="34.3,63.0 51.4,61.5 63.9,91.1 43.6,77.1" fill="#ffffff"/>
+  <polygon points="93.6,63.0 76.4,61.5 63.9,91.1 84.2,77.1" fill="#ffffff"/>
+  <polygon points="45.2,55.2 54.6,55.2 49.9,59.9" fill="#1b2a4a"/>
+  <polygon points="73.3,55.2 82.6,55.2 78.0,59.9" fill="#1b2a4a"/>
+  <polygon points="58.5,75.5 69.4,75.5 63.9,83.3" fill="#1b2a4a"/>
+  <polygon points="57.2,88 70.8,88 68.3,95.7 59.7,95.7" fill="#ffffff"/>
+  <polygon points="59.7,97.4 68.3,97.4 70,108.4 64,114.4 58,108.4" fill="#ffffff"/>
+</svg>

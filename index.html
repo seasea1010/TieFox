@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ja" data-root="">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>トップ | TieFox</title>
+<meta name="description" content="TieFox - プライバシー特化で自由にカスタマイズできる、Firefox ESRベースのブラウザ。">
+<link rel="icon" href="assets/icon-128.png">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="site"><div class="header-inner">
+<a class="brand" href="index.html"><img src="assets/icon.svg" alt="盾キツネ">TieFox</a>
+<nav class="main"><a href="index.html">トップ</a><a href="wiki/index.html">Wiki</a><a href="wiki/tieshields.html">TieShields</a><a href="wiki/faq.html">FAQ</a><a href="wiki/development.html">開発</a></nav>
+<div class="search-wrap">
+<input id="site-search" type="search" placeholder="サイト内検索" aria-label="サイト内検索">
+<div id="search-results" class="search-results" hidden></div>
+</div>
+<button id="theme-toggle" class="theme-toggle" type="button">テーマ</button>
+</div></header>
+<main>
+<section class="hero">
+<img class="logo" src="assets/icon.svg" alt="TieFox 盾キツネ">
+<div>
+<span class="badge">Phase 1〜5 実装済み・実機確認待ち・公開配布前</span>
+<h1>TieFox</h1>
+<p class="tagline">見た目と操作を自由に。プライバシーは最初から強く。
+Firefox ESR を土台に、Brave Shields 相当の保護「TieShields」を移植する、完全公開のブラウザです。</p>
+<p class="en">A privacy-first, highly customizable browser based on Mozilla Firefox ESR, with TieShields protection.</p>
+<p><span class="btn disabled" aria-disabled="true">ダウンロード（準備中）</span>
+<a class="btn ghost" href="wiki/index.html">Wiki を読む</a></p>
+<p>配布はインストーラー形式を予定しています。Phase 1〜5 の実装は push 済みで、Windows x64 Build #47（run 53180128771、Artifact: TieFox-windows-x64、Annotations 0）は成功しました。ただし実機確認はまだ済んでいないため、公開配布はまだ始めません。
+できていないものを「できる」とは言いません。進捗は<a href="wiki/development.html">開発ページ</a>で公開します。</p>
+</div>
+</section>
+
+<div class="cards">
+<div class="card"><h3>TieShields <span class="badge">実装済み（実機確認待ち）</span></h3>
+<p>広告・トラッカー遮断、Cookie 制御、HTTPS アップグレードなどをサイト別にオン／オフできる保護パネル。
+指紋ランダム化（farbling）を含め Phase 1〜2 の実装は push 済みです。Brave Shields の挙動を Gecko 上で再実装しています。実機確認は待ちです。</p>
+<p><a href="wiki/tieshields.html">詳しく</a></p></div>
+<div class="card"><h3>プライバシー既定 <span class="badge">実装済み（実機確認待ち）</span></h3>
+<p>テレメトリやスポンサー表示などの余計な通信を切り、初回起動は同意するまで通信しない設計。
+検索エンジンも初回起動時に自分で選べます。</p></div>
+<div class="card"><h3>自由なカスタマイズ <span class="badge">実装済み（実機確認待ち）</span></h3>
+<p>userChrome.css 級のカスタマイズを裏技ではなく公式機能として表に出します。
+縦タブ、レイアウト、ショートカット変更、Material テーマも実装済みです（実機確認待ち）。</p>
+<p><a href="wiki/customize.html">詳しく</a></p></div>
+<div class="card"><h3>Chrome 拡張対応 <span class="badge">実装済み（実機確認待ち）</span></h3>
+<p>Chrome Web Store から直接入れられる完全対応を実装済みです（実機確認待ち）。「だいたい動く」では終わらせません。</p></div>
+<div class="card"><h3>Tieblock Origin 同梱 <span class="badge">実装済み（実機確認待ち）</span></h3>
+<p>uBlock Origin フォークの Firefox 移植版を標準搭載。消せませんが、無効化はできます。標準搭載（built-in）拡張は、後から入れた拡張で上書きできないよう保護しています（実機確認待ち）。</p>
+<p><a href="wiki/tieblock.html">詳しく</a></p></div>
+<div class="card"><h3>プロトコル全部盛り <span class="badge">実装済み（実機確認待ち）</span></h3>
+<p>ftp://、vnc://、gemini://、ssh:// など、普通のブラウザが捨てたプロトコルもタブの中で開けるよう実装済みです（実機確認待ち）。</p>
+<p><a href="wiki/protocols.html">一覧</a></p></div>
+</div>
+
+<h2>数字で見る TieFox</h2>
+<div class="cards">
+<div class="card"><h3>土台</h3><p class="big">Firefox ESR 153.9.0</p><p>安定版を土台に、年1回の大きな更新で追随します。</p></div>
+<div class="card"><h3>配布</h3><p class="big">準備中</p><p>インストーラーのみを予定しています。Windows x64 Build #47 は成功しましたが、実機確認が済むまで公開配布はしません。</p></div>
+</div>
+
+<h2>もっとある機能</h2>
+<div class="cards">
+<div class="card"><h3>マスコット Tai</h3><p>盾キツネの Tai がウェルカム画面などに登場する予定です。</p></div>
+<div class="card"><h3>Material テーマ <span class="badge">実装済み（実機確認待ち）</span></h3><p>標準搭載テーマとして、アイコンも含めブラウザ UI 全体と内部ページまで Material Design にするテーマを実装済みです（実機確認待ち）。</p></div>
+<div class="card"><h3>built-in 保護 <span class="badge">実装済み（実機確認待ち）</span></h3><p>標準搭載の拡張機能が、後からインストールした拡張で上書きされないよう保護しています（実機確認待ち）。</p></div>
+<div class="card"><h3>Tor メニュー修正 <span class="badge">実装済み（実機確認待ち）</span></h3><p>Tor を使う新しいウィンドウのメニュー遷移を修正済みです。設定ページへ誤って飛ばないようにしています（実機確認待ち）。</p></div>
+<div class="card"><h3>ウェルカム画面 <span class="badge">実装済み（実機確認待ち）</span></h3><p>初回起動で AI クレジット、通信の同意、検索エンジン選択、Sync 選択、インポートを案内します。</p></div>
+<div class="card"><h3>Sync <span class="badge">実装済み（実機確認待ち）</span></h3><p>Phase 1 は Firefox Sync のみ（既定オフ）。将来 Google Sync と切り替えられる設計で、Google Sync は自分の API キーを持ち込む方式を予定しています。</p></div>
+<div class="card"><h3>サイトアクセス制限 <span class="badge">実装済み（実機確認待ち）</span></h3><p>設定したドメインを開けなくできます。既定は空リストで、解除するまで回避ボタンはありません。</p></div>
+<div class="card"><h3>システム情報ページ <span class="badge planned">予定</span></h3><p>PC 情報を表示する内部ページを予定しています。Material You デザインで、テーマ設定に従います。</p></div>
+<div class="card"><h3>全部盛り機能 <span class="badge planned">予定</span></h3><p>縦タブ、分割表示、コンテナ、翻訳、リーダーモード、コマンドパレットなど。軽さと両立させるためモジュール化します。</p></div>
+</div>
+
+<h2>開発ロードマップ</h2>
+<table><tr><th>Phase</th><th>内容</th><th>状態</th></tr><tr><td>0</td><td>土台構築（リポジトリ、ブランディング、高速ビルド）</td><td>完了</td></tr><tr><td>1</td><td>プライバシー既定、TieShields コア、Tieblock 同梱、ウェルカム、built-in 保護、Tor メニュー修正</td><td>実装済み（実機確認待ち）</td></tr><tr><td>2</td><td>farbling、cosmetic filtering、CNAME uncloaking 等の残り Shields 項目</td><td>実装済み（実機確認待ち）</td></tr><tr><td>3</td><td>Chrome 拡張完全対応</td><td>実装済み（実機確認待ち）</td></tr><tr><td>4</td><td>カスタマイズ本格化、Material テーマ、プロトコル全部盛り</td><td>実装済み（実機確認待ち）</td></tr><tr><td>5</td><td>公開リリース体制（署名、自動更新）</td><td>実装済み（実機確認・初回公開待ち）</td></tr><tr><td>G</td><td>最終全体バグチェック（自前部分＋本家由来部分）</td><td>未完了（実機確認待ち）</td></tr></table>
+
+<h2>約束</h2>
+<div class="cards">
+<div class="card"><h3>手抜きしない</h3><p>できるものは全部本気で一個一個実装します。見せかけや殻だけで済ませません。</p></div>
+<div class="card"><h3>正直に言う</h3><p>できていないものは「予定」と書きます。できないものは理由を明示します。</p></div>
+<div class="card"><h3>完全公開</h3><p>ソースは MPL 2.0 で公開。AI の強い支援で作っていることも隠しません。</p></div>
+</div>
+
+<h2>リンク</h2>
+<p><a href="https://github.com/seasea1010/TieFox">GitHub リポジトリ</a> ・
+<a href="https://github.com/seasea1010/Tieblock-Origin">Tieblock Origin</a> ・
+<a href="wiki/index.html">Wiki</a> ・
+<a href="wiki/faq.html">FAQ</a> ・
+<a href="wiki/development.html">開発状況</a></p>
+
+<h2>今の状態を正直に</h2>
+<table>
+<tr><th>項目</th><th>状態</th></tr>
+<tr><td>土台（Firefox ESR 153、ブランディング、高速ビルド）</td><td>Phase 0 完了</td></tr>
+<tr><td>Windows 版ビルド</td><td>Windows x64 Build #47 成功（run 53180128771、Artifact: TieFox-windows-x64、Annotations 0）。実機確認待ち</td></tr>
+<tr><td>Mac 版</td><td>後回し（対応時期は未定）</td></tr>
+<tr><td>ダウンロード配布</td><td>準備中（インストーラーのみ予定）</td></tr>
+<tr><td>Phase 1〜5</td><td>実装 push 済み。Windows x64 Build #47 成功（run 53180128771、Artifact: TieFox-windows-x64、Annotations 0）。実機確認待ちのため、完了したとはまだ言いません</td></tr>
+<tr><td>最終全体バグチェック（Phase G）</td><td>未完了（実機確認待ち）</td></tr>
+</table>
+
+<h2>作り方について</h2>
+<p>TieFox は企画・指示を seasea1010 が行い、実装・ビルド作業の大部分は AI（Muse）の全面的な支援で進めています。
+そのことは起動時のウェルカム画面でも明記する予定です。ソースは完全公開（MPL 2.0）で、
+<a href="https://github.com/seasea1010/TieFox">GitHub リポジトリ</a>で誰でも読めます。</p>
+<div class="note">TieFox は Mozilla および Brave とは無関係の独立したプロジェクトです。
+Firefox / Brave / Shields の名前とロゴは使っていません。</div>
+</main>
+<footer class="site"><div class="footer-inner">
+<p>TieFox は企画・指示 seasea1010、実装・ビルド作業の大部分は AI（Muse）の全面的な支援で作られています。</p>
+<p>TieFox は Mozilla および Brave とは無関係の独立したプロジェクトです。Firefox は Mozilla Foundation の商標です。
+<span class="en">TieFox is not affiliated with Mozilla or Brave.</span></p>
+<p><a href="https://github.com/seasea1010/TieFox">GitHub: seasea1010/TieFox</a> ／
+<a href="wiki/license.html">ライセンス・出典</a></p>
+</div></footer>
+<script src="assets/search.js"></script>
+</body>
+</html>

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ja" data-root="../">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TieShields | TieFox</title>
+<meta name="description" content="TieFox - プライバシー特化で自由にカスタマイズできる、Firefox ESRベースのブラウザ。">
+<link rel="icon" href="../assets/icon-128.png">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<header class="site"><div class="header-inner">
+<a class="brand" href="../index.html"><img src="../assets/icon.svg" alt="盾キツネ">TieFox</a>
+<nav class="main"><a href="../index.html">トップ</a><a href="../wiki/index.html">Wiki</a><a href="../wiki/tieshields.html">TieShields</a><a href="../wiki/faq.html">FAQ</a><a href="../wiki/development.html">開発</a></nav>
+<div class="search-wrap">
+<input id="site-search" type="search" placeholder="サイト内検索" aria-label="サイト内検索">
+<div id="search-results" class="search-results" hidden></div>
+</div>
+<button id="theme-toggle" class="theme-toggle" type="button">テーマ</button>
+</div></header>
+<main><div class="layout"><aside class="side"><h2>Wiki</h2><ul><li><a href="../wiki/index.html">Wiki トップ</a></li><li><a href="../wiki/install.html">インストール</a></li><li><a href="../wiki/tieshields.html">TieShields</a></li><li><a href="../wiki/tieblock.html">Tieblock Origin</a></li><li><a href="../wiki/customize.html">カスタマイズ</a></li><li><a href="../wiki/protocols.html">プロトコル一覧</a></li><li><a href="../wiki/internal-pages.html">tiefox:// 内部ページ</a></li><li><a href="../wiki/faq.html">FAQ</a></li><li><a href="../wiki/development.html">開発</a></li><li><a href="../wiki/license.html">ライセンス・出典</a></li></ul></aside><article>
+<h1>TieShields <span class="badge">実装済み（実機確認待ち）</span></h1>
+<p>TieShields は、Brave Shields の挙動を Gecko（Firefox のエンジン）上で再実装する保護機能です。
+Brave のコードをコピーするのではなく、同じ操作感・同じ守り方を一から作ります。
+サイトごとにオン／オフでき、遮断数も表示します。</p>
+<h2>実装した中身（実機確認待ち）</h2>
+<table><tr><th>機能</th><th>内容</th><th>Phase</th></tr>
+<tr><td>広告・トラッカー遮断</td><td>Brave の adblock-rust エンジンとフィルタリスト。Firefox 149 で vendor された土台を製品化</td><td>1</td></tr>
+<tr><td>Cookie / ストレージ制御</td><td>サードパーティ Cookie の制御と分離</td><td>1</td></tr>
+<tr><td>HTTPS アップグレード</td><td>http を https へ自動で格上げ</td><td>1</td></tr>
+<tr><td>追跡クエリ除去 / GPC / Referrer 制御</td><td>URL の追跡パラメータ除去、Global Privacy Control 送信</td><td>1</td></tr>
+<tr><td>farbling（指紋ランダム化）</td><td>canvas / WebGL / audio 等の読み戻しをセッション・サイトごとに少しずらす</td><td>2</td></tr>
+<tr><td>cosmetic filtering / scriptlet</td><td>広告要素の非表示とスクリプト注入による対策</td><td>2</td></tr>
+<tr><td>CNAME uncloaking</td><td>サードパーティを自社ドメインに見せかける追跡の検出</td><td>2</td></tr>
+<tr><td>debounce / de-AMP 等</td><td>追跡リダイレクトと AMP の回避</td><td>2</td></tr>
+<tr><td>スクリプト遮断</td><td>サイト別に JavaScript を止める</td><td>1〜2</td></tr>
+</table>
+<h2>Tieblock Origin との役割分担</h2>
+<p>既定では Tieblock Origin が主、TieShields は拡張機能ではできない層（指紋対策、Cookie 分離など）を担当します。
+例外設定は共有し、一時停止は両方同時に効く設計です。</p>
+<h2>Tor メニュー修正 <span class="badge">実装済み（実機確認待ち）</span></h2>
+<p>Tor を使う新しいウィンドウを開くメニューの遷移を修正済みです。Tor 用ウィンドウの代わりに設定ページが開いてしまう問題を直しています。実機確認は待ちです。</p>
+<h2>サイトアクセス制限 <span class="badge">実装済み（実機確認待ち）</span></h2>
+<p>自分で設定したドメイン（サブドメイン含む）を開けなくする機能です。既定は空リストで、
+解除するまで回避ボタンは出ません。集中したい時や、開きたくないサイトを遠ざけたい時に使えます。</p>
+</article></div></main>
+<footer class="site"><div class="footer-inner">
+<p>TieFox は企画・指示 seasea1010、実装・ビルド作業の大部分は AI（Muse）の全面的な支援で作られています。</p>
+<p>TieFox は Mozilla および Brave とは無関係の独立したプロジェクトです。Firefox は Mozilla Foundation の商標です。
+<span class="en">TieFox is not affiliated with Mozilla or Brave.</span></p>
+<p><a href="https://github.com/seasea1010/TieFox">GitHub: seasea1010/TieFox</a> ／
+<a href="../wiki/license.html">ライセンス・出典</a></p>
+</div></footer>
+<script src="../assets/search.js"></script>
+</body>
+</html>

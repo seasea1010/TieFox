@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ja" data-root="../">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>プロトコル一覧 | TieFox</title>
+<meta name="description" content="TieFox - プライバシー特化で自由にカスタマイズできる、Firefox ESRベースのブラウザ。">
+<link rel="icon" href="../assets/icon-128.png">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<header class="site"><div class="header-inner">
+<a class="brand" href="../index.html"><img src="../assets/icon.svg" alt="盾キツネ">TieFox</a>
+<nav class="main"><a href="../index.html">トップ</a><a href="../wiki/index.html">Wiki</a><a href="../wiki/tieshields.html">TieShields</a><a href="../wiki/faq.html">FAQ</a><a href="../wiki/development.html">開発</a></nav>
+<div class="search-wrap">
+<input id="site-search" type="search" placeholder="サイト内検索" aria-label="サイト内検索">
+<div id="search-results" class="search-results" hidden></div>
+</div>
+<button id="theme-toggle" class="theme-toggle" type="button">テーマ</button>
+</div></header>
+<main><div class="layout"><aside class="side"><h2>Wiki</h2><ul><li><a href="../wiki/index.html">Wiki トップ</a></li><li><a href="../wiki/install.html">インストール</a></li><li><a href="../wiki/tieshields.html">TieShields</a></li><li><a href="../wiki/tieblock.html">Tieblock Origin</a></li><li><a href="../wiki/customize.html">カスタマイズ</a></li><li><a href="../wiki/protocols.html">プロトコル一覧</a></li><li><a href="../wiki/internal-pages.html">tiefox:// 内部ページ</a></li><li><a href="../wiki/faq.html">FAQ</a></li><li><a href="../wiki/development.html">開発</a></li><li><a href="../wiki/license.html">ライセンス・出典</a></li></ul></aside><article>
+<h1>プロトコル一覧 <span class="badge">実装済み（実機確認待ち）</span></h1>
+<p>普通のブラウザが捨てたプロトコルも、タブの中で開けるよう実装済みです。実機確認は待ちです。</p>
+<table><tr><th>スキーム</th><th>内容</th></tr>
+<tr><td><code>ftp://</code> / <code>ftps://</code></td><td>ディレクトリ一覧、ダウンロード、匿名／ログイン、パッシブモード。平文パスワード警告付き</td></tr>
+<tr><td><code>vnc://</code></td><td>タブ内 VNC クライアント（RFB）。Mac 画面共有の Apple 認証にも対応予定</td></tr>
+<tr><td><code>gemini://</code> / <code>gopher://</code></td><td>テキスト系プロトコルの閲覧</td></tr>
+<tr><td><code>ssh://</code> / <code>sftp://</code> / <code>telnet://</code></td><td>タブ内ターミナルとファイルブラウザ</td></tr>
+<tr><td><code>smb://</code> / <code>webdav://</code></td><td>ファイル共有をタブで開く</td></tr>
+<tr><td><code>rdp://</code></td><td>Windows リモートデスクトップ（重いので後段）</td></tr>
+<tr><td><code>ipfs://</code></td><td>分散 Web。ゲートウェイ経由か内蔵ノードかは設計で判断</td></tr>
+<tr><td><code>magnet:</code></td><td>ダウンロードマネージャー連携</td></tr>
+<tr><td><code>irc://</code> / <code>matrix:</code></td><td>チャット系</td></tr>
+<tr><td><code>feed://</code> / <code>webcal://</code></td><td>RSS とカレンダー購読</td></tr>
+<tr><td><code>mailto:</code> / <code>tel:</code> / <code>geo:</code></td><td>外部アプリ連携</td></tr>
+</table>
+<p>どのプロトコルも、サイトアクセス制限と TieShields の制御下に置きます。
+平文でパスワードが流れるものには警告を出します。</p>
+</article></div></main>
+<footer class="site"><div class="footer-inner">
+<p>TieFox は企画・指示 seasea1010、実装・ビルド作業の大部分は AI（Muse）の全面的な支援で作られています。</p>
+<p>TieFox は Mozilla および Brave とは無関係の独立したプロジェクトです。Firefox は Mozilla Foundation の商標です。
+<span class="en">TieFox is not affiliated with Mozilla or Brave.</span></p>
+<p><a href="https://github.com/seasea1010/TieFox">GitHub: seasea1010/TieFox</a> ／
+<a href="../wiki/license.html">ライセンス・出典</a></p>
+</div></footer>
+<script src="../assets/search.js"></script>
+</body>
+</html>

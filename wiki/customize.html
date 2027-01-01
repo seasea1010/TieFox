@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ja" data-root="../">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>カスタマイズ | TieFox</title>
+<meta name="description" content="TieFox - プライバシー特化で自由にカスタマイズできる、Firefox ESRベースのブラウザ。">
+<link rel="icon" href="../assets/icon-128.png">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<header class="site"><div class="header-inner">
+<a class="brand" href="../index.html"><img src="../assets/icon.svg" alt="盾キツネ">TieFox</a>
+<nav class="main"><a href="../index.html">トップ</a><a href="../wiki/index.html">Wiki</a><a href="../wiki/tieshields.html">TieShields</a><a href="../wiki/faq.html">FAQ</a><a href="../wiki/development.html">開発</a></nav>
+<div class="search-wrap">
+<input id="site-search" type="search" placeholder="サイト内検索" aria-label="サイト内検索">
+<div id="search-results" class="search-results" hidden></div>
+</div>
+<button id="theme-toggle" class="theme-toggle" type="button">テーマ</button>
+</div></header>
+<main><div class="layout"><aside class="side"><h2>Wiki</h2><ul><li><a href="../wiki/index.html">Wiki トップ</a></li><li><a href="../wiki/install.html">インストール</a></li><li><a href="../wiki/tieshields.html">TieShields</a></li><li><a href="../wiki/tieblock.html">Tieblock Origin</a></li><li><a href="../wiki/customize.html">カスタマイズ</a></li><li><a href="../wiki/protocols.html">プロトコル一覧</a></li><li><a href="../wiki/internal-pages.html">tiefox:// 内部ページ</a></li><li><a href="../wiki/faq.html">FAQ</a></li><li><a href="../wiki/development.html">開発</a></li><li><a href="../wiki/license.html">ライセンス・出典</a></li></ul></aside><article>
+<h1>カスタマイズ</h1>
+<p>TieFox の性格の半分は「見た目と操作を自由にしたい」です。
+カスタマイズで指紋が個性的になる問題は、farbling やローカル完結の設定で両立させる設計です。</p>
+<h2>Material テーマ <span class="badge">実装済み（実機確認待ち）</span></h2>
+<p>標準搭載テーマとして、Pylon OS を参考に、アイコンも含めブラウザ UI 全体と内部ページまで Material Design にするテーマを実装済みです。実機での見た目確認は待ちです。</p>
+<h2>userChrome.css 公式化 <span class="badge">実装済み（実機確認待ち）</span></h2>
+<p>Firefox では裏技扱いの userChrome.css を、公式機能として表に出します。
+公式エディタで編集でき、壊れた時の復旧手段も用意する予定です。</p>
+<h2>実装済みのもの（実機確認待ち）</h2>
+<ul>
+<li>縦タブ、分割表示、タブグループ、ワークスペース <span class="badge">実装済み（実機確認待ち）</span></li>
+<li>ツールバー配置、ショートカット全面リマップ、マウスジェスチャー <span class="badge">実装済み（実機確認待ち）</span></li>
+<li>テーマ、新規タブページのカスタマイズ <span class="badge">実装済み（実機確認待ち）</span></li>
+<li><code>!bangs</code> オフライン検索ショートカット <span class="badge">実装済み（実機確認待ち）</span></li>
+<li>コマンドパレット <span class="badge planned">予定</span></li>
+<li>設定は検索＋カテゴリで探せる形にし、使わない機能は削れるモジュール構成にします</li>
+</ul>
+</article></div></main>
+<footer class="site"><div class="footer-inner">
+<p>TieFox は企画・指示 seasea1010、実装・ビルド作業の大部分は AI（Muse）の全面的な支援で作られています。</p>
+<p>TieFox は Mozilla および Brave とは無関係の独立したプロジェクトです。Firefox は Mozilla Foundation の商標です。
+<span class="en">TieFox is not affiliated with Mozilla or Brave.</span></p>
+<p><a href="https://github.com/seasea1010/TieFox">GitHub: seasea1010/TieFox</a> ／
+<a href="../wiki/license.html">ライセンス・出典</a></p>
+</div></footer>
+<script src="../assets/search.js"></script>
+</body>
+</html>

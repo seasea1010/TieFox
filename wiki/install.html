@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ja" data-root="../">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>インストール | TieFox</title>
+<meta name="description" content="TieFox - プライバシー特化で自由にカスタマイズできる、Firefox ESRベースのブラウザ。">
+<link rel="icon" href="../assets/icon-128.png">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<header class="site"><div class="header-inner">
+<a class="brand" href="../index.html"><img src="../assets/icon.svg" alt="盾キツネ">TieFox</a>
+<nav class="main"><a href="../index.html">トップ</a><a href="../wiki/index.html">Wiki</a><a href="../wiki/tieshields.html">TieShields</a><a href="../wiki/faq.html">FAQ</a><a href="../wiki/development.html">開発</a></nav>
+<div class="search-wrap">
+<input id="site-search" type="search" placeholder="サイト内検索" aria-label="サイト内検索">
+<div id="search-results" class="search-results" hidden></div>
+</div>
+<button id="theme-toggle" class="theme-toggle" type="button">テーマ</button>
+</div></header>
+<main><div class="layout"><aside class="side"><h2>Wiki</h2><ul><li><a href="../wiki/index.html">Wiki トップ</a></li><li><a href="../wiki/install.html">インストール</a></li><li><a href="../wiki/tieshields.html">TieShields</a></li><li><a href="../wiki/tieblock.html">Tieblock Origin</a></li><li><a href="../wiki/customize.html">カスタマイズ</a></li><li><a href="../wiki/protocols.html">プロトコル一覧</a></li><li><a href="../wiki/internal-pages.html">tiefox:// 内部ページ</a></li><li><a href="../wiki/faq.html">FAQ</a></li><li><a href="../wiki/development.html">開発</a></li><li><a href="../wiki/license.html">ライセンス・出典</a></li></ul></aside><article>
+<h1>インストール</h1>
+<div class="note">現在ダウンロードできる公開ビルドはありません。Phase 0 は完了し、Phase 1〜5 は実装 push 済み、Windows x64 Build #47（run 53180128771、Artifact: TieFox-windows-x64、Annotations 0）は成功しました。実機確認待ちのため、完了したとはまだ言いません。</div>
+<h2>対応 OS</h2>
+<table><tr><th>OS</th><th>状態</th></tr>
+<tr><td>Windows x64 / ARM64</td><td>Windows x64 Build #47 成功（run 53180128771、Artifact: TieFox-windows-x64、Annotations 0）。実機確認待ち</td></tr>
+<tr><td>macOS</td><td>後回し（対応時期は未定）</td></tr>
+<tr><td>Linux / Android</td><td>未定</td></tr></table>
+<h2>配布形式</h2>
+<p>インストーラーのみを配布する予定です。ポータブル版は出しません。</p>
+<h2>更新の仕組み</h2>
+<p>TieFox は自動で書き換わる更新（MAR方式）を持ちません。代わりに、
+<code>tiefox.pages.dev</code> に置かれた署名付き更新マニフェストを確認し、
+署名が TieFox のコード署名鍵と一致した場合だけ、新しいバージョンがあることを知らせます。
+更新そのものは新しいインストーラーの再実行です。
+バックグラウンド確認は、初回起動で更新への同意をした場合だけ行われます。
+About 画面から手動で確認することもできます。
+最初の公開リリースまではマニフェスト自体が未公開のため、「公開されている更新はまだありません」と表示されます。</p>
+<p>インストーラーと本体は TieFox 専用の自己署名証明書で署名されます。
+自己署名のため Windows の SmartScreen 警告は消えません。
+配布ファイルには SHA-256 チェックサムを添えます。</p>
+<h2>初回起動の流れ <span class="badge">実装済み（実機確認待ち）</span></h2>
+<ol>
+<li>ウェルカム画面（AI クレジット表示）</li>
+<li>通信の同意ゲート。同意するまで外部通信しません</li>
+<li>検索エンジン選択（Google / DuckDuckGo / Brave Search 等）</li>
+<li>Sync の選択（Firefox Sync は既定オフ。将来 Google Sync と切り替え可能に）</li>
+<li>他ブラウザからのインポート、既定ブラウザ設定</li>
+</ol>
+<h2>プロファイルについて</h2>
+<p>プロファイルとアプリ ID は Firefox と混ざらないよう完全分離します。
+Firefox と同時インストールしても設定や履歴が混ざることはありません。</p>
+</article></div></main>
+<footer class="site"><div class="footer-inner">
+<p>TieFox は企画・指示 seasea1010、実装・ビルド作業の大部分は AI（Muse）の全面的な支援で作られています。</p>
+<p>TieFox は Mozilla および Brave とは無関係の独立したプロジェクトです。Firefox は Mozilla Foundation の商標です。
+<span class="en">TieFox is not affiliated with Mozilla or Brave.</span></p>
+<p><a href="https://github.com/seasea1010/TieFox">GitHub: seasea1010/TieFox</a> ／
+<a href="../wiki/license.html">ライセンス・出典</a></p>
+</div></footer>
+<script src="../assets/search.js"></script>
+</body>
+</html>

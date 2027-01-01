@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ja" data-root="../">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tiefox:// 内部ページ | TieFox</title>
+<meta name="description" content="TieFox - プライバシー特化で自由にカスタマイズできる、Firefox ESRベースのブラウザ。">
+<link rel="icon" href="../assets/icon-128.png">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<header class="site"><div class="header-inner">
+<a class="brand" href="../index.html"><img src="../assets/icon.svg" alt="盾キツネ">TieFox</a>
+<nav class="main"><a href="../index.html">トップ</a><a href="../wiki/index.html">Wiki</a><a href="../wiki/tieshields.html">TieShields</a><a href="../wiki/faq.html">FAQ</a><a href="../wiki/development.html">開発</a></nav>
+<div class="search-wrap">
+<input id="site-search" type="search" placeholder="サイト内検索" aria-label="サイト内検索">
+<div id="search-results" class="search-results" hidden></div>
+</div>
+<button id="theme-toggle" class="theme-toggle" type="button">テーマ</button>
+</div></header>
+<main><div class="layout"><aside class="side"><h2>Wiki</h2><ul><li><a href="../wiki/index.html">Wiki トップ</a></li><li><a href="../wiki/install.html">インストール</a></li><li><a href="../wiki/tieshields.html">TieShields</a></li><li><a href="../wiki/tieblock.html">Tieblock Origin</a></li><li><a href="../wiki/customize.html">カスタマイズ</a></li><li><a href="../wiki/protocols.html">プロトコル一覧</a></li><li><a href="../wiki/internal-pages.html">tiefox:// 内部ページ</a></li><li><a href="../wiki/faq.html">FAQ</a></li><li><a href="../wiki/development.html">開発</a></li><li><a href="../wiki/license.html">ライセンス・出典</a></li></ul></aside><article>
+<h1>tiefox:// 内部ページ <span class="badge">実装済み（実機確認待ち）</span></h1>
+<p><code>tiefox://</code> スキームから、Firefox の内部ページ（<code>about:</code> 相当）を全部開けるようにします。
+TieFox 独自ページも同じスキームで統一します。アドレスバー補完、履歴、ブックマークでも扱える形で実装済みです（実機確認待ち）。Material テーマは内部ページにも適用されます。</p>
+<table><tr><th>URL</th><th>内容</th></tr>
+<tr><td><code>tiefox://settings</code></td><td>設定</td></tr>
+<tr><td><code>tiefox://config</code></td><td>詳細設定（about:config 相当）</td></tr>
+<tr><td><code>tiefox://addons</code></td><td>拡張機能・テーマ管理</td></tr>
+<tr><td><code>tiefox://downloads</code></td><td>ダウンロード</td></tr>
+<tr><td><code>tiefox://history</code></td><td>履歴</td></tr>
+<tr><td><code>tiefox://bookmarks</code></td><td>ブックマーク</td></tr>
+</table>
+<p>上記以外も <code>about:</code> の内部ページは全て <code>tiefox://</code> から開けるようマッピングします。</p>
+</article></div></main>
+<footer class="site"><div class="footer-inner">
+<p>TieFox は企画・指示 seasea1010、実装・ビルド作業の大部分は AI（Muse）の全面的な支援で作られています。</p>
+<p>TieFox は Mozilla および Brave とは無関係の独立したプロジェクトです。Firefox は Mozilla Foundation の商標です。
+<span class="en">TieFox is not affiliated with Mozilla or Brave.</span></p>
+<p><a href="https://github.com/seasea1010/TieFox">GitHub: seasea1010/TieFox</a> ／
+<a href="../wiki/license.html">ライセンス・出典</a></p>
+</div></footer>
+<script src="../assets/search.js"></script>
+</body>
+</html>

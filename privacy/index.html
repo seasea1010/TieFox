@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ja" data-root="../">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>プライバシー | TieFox</title>
+<meta name="description" content="TieFox - プライバシー特化で自由にカスタマイズできる、Firefox ESRベースのブラウザ。">
+<link rel="icon" href="../assets/icon-128.png">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<header class="site"><div class="header-inner">
+<a class="brand" href="../index.html"><img src="../assets/icon.svg" alt="盾キツネ">TieFox</a>
+<nav class="main"><a href="../index.html">トップ</a><a href="../wiki/index.html">Wiki</a><a href="../wiki/tieshields.html">TieShields</a><a href="../wiki/faq.html">FAQ</a><a href="../wiki/development.html">開発</a></nav>
+<div class="search-wrap">
+<input id="site-search" type="search" placeholder="サイト内検索" aria-label="サイト内検索">
+<div id="search-results" class="search-results" hidden></div>
+</div>
+<button id="theme-toggle" class="theme-toggle" type="button">テーマ</button>
+</div></header>
+<main>
+<h1>プライバシー</h1>
+<p>TieFox のプライバシー方針です。短く、正直に書きます。開発中のため、公開ビルドで確認できるまでは仕様が変わる場合があります。</p>
+<h2>TieFox 本体</h2>
+<ul>
+<li>テレメトリ（利用状況の送信）は既定でオフです。初回起動で同意するまで、余計な通信はしません。</li>
+<li>スポンサー表示や広告のための通信は行いません。</li>
+<li>検索エンジンは初回起動時に自分で選びます。選んだ検索先へは検索語が送られます。</li>
+<li>Sync は既定で未接続です。接続した場合のみ、選んだ同期先とデータをやり取りします。</li>
+<li>クラッシュレポートは自動送信しません。</li>
+<li>拡張機能は、入れた拡張機能自身の通信を行います。入れる前に権限を確認してください。</li>
+</ul>
+<h2>このサイト</h2>
+<ul>
+<li>このサイトは静的ページだけで、アクセス解析や広告トラッカーを置いていません。</li>
+<li>ホスティング事業者（Cloudflare）の通常のサーバーログは残る場合があります。</li>
+</ul>
+<h2>平文プロトコルについて</h2>
+<p>ftp:// のような古いプロトコルは、パスワードや内容が暗号化されずに流れます。
+TieFox は接続前に警告を表示します。大事なパスワードは平文接続で使わないでください。
+暗号化できる場合は ftps:// を使ってください。</p>
+<p>質問は <a href="https://github.com/seasea1010/TieFox/issues">GitHub Issues</a> へ。</p>
+</main>
+<footer class="site"><div class="footer-inner">
+<p>TieFox は企画・指示 seasea1010、実装・ビルド作業の大部分は AI（Muse）の全面的な支援で作られています。</p>
+<p>TieFox は Mozilla および Brave とは無関係の独立したプロジェクトです。Firefox は Mozilla Foundation の商標です。
+<span class="en">TieFox is not affiliated with Mozilla or Brave.</span></p>
+<p><a href="https://github.com/seasea1010/TieFox">GitHub: seasea1010/TieFox</a> ／
+<a href="../wiki/license.html">ライセンス・出典</a></p>
+</div></footer>
+<script src="../assets/search.js"></script>
+</body>
+</html>

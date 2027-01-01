@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- TieFox has no in-browser updater yet (no MAR signing key).
+     This file intentionally lists no updates; new versions are
+     delivered as installers from https://tiefox.pages.dev/download/ -->
+<updates></updates>

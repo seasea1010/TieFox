@@ -1,0 +1,177 @@
+# TieFox support-URL redirect table (Cloudflare Pages).
+# The browser points help / privacy / terms / download links at
+# tiefox.pages.dev instead of Mozilla. Real pages exist for every
+# known path; this table catches spelling variants, legacy slugs the
+# browser appends to app.support.baseURL, and unknown support topics
+# so nothing the browser opens lands on a bare 404.
+# Order matters: first match wins. Keep specific rules above splats.
+
+# --- canonical landings (also real pages; harmless if shadowed) ---
+/support            /support/            301
+/privacy            /privacy/            301
+/terms              /terms/              301
+/download           /download/           301
+/feedback           /feedback/           301
+/themes             /themes/             301
+/tour               /tour/               301
+/system-requirements /system-requirements/ 301
+/crash-report       /crash-report/       301
+/installer-help     /installer-help/     301
+
+# --- support topics the browser links to directly ---
+/support/geolocation                 /support/geolocation/                 301
+/support/local-network-permissions   /support/local-network-permissions/   301
+/support/protection-report           /support/protection-report/           301
+/support/password-manager-report     /support/password-manager-report/     301
+/support/send-tab                    /support/send-tab/                    301
+/support/xr                          /support/xr/                          301
+/support/studies                     /support/studies/                     301
+/support/smart-window                /support/smart-window/                301
+
+# --- legacy / alternate slugs appended to the support base URL ---
+/support/password-manager            /support/password-manager-report/     302
+/support/privacy                     /privacy/                             302
+/support/terms                       /terms/                               302
+/support/download                    /download/                            302
+/support/install                     /wiki/install.html                    302
+/support/tieshields                  /wiki/tieshields.html                 302
+/support/tieblock                    /wiki/tieblock.html                   302
+/support/customize                   /wiki/customize.html                  302
+/support/protocols                   /wiki/protocols.html                  302
+/support/faq                         /wiki/faq.html                        302
+/support/license                     /wiki/license.html                    302
+
+# --- settings help slugs (59) appended to app.support.baseURL ---
+# Enumerated 2026-12-27 from TieFox main: browser/components/
+# preferences config/*.mjs + *.inc.xhtml supportPage/support-page
+# attributes (85 links, 59 unique slugs). smart-window has a real
+# page above; the other 58 land on the closest TieFox page so no
+# settings help link 404s. Unknown slugs fall through to _worker.js.
+/support/ai-chatbot /privacy/ 302
+/support/ai-chatbot/ /privacy/ 302
+/support/automatically-fill-your-address-web-forms /support/password-manager-report/ 302
+/support/automatically-fill-your-address-web-forms/ /support/password-manager-report/ 302
+/support/automatically-trust-third-party-certificates /wiki/tieshields.html 302
+/support/automatically-trust-third-party-certificates/ /wiki/tieshields.html 302
+/support/breach-alerts-privacy-panel /support/protection-report/ 302
+/support/breach-alerts-privacy-panel/ /support/protection-report/ 302
+/support/built-in-vpn /privacy/ 302
+/support/built-in-vpn/ /privacy/ 302
+/support/connection-upgrades /wiki/tieshields.html 302
+/support/connection-upgrades/ /wiki/tieshields.html 302
+/support/containers /wiki/customize.html 302
+/support/containers/ /wiki/customize.html 302
+/support/crash-reports /crash-report/ 302
+/support/crash-reports/ /crash-report/ 302
+/support/credit-card-autofill /support/password-manager-report/ 302
+/support/credit-card-autofill/ /support/password-manager-report/ 302
+/support/dns-over-https /wiki/tieshields.html 302
+/support/dns-over-https/ /wiki/tieshields.html 302
+/support/doh-local-provider /wiki/tieshields.html 302
+/support/doh-local-provider/ /wiki/tieshields.html 302
+/support/doh-status /wiki/tieshields.html 302
+/support/doh-status/ /wiki/tieshields.html 302
+/support/drm-content /wiki/faq.html 302
+/support/drm-content/ /wiki/faq.html 302
+/support/enhanced-tracking-protection /wiki/tieshields.html 302
+/support/enhanced-tracking-protection/ /wiki/tieshields.html 302
+/support/extensionrecommendations /privacy/ 302
+/support/extensionrecommendations/ /privacy/ 302
+/support/firefox-ai-controls /privacy/ 302
+/support/firefox-ai-controls/ /privacy/ 302
+/support/firefox-backup /support/ 302
+/support/firefox-backup/ /support/ 302
+/support/firefox-relay-integration /privacy/ 302
+/support/firefox-relay-integration/ /privacy/ 302
+/support/firefox-suggest /privacy/ 302
+/support/firefox-suggest/ /privacy/ 302
+/support/firefox-turn-off-secure-dns /wiki/tieshields.html 302
+/support/firefox-turn-off-secure-dns/ /wiki/tieshields.html 302
+/support/global-privacy-control /wiki/tieshields.html 302
+/support/global-privacy-control/ /wiki/tieshields.html 302
+/support/google-trending-searches-on-awesomebar /privacy/ 302
+/support/google-trending-searches-on-awesomebar/ /privacy/ 302
+/support/how-do-i-turn-do-not-track-feature /wiki/tieshields.html 302
+/support/how-do-i-turn-do-not-track-feature/ /wiki/tieshields.html 302
+/support/how-do-i-use-firefox-spell-checker /wiki/customize.html 302
+/support/how-do-i-use-firefox-spell-checker/ /wiki/customize.html 302
+/support/how-generate-secure-password-firefox /support/password-manager-report/ 302
+/support/how-generate-secure-password-firefox/ /support/password-manager-report/ 302
+/support/how-use-ai-enhanced-tab-groups /privacy/ 302
+/support/how-use-ai-enhanced-tab-groups/ /privacy/ 302
+/support/https-only-prefs /wiki/tieshields.html 302
+/support/https-only-prefs/ /wiki/tieshields.html 302
+/support/lockwise-alerts /support/password-manager-report/ 302
+/support/lockwise-alerts/ /support/password-manager-report/ 302
+/support/manage-enhanced-tracking-protection-exceptions /wiki/tieshields.html 302
+/support/manage-enhanced-tracking-protection-exceptions/ /wiki/tieshields.html 302
+/support/managed-browser-firefox /support/ 302
+/support/managed-browser-firefox/ /support/ 302
+/support/media-keyboard-control /wiki/customize.html 302
+/support/media-keyboard-control/ /wiki/customize.html 302
+/support/on-device-models /privacy/ 302
+/support/on-device-models/ /privacy/ 302
+/support/pdf-alt-text /privacy/ 302
+/support/pdf-alt-text/ /privacy/ 302
+/support/performance /support/ 302
+/support/performance/ /support/ 302
+/support/personalized-addons /privacy/ 302
+/support/personalized-addons/ /privacy/ 302
+/support/phishing-malware /wiki/tieshields.html 302
+/support/phishing-malware/ /wiki/tieshields.html 302
+/support/picture-in-picture /wiki/customize.html 302
+/support/picture-in-picture/ /wiki/customize.html 302
+/support/preferences /support/ 302
+/support/preferences/ /support/ 302
+/support/prefs-connection-settings /wiki/tieshields.html 302
+/support/prefs-connection-settings/ /wiki/tieshields.html 302
+/support/primary-password-stored-logins /support/password-manager-report/ 302
+/support/primary-password-stored-logins/ /support/password-manager-report/ 302
+/support/profile-management /support/ 302
+/support/profile-management/ /support/ 302
+/support/quick-actions-firefox-search-bar /privacy/ 302
+/support/quick-actions-firefox-search-bar/ /privacy/ 302
+/support/remote-improvements /support/studies/ 302
+/support/remote-improvements/ /support/studies/ 302
+/support/resist-fingerprinting /wiki/tieshields.html 302
+/support/resist-fingerprinting/ /wiki/tieshields.html 302
+/support/secure-website-certificate /wiki/tieshields.html 302
+/support/secure-website-certificate/ /wiki/tieshields.html 302
+/support/sitedata-learn-more /wiki/tieshields.html 302
+/support/sitedata-learn-more/ /wiki/tieshields.html 302
+/support/smart-window-byom /support/smart-window/ 302
+/support/smart-window-byom/ /support/smart-window/ 302
+/support/smart-window-memories /support/smart-window/ 302
+/support/smart-window-memories/ /support/smart-window/ 302
+/support/smart-window-models /support/smart-window/ 302
+/support/smart-window-models/ /support/smart-window/ 302
+/support/sponsor-privacy /privacy/ 302
+/support/sponsor-privacy/ /privacy/ 302
+/support/technical-and-interaction-data /privacy/ 302
+/support/technical-and-interaction-data/ /privacy/ 302
+/support/telemetry-clientid /privacy/ 302
+/support/telemetry-clientid/ /privacy/ 302
+/support/total-cookie-protection /wiki/tieshields.html 302
+/support/total-cookie-protection/ /wiki/tieshields.html 302
+/support/turn-off-etp-desktop /wiki/tieshields.html 302
+/support/turn-off-etp-desktop/ /wiki/tieshields.html 302
+/support/usage-ping-settings /privacy/ 302
+/support/usage-ping-settings/ /privacy/ 302
+/support/use-link-previews-firefox /privacy/ 302
+/support/use-link-previews-firefox/ /privacy/ 302
+/support/website-translation /wiki/customize.html 302
+/support/website-translation/ /wiki/customize.html 302
+/support/windows-sso /support/password-manager-report/ 302
+/support/windows-sso/ /support/password-manager-report/ 302
+
+# --- wiki shortcuts ---
+/wiki               /wiki/index.html     301
+/faq                /wiki/faq.html       302
+/install            /wiki/install.html   302
+/license            /wiki/license.html   302
+/tieshields         /wiki/tieshields.html 302
+/tieblock           /wiki/tieblock.html  302
+
+# Unknown support topics are handled by _worker.js (a /support/*
+# splat here would also match /support/ itself and the real topic
+# pages, looping them; the worker only redirects on a real 404).
