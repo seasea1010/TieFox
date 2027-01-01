@@ -639,8 +639,8 @@ export class AddonDetails extends AboutAddonsHTMLElement {
     if (
       addon.type !== "extension" ||
       (!existingEntry &&
-        (addon.isBuiltin ||
-          addon.isSystem ||
+        !addon.isBuiltin &&
+        (addon.isSystem ||
           !TieFoxSpecialExtensions.isGrantableId(addon.id)))
     ) {
       row.hidden = true;
@@ -648,8 +648,9 @@ export class AddonDetails extends AboutAddonsHTMLElement {
     }
     row.hidden = false;
 
-    let signedLabel =
-      addon.signedState === AddonManager.SIGNEDSTATE_PRIVILEGED
+    let signedLabel = addon.isBuiltin
+      ? "TieFox標準搭載（組み込み・署名不要）"
+      : addon.signedState === AddonManager.SIGNEDSTATE_PRIVILEGED
         ? "特権署名あり"
         : addon.signedState === AddonManager.SIGNEDSTATE_SYSTEM
           ? "システム署名あり"
@@ -675,7 +676,13 @@ export class AddonDetails extends AboutAddonsHTMLElement {
     );
 
     let status = row.querySelector(".tiefox-special-status");
-    if (active) {
+    if (addon.isBuiltin && !existingEntry) {
+      status.textContent =
+        `${signedLabel} / この拡張はブラウザ本体と一緒に更新され、` +
+        "削除はできません（無効化はできます）。" +
+        "同じIDのXPIを導入して上書きすることもできません。" +
+        "特別枠への同意は不要です（組み込みとして動作します）。";
+    } else if (active) {
       status.textContent =
         `${signedLabel} / 特別枠：有効（${entry.name} ${entry.version}` +
         `${entry.creator ? "、作者 " + entry.creator : ""}、` +
