@@ -1,35 +1,45 @@
 # TieFox 更新経路と署名の方針
 
-作成: 2026-12-27（バグチェック第2弾 S1/S2 対応）
+作成: 2026-12-27（バグチェック第2弾 S1/S2 対応）。更新: Phase 5（署名付きマニフェスト更新チェック＋リリースワークフロー）
 
 ## 現在の状態（正直に）
 
-- **ブラウザ内アップデーターは無い。** mozconfig は
-  `--disable-updater` で、updater も Maintenance Service も入らない。
-  MAR署名鍵も持っていない。
-- そのため `app.update.url` は空にしてある。存在しない
-  `update.xml` を指したり、プレースホルダ無しの静的URLで
-  バージョン出し分けのふりをしたりしない。
-  `app.update.auto` / `app.update.enabled` /
-  `app.update.service.enabled` も既定オフ。
-- システムアドオン更新URL（`extensions.systemAddon.update.url`）も
-  空。更新サーバーが無い間は、404を叩かせない。
+- **MARアップデーターは無い。** mozconfig は `--disable-updater` で、
+  updater も Maintenance Service も入らない。MAR署名鍵も持っていない。
+  `app.update.url` は空、`app.update.auto` / `app.update.enabled` /
+  `app.update.service.enabled` も既定オフのまま。
+  システムアドオン更新URL（`extensions.systemAddon.update.url`）も空。
+- **更新チェックはある（Phase 5）。** `TieFoxUpdateCheck`
+  （`browser/modules/TieFoxUpdateCheck.sys.mjs`）が
+  `https://tiefox.pages.dev/update-manifest.json` と detached 署名
+  `update-manifest.json.sig` を取得し、下記のピン留めしたTieFox
+  コード署名鍵で RSASSA-PKCS1-v1_5 + SHA-256 署名を検証できた
+  場合だけ、新しいバージョンがあることを知らせる。ダウンロードや
+  インストールを自動では行わない。署名検証に失敗したマニフェストは
+  「更新なし」ではなくエラーとして扱う。
+  - バックグラウンド確認は、ウェルカム完了かつ更新への同意
+    （`tiefox.consent.updates`）がある場合だけ、遅延起動の60秒後
+    以降に最大で1日1回。同意前・同意なしでは通信しない。
+  - Aboutダイアログの「更新を確認」は明示的なユーザー操作として
+    いつでも実行でき、結果（最新／新版あり／未公開／失敗）を
+    その場に表示する。
+  - マニフェスト未公開（404）の間は「公開されている更新はまだ
+    ありません」と表示する。最初の公開リリースでマニフェストを
+    tiefox.pages.dev へ配置するまでは、この状態が正しい。
 - **更新方法はインストーラーの再実行**（上書きインストール）。
-  案内先は https://tiefox.pages.dev/download/ 。
+  案内先は https://tiefox.pages.dev/download/ と、署名済み
+  マニフェスト内のインストーラーURL（GitHub Releases）。
   ESRのセキュリティ更新も同梱拡張の更新も、再インストールするまで
   届かない。拡張機能個別の更新確認は同意ゲートの「拡張機能の
   更新確認」をオンにした場合のみ動く。
-
-## 将来の更新経路（設計決定が必要）
-
-次のどちらかを決めるまで、ブラウザ内更新は有効化しない。
-
-1. 自前MAR署名鍵を生成し、公開鍵を埋め込んで署名付きMARを配る。
-   鍵管理（保管・失効・ローテーション）の運用が要る。
-2. インストーラー再実行型のまま、バージョンチェックだけを
-   実装する（新版があればダウンロードページへ案内する）。
-   署名なし更新（`--enable-unverified-updates`）は改ざん耐性を
-   捨てるため採用しない。
+- **リリース手順は soft → hard の二段階**（`.github/workflows/release.yml`、
+  詳細は `tiefox/release/README.md`）。成功した Build Windows の
+  成果物を再検証してドラフトリリース＋署名済みマニフェストを作り
+  （soft）、確認後に公開し（hard）、最後にマニフェストを
+  tiefox.pages.dev へ配置して初めてブラウザに更新が届く。
+  署名なし更新（`--enable-unverified-updates`）は改ざん耐性を
+  捨てるため採用しない。MAR方式へ移る場合は自前MAR署名鍵の生成と
+  鍵管理（保管・失効・ローテーション）の設計が別途必要。
 
 ## 署名
 
