@@ -419,12 +419,20 @@ jobs:
           } finally { $archive.Dispose() }
           if (-not ($names | Where-Object { $_ -match '(^|/)(tiefox|firefox)\.exe$' })) { throw "payload zip has no tiefox.exe/firefox.exe: $zip" }
           if (-not ($names | Where-Object { $_ -match '(^|/)dxcompiler\.dll$' })) { throw "payload zip has no dxcompiler.dll: $zip" }
-          Copy-Item $zip tiefox/installer/TieFoxSetup/payload.zip -Force
-          # IncludeAllContentForSelfExtract is required by Windows App SDK
-          # single-file validation; the SDK legacy-mode warning for it is
-          # filtered so it does not become a run annotation.
+          # The payload must not sit in the project directory at
+          # publish time: embedded in the assembly it would land in
+          # the single-file bundle and, because
+          # IncludeAllContentForSelfExtract is required by Windows
+          # App SDK single-file validation, be extracted to %TEMP%
+          # on every first launch before the window appears. It is
+          # appended as an overlay after publish instead
+          # (tiefox/installer/append-payload.ps1); the SDK
+          # legacy-mode warning for IncludeAllContentForSelfExtract
+          # is filtered so it does not become a run annotation.
+          if (Test-Path tiefox/installer/TieFoxSetup/payload.zip) { throw "payload.zip must not be in the project directory at publish time" }
           dotnet publish tiefox/installer/TieFoxSetup/TieFoxSetup.csproj -c Release -r win-x64 --self-contained true -p:Version=$ver -p:PublishSingleFile=true -o publish-fluent 2>&1 | Where-Object { $_ -notmatch 'IncludeAllContentForSelfExtract.*legacy compatibility' } | ForEach-Object { Write-Host $_ }
           if ($LASTEXITCODE -ne 0) { throw "dotnet publish of Fluent installer failed: $LASTEXITCODE" }
+          ./tiefox/installer/append-payload.ps1 -SetupExe publish-fluent/TieFoxSetup.exe -PayloadZip $zip
           $setup = "obj-tiefox-win64/dist/TieFox-Setup-$ver.exe"
           Copy-Item publish-fluent/TieFoxSetup.exe $setup -Force
           # Self-test gate: a real payload exits 0; dummy exits 2 and a
