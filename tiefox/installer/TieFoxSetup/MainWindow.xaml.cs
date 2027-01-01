@@ -22,6 +22,41 @@ public sealed partial class MainWindow : Window
     private string? _installedExe;
     private string? _installedDir;
     private bool _autoUninstallStarted;
+    // What this run of the setup is, decided by comparing the
+    // existing install (registry InstallLocation/DisplayVersion,
+    // falling back to the installed exe's file version) with this
+    // setup's version. The whole screen -- heading, version line,
+    // primary button, progress/completion wording -- follows the
+    // mode, so updating an existing install never presents as a
+    // fresh install or a plain reinstall.
+    private enum SetupMode { Fresh, Update, SameVersion, Downgrade, Repair }
+    private SetupMode _mode = SetupMode.Fresh;
+    private string? _existingDir;
+    private Version? _existingVersion;
+    private bool _pathLocked;
+    private bool _uninstallMode;
+    private enum PayloadState { Unknown, Ok, Dummy, Missing, Corrupt }
+    private PayloadState _payloadState = PayloadState.Unknown;
+    private readonly object _payloadLock = new();
+    private Version SetupVersion =>
+        NormalizeVersion(typeof(MainWindow).Assembly.GetName().Version) ?? new Version(0, 1, 0);
+    private string SetupVersionText => SetupVersion.ToString(3);
+    private string ModeNoun => _mode switch
+    {
+        SetupMode.Update => "更新",
+        SetupMode.SameVersion => "再インストール",
+        SetupMode.Downgrade => "ダウングレード",
+        SetupMode.Repair => "再インストール",
+        _ => "インストール",
+    };
+    private string ModeButtonText => _mode switch
+    {
+        SetupMode.Update => "更新する",
+        SetupMode.SameVersion => "再インストール / 修復",
+        SetupMode.Downgrade => "ダウングレードする",
+        SetupMode.Repair => "再インストール / 修復",
+        _ => "インストール",
+    };
     private string DefaultDir => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "Programs", "TieFox");
@@ -35,52 +70,78 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBarArea);
         AppWindow.Resize(new Windows.Graphics.SizeInt32(680, 640));
-        PathBox.Text = InstalledDir() ?? DefaultDir;
-        var v = typeof(MainWindow).Assembly.GetName().Version;
-        VersionText.Text = $"TieFox {v?.ToString(3)} をインストールします";
         var args = Environment.GetCommandLineArgs();
-        if (InstalledDir() != null || ResolveUninstallDir() != null || args.Contains("--uninstall"))
-        {
-            InstallButton.Content = "再インストール / 修復";
-            UninstallButton.Visibility = Visibility.Visible;
-            DefaultBrowserButton.Visibility = Visibility.Visible;
-            Show(InfoBarSeverity.Informational, "インストール済みです", "修復、アンインストール、既定のブラウザ設定ができます。");
-        }
-        if (IsDummyPayload())
-            Show(InfoBarSeverity.Error, "これはビルド検証用のダミーです",
-                "ダミーペイロード入りのため、インストールはできません。公式のTieFox-Setupを使ってください。");
-        else if (!HasPayload())
-            Show(InfoBarSeverity.Warning, "ペイロードが含まれていません",
-                "このセットアップにはTieFox本体（payload.zip）が入っていないため、インストールはできません。公式のTieFox-Setupを使ってください。");
+        _uninstallMode = args.Contains("--uninstall");
+        // One registry pass decides fresh install vs update vs
+        // same-version reinstall vs downgrade vs repair, and the
+        // screen is worded for that mode from the first paint.
+        var (existingDir, existingVersion) = DetectExisting();
+        PathBox.Text = existingDir ?? DefaultDir;
+        ApplyMode(existingDir, existingVersion, showStatus: true);
+        // The payload check (opening the appended zip and reading
+        // its central directory) used to run synchronously here,
+        // before the window was ever shown. It now runs in the
+        // background after the first paint and only updates the
+        // status bar; the result is cached for the install click.
         // Launched from Windows Settings / UninstallString with
         // --uninstall: go straight to the uninstall flow instead of
         // leaving the user to find the button. --quiet (from
         // QuietUninstallString) skips the confirmation dialog and
         // never deletes the profile.
-        if (args.Contains("--uninstall"))
+        ((FrameworkElement)Content).Loaded += async (_, _) =>
         {
-            var quiet = args.Contains("--quiet");
-            ((FrameworkElement)Content).Loaded += async (_, _) =>
+            if (!_uninstallMode)
             {
-                if (_autoUninstallStarted) return;
-                _autoUninstallStarted = true;
-                var ok = await UninstallCore(quiet);
-                if (quiet) Environment.Exit(ok ? 0 : 1);
-            };
-        }
+                _ = CheckPayloadDeferred();
+                return;
+            }
+            if (_autoUninstallStarted) return;
+            _autoUninstallStarted = true;
+            var quiet = args.Contains("--quiet");
+            var ok = await UninstallCore(quiet);
+            if (quiet) Environment.Exit(ok ? 0 : 1);
+            // Uninstall cancelled or finished: the install screen is
+            // live again, so the payload warning must still surface.
+            _ = CheckPayloadDeferred(afterUninstall: true);
+        };
     }
 
-    // Embedded payload only: a sibling payload.zip must never be picked up
-    // (dropping a file next to the setup must not swap the browser).
-    private bool HasPayload() =>
-        typeof(MainWindow).Assembly.GetManifestResourceStream("payload.zip") != null;
-
-    private bool IsDummyPayload()
+    private async Task CheckPayloadDeferred(bool afterUninstall = false)
     {
-        using var src = typeof(MainWindow).Assembly.GetManifestResourceStream("payload.zip");
-        if (src == null) return false;
-        using var zip = new ZipArchive(src, ZipArchiveMode.Read);
-        return zip.Entries.Any(en => Path.GetFileName(en.FullName) == "README-DUMMY.txt");
+        var state = await Task.Run(GetPayloadState);
+        // Never stomp on an install/uninstall already in progress
+        // or on the completion message.
+        if (_busy || _completed || (_autoUninstallStarted && !afterUninstall)) return;
+        if (state == PayloadState.Dummy)
+            Show(InfoBarSeverity.Error, "これはビルド検証用のダミーです",
+                "ダミーペイロード入りのため、インストールはできません。公式のTieFox-Setupを使ってください。");
+        else if (state == PayloadState.Missing)
+            Show(InfoBarSeverity.Warning, "ペイロードが含まれていません",
+                "このセットアップにはTieFox本体（payload.zip）が入っていないため、インストールはできません。公式のTieFox-Setupを使ってください。");
+        else if (state == PayloadState.Corrupt)
+            Show(InfoBarSeverity.Error, "ペイロードを読み取れません",
+                "このセットアップのTieFox本体（payload.zip）が壊れているため、インストールはできません。公式のTieFox-Setupをダウンロードし直してください。");
+    }
+
+    // Payload presence/dummy check, computed once and cached. The
+    // payload itself is only opened here to read the zip central
+    // directory; nothing is extracted until an install runs.
+    private PayloadState GetPayloadState()
+    {
+        lock (_payloadLock)
+        {
+            if (_payloadState != PayloadState.Unknown) return _payloadState;
+            try
+            {
+                using var src = Payload.Open();
+                if (src == null) return _payloadState = PayloadState.Missing;
+                using var zip = new ZipArchive(src, ZipArchiveMode.Read);
+                return _payloadState = zip.Entries.Any(en =>
+                    Path.GetFileName(en.FullName) == "README-DUMMY.txt")
+                    ? PayloadState.Dummy : PayloadState.Ok;
+            }
+            catch { return _payloadState = PayloadState.Corrupt; }
+        }
     }
 
     private string? InstalledDirRaw()
@@ -113,6 +174,159 @@ public sealed partial class MainWindow : Window
                 return dir;
         }
         return null;
+    }
+
+    private static Version? NormalizeVersion(Version? v) =>
+        v == null ? null : new Version(v.Major, Math.Max(0, v.Minor), Math.Max(0, v.Build));
+
+    private static Version? ParseVersion(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        // Take the leading dotted-number token ("153.9.0",
+        // "153.9.0.0", "153.9.0esr" all occur in the wild).
+        var token = new string(text.Trim()
+            .TakeWhile(c => char.IsDigit(c) || c == '.').ToArray()).Trim('.');
+        return Version.TryParse(token, out var v) ? NormalizeVersion(v) : null;
+    }
+
+    private static Version? FileVersionOf(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            var info = FileVersionInfo.GetVersionInfo(path);
+            return ParseVersion(info.ProductVersion) ?? ParseVersion(info.FileVersion);
+        }
+        catch { return null; }
+    }
+
+    // Find an existing install and its version. The registry
+    // (InstallLocation + DisplayVersion, written by
+    // RegisterUninstall) is the primary source; when the registry
+    // record is gone or has no version, fall back to the file
+    // version of the installed browser exe, then of the setup copy
+    // left in the install dir. A target folder holding an install
+    // manifest also counts (install not registered, e.g. registry
+    // record lost), so pointing a fresh-looking setup at an
+    // existing install still gets update wording.
+    private (string? dir, Version? version) DetectExisting(string? targetHint = null)
+    {
+        var dir = ResolveUninstallDir();
+        if (dir == null && !string.IsNullOrWhiteSpace(targetHint))
+        {
+            try
+            {
+                var hint = Path.GetFullPath(targetHint.Trim());
+                if (File.Exists(Path.Combine(hint, ManifestName))) dir = hint;
+            }
+            catch { /* unparseable hint: ValidateTarget reports it */ }
+        }
+        if (dir == null) return (null, null);
+        Version? version = null;
+        // DisplayVersion only describes the registered install; do
+        // not attribute it to a different directory.
+        var registered = InstalledDirRaw();
+        if (registered != null &&
+            string.Equals(Path.GetFullPath(registered).TrimEnd(Path.DirectorySeparatorChar),
+                          Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar),
+                          StringComparison.OrdinalIgnoreCase))
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(UninstallKey);
+            version = ParseVersion(k?.GetValue("DisplayVersion") as string);
+        }
+        version ??= FileVersionOf(Path.Combine(dir, "tiefox.exe"))
+                 ?? FileVersionOf(Path.Combine(dir, "firefox.exe"))
+                 ?? FileVersionOf(Path.Combine(dir, "TieFoxSetup.exe"));
+        return (dir, version);
+    }
+
+    private void ApplyMode(string? existingDir, Version? existingVersion, bool showStatus)
+    {
+        _existingDir = existingDir;
+        _existingVersion = existingVersion;
+        _mode = existingDir == null ? SetupMode.Fresh
+            : existingVersion == null ? SetupMode.Repair
+            : existingVersion.CompareTo(SetupVersion) < 0 ? SetupMode.Update
+            : existingVersion.CompareTo(SetupVersion) > 0 ? SetupMode.Downgrade
+            : SetupMode.SameVersion;
+        // An existing install updates in place: installing elsewhere
+        // would orphan it when the registry entry is overwritten
+        // (ValidateTarget refuses that too), so lock the path field
+        // instead of letting the user type a path that only errors.
+        _pathLocked = existingDir != null;
+        ApplyModeUi(showStatus);
+    }
+
+    private void ApplyModeUi(bool showStatus)
+    {
+        var existing = _existingDir != null;
+        UninstallButton.Visibility = existing ? Visibility.Visible : Visibility.Collapsed;
+        DefaultBrowserButton.Visibility = existing ? Visibility.Visible : Visibility.Collapsed;
+        InstallButton.Content = ModeButtonText;
+        LaunchToggle.Header = $"{ModeNoun}後にTieFoxを起動";
+        BrowseButton.IsEnabled = !_busy && !_completed && !_pathLocked;
+        PathBox.IsEnabled = !_busy && !_completed && !_pathLocked;
+        if (_uninstallMode)
+        {
+            // The uninstall flow owns this screen; keep the plain
+            // setup wording it has always had.
+            Title = "TieFox セットアップ";
+            TitleBarText.Text = "TieFox セットアップ";
+            HeadingText.Text = "TieFoxへようこそ";
+            VersionText.Text = $"TieFox {SetupVersionText} をインストールします";
+            InstallButton.Content = existing ? "再インストール / 修復" : "インストール";
+            LaunchToggle.Header = "インストール後にTieFoxを起動";
+            if (showStatus && existing)
+                Show(InfoBarSeverity.Informational, "インストール済みです",
+                    "修復、アンインストール、既定のブラウザ設定ができます。");
+            return;
+        }
+        Title = _mode == SetupMode.Update ? "TieFox アップデート" : "TieFox セットアップ";
+        TitleBarText.Text = Title;
+        HeadingText.Text = _mode switch
+        {
+            SetupMode.Update => "TieFoxを更新",
+            SetupMode.SameVersion => "TieFoxは最新です",
+            SetupMode.Downgrade => "TieFoxをダウングレード",
+            SetupMode.Repair => "TieFoxの修復",
+            _ => "TieFoxへようこそ",
+        };
+        VersionText.Text = _mode switch
+        {
+            SetupMode.Update => $"TieFox {_existingVersion} → {SetupVersionText} に更新します",
+            SetupMode.SameVersion => $"TieFox {SetupVersionText} はインストール済みです（同じバージョン）",
+            SetupMode.Downgrade => $"TieFox {_existingVersion} → {SetupVersionText} にダウングレードします",
+            SetupMode.Repair => $"TieFox {SetupVersionText} を再インストールします（現在のバージョン不明）",
+            _ => $"TieFox {SetupVersionText} をインストールします",
+        };
+        if (!showStatus) return;
+        switch (_mode)
+        {
+            case SetupMode.Update:
+                Show(InfoBarSeverity.Informational, "新しいバージョンがあります",
+                    $"TieFox {_existingVersion} が {_existingDir} にインストールされています。{SetupVersionText} に更新します。プロファイルや設定はそのまま残ります。");
+                break;
+            case SetupMode.SameVersion:
+                Show(InfoBarSeverity.Informational, "最新バージョンです",
+                    $"TieFox {SetupVersionText} が既にインストールされています。問題がある場合は再インストール／修復もできます。");
+                break;
+            case SetupMode.Downgrade:
+                Show(InfoBarSeverity.Warning, "古いバージョンのセットアップです",
+                    $"インストール済みの {_existingVersion} の方が新しいです。ダウングレードすると、プロファイルの互換性などで問題が出ることがあります。");
+                break;
+            case SetupMode.Repair:
+                Show(InfoBarSeverity.Informational, "インストール済みです",
+                    "現在のバージョンを確認できませんでした。再インストール／修復、アンインストール、既定のブラウザ設定ができます。");
+                break;
+        }
+    }
+
+    // After a successful uninstall the screen must stop presenting
+    // as an update/reinstall of a browser that is no longer there.
+    private void ResetToFreshAfterUninstall()
+    {
+        if (_completed) return;
+        ApplyMode(null, null, showStatus: false);
     }
 
     private void Show(InfoBarSeverity sev, string title, string msg)
@@ -148,8 +362,8 @@ public sealed partial class MainWindow : Window
     {
         InstallButton.IsEnabled = !installing && !_completed;
         CancelButton.IsEnabled = !installing;
-        BrowseButton.IsEnabled = !installing && !_completed;
-        PathBox.IsEnabled = !installing && !_completed;
+        BrowseButton.IsEnabled = !installing && !_completed && !_pathLocked;
+        PathBox.IsEnabled = !installing && !_completed && !_pathLocked;
         DesktopToggle.IsEnabled = !installing && !_completed;
         StartMenuToggle.IsEnabled = !installing && !_completed;
         LaunchToggle.IsEnabled = !installing && !_completed;
@@ -164,72 +378,102 @@ public sealed partial class MainWindow : Window
         if (_busy) return;
         var target = PathBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(target)) { Show(InfoBarSeverity.Error, "インストール先が空です", "フォルダを指定してください。"); return; }
-        if (!HasPayload() || IsDummyPayload()) { Show(InfoBarSeverity.Error, "インストールできません", "有効なペイロードが含まれていません（ダミーまたは欠落）。"); return; }
-        var targetError = ValidateTarget(target);
-        if (targetError != null) { Show(InfoBarSeverity.Error, "インストール先が不正です", targetError); return; }
         _busy = true;
         SetInstallingUi(true);
-        InstallButton.Content = "インストール中...";
-        Progress.Visibility = Visibility.Visible; Progress.IsIndeterminate = true;
-        Progress.Value = 0;
-        ProgressText.Text = "準備中...";
-        StatusBar.IsOpen = false;
         try
         {
-            var (exe, warnings) = await Task.Run(() => Install(target, (pct, phase) =>
-                DispatcherQueue.TryEnqueue(() =>
-                {
-                    Progress.IsIndeterminate = pct < 0;
-                    if (pct >= 0) Progress.Value = pct;
-                    ProgressText.Text = pct >= 0 ? $"{phase} {pct}%" : phase;
-                })));
-            Progress.IsIndeterminate = true;
-            ProgressText.Text = "Windowsへ登録中...";
-            warnings.AddRange(RegisterUninstall(target, exe));
-            if (DesktopToggle.IsOn) CreateShortcut(
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "TieFox.lnk"), exe);
-            if (StartMenuToggle.IsOn)
+            // Cached by the deferred startup check in the common
+            // case; computed off the UI thread if the user clicked
+            // before that finished.
+            var payloadState = await Task.Run(GetPayloadState);
+            if (payloadState != PayloadState.Ok)
             {
-                var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs");
-                Directory.CreateDirectory(dir);
-                CreateShortcut(Path.Combine(dir, "TieFox.lnk"), exe);
+                Show(InfoBarSeverity.Error, $"{ModeNoun}できません",
+                    payloadState == PayloadState.Corrupt
+                        ? "ペイロードを読み取れません（壊れている可能性があります）。公式のTieFox-Setupをダウンロードし直してください。"
+                        : "有効なペイロードが含まれていません（ダミーまたは欠落）。");
+                return;
             }
-            _completed = true;
-            _installedExe = exe;
-            _installedDir = target;
-            Progress.IsIndeterminate = false;
-            Progress.Value = 100;
-            ProgressText.Text = "インストール完了（100%）";
-            var msg = $"TieFoxを {target} にインストールしました。";
-            if (warnings.Count > 0)
-                msg += " ただし: " + string.Join(" ", warnings);
-            Show(warnings.Count > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success,
-                "インストールが完了しました", msg);
-            DefaultBrowserButton.Visibility = Visibility.Visible;
-            UninstallButton.Visibility = Visibility.Visible;
-            LaunchButton.Visibility = Visibility.Visible;
-            InstallButton.Content = "インストール完了";
-            CancelButton.Content = "閉じる";
-            if (LaunchToggle.IsOn)
-            {
-                Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = target });
-                LaunchButton.IsEnabled = false;
-                LaunchButton.Content = "起動しました";
-            }
-        }
-        catch (Exception ex)
-        {
-            Show(InfoBarSeverity.Error, "インストールに失敗しました", ex.Message);
-            Progress.IsIndeterminate = false;
+            var targetError = ValidateTarget(target);
+            if (targetError != null) { Show(InfoBarSeverity.Error, "インストール先が不正です", targetError); return; }
+            // Re-detect against the chosen target: a setup that
+            // looked fresh at startup may be pointed at an existing
+            // (unregistered) install folder, and the progress and
+            // completion wording must match what is really
+            // happening -- update, reinstall, or downgrade.
+            var (existingDir, existingVersion) = DetectExisting(target);
+            ApplyMode(existingDir, existingVersion, showStatus: false);
+            InstallButton.Content = $"{ModeNoun}中...";
+            Progress.Visibility = Visibility.Visible; Progress.IsIndeterminate = true;
             Progress.Value = 0;
-            ProgressText.Text = "失敗しました。もう一度お試しください。";
-            InstallButton.Content = "インストール";
+            ProgressText.Text = "準備中...";
+            StatusBar.IsOpen = false;
+            try
+            {
+                var (exe, warnings) = await Task.Run(() => Install(target, (pct, phase) =>
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        Progress.IsIndeterminate = pct < 0;
+                        if (pct >= 0) Progress.Value = pct;
+                        ProgressText.Text = pct >= 0 ? $"{phase} {pct}%" : phase;
+                    })));
+                Progress.IsIndeterminate = true;
+                ProgressText.Text = "Windowsへ登録中...";
+                warnings.AddRange(RegisterUninstall(target, exe));
+                if (DesktopToggle.IsOn) CreateShortcut(
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "TieFox.lnk"), exe);
+                if (StartMenuToggle.IsOn)
+                {
+                    var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs");
+                    Directory.CreateDirectory(dir);
+                    CreateShortcut(Path.Combine(dir, "TieFox.lnk"), exe);
+                }
+                _completed = true;
+                _installedExe = exe;
+                _installedDir = target;
+                Progress.IsIndeterminate = false;
+                Progress.Value = 100;
+                ProgressText.Text = $"{ModeNoun}完了（100%）";
+                var msg = _mode switch
+                {
+                    SetupMode.Update =>
+                        $"TieFoxを {_existingVersion} から {SetupVersionText} に更新しました（{target}）。",
+                    SetupMode.Downgrade =>
+                        $"TieFoxを {_existingVersion} から {SetupVersionText} にダウングレードしました（{target}）。",
+                    SetupMode.SameVersion or SetupMode.Repair =>
+                        $"TieFox {SetupVersionText} を再インストールしました（{target}）。",
+                    _ => $"TieFoxを {target} にインストールしました。",
+                };
+                if (warnings.Count > 0)
+                    msg += " ただし: " + string.Join(" ", warnings);
+                Show(warnings.Count > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success,
+                    $"{ModeNoun}が完了しました", msg);
+                DefaultBrowserButton.Visibility = Visibility.Visible;
+                UninstallButton.Visibility = Visibility.Visible;
+                LaunchButton.Visibility = Visibility.Visible;
+                InstallButton.Content = $"{ModeNoun}完了";
+                CancelButton.Content = "閉じる";
+                if (LaunchToggle.IsOn)
+                {
+                    Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = target });
+                    LaunchButton.IsEnabled = false;
+                    LaunchButton.Content = "起動しました";
+                }
+            }
+            catch (Exception ex)
+            {
+                Show(InfoBarSeverity.Error, $"{ModeNoun}に失敗しました", ex.Message);
+                Progress.IsIndeterminate = false;
+                Progress.Value = 0;
+                ProgressText.Text = "失敗しました。もう一度お試しください。";
+                InstallButton.Content = ModeButtonText;
+            }
         }
         finally
         {
             _busy = false;
             // On success the install button stays disabled (labelled
-            // インストール完了); only a failure re-enables it for retry.
+            // e.g. 更新完了); only a failure re-enables it for retry.
             SetInstallingUi(false);
         }
     }
@@ -271,7 +515,7 @@ public sealed partial class MainWindow : Window
             !string.Equals(Path.GetFullPath(existing).TrimEnd(Path.DirectorySeparatorChar),
                            full.TrimEnd(Path.DirectorySeparatorChar),
                            StringComparison.OrdinalIgnoreCase))
-            return $"既に {existing} にインストールされています。先にアンインストールするか、同じフォルダを指定して修復してください。";
+            return $"既に {existing} にインストールされています。先にアンインストールするか、同じフォルダを指定してください。";
         return null;
     }
 
@@ -317,7 +561,7 @@ public sealed partial class MainWindow : Window
             Directory.CreateDirectory(staging);
             string exeName;
             var manifest = new List<string>();
-            using (var src = typeof(MainWindow).Assembly.GetManifestResourceStream("payload.zip")
+            using (var src = Payload.Open()
                    ?? throw new InvalidDataException("ペイロードが含まれていません。"))
             using (var zip = new ZipArchive(src, ZipArchiveMode.Read))
             {
@@ -722,6 +966,7 @@ public sealed partial class MainWindow : Window
                 {
                     UnregisterAll(raw);
                     Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, throwOnMissingSubKey: false);
+                    ResetToFreshAfterUninstall();
                     Show(InfoBarSeverity.Success, "登録を削除しました", "残っていた登録情報を削除しました。");
                     UninstallButton.Visibility = Visibility.Collapsed;
                     return true;
@@ -755,6 +1000,7 @@ public sealed partial class MainWindow : Window
                 {
                     UnregisterAll(fullDir);
                     Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, throwOnMissingSubKey: false);
+                    ResetToFreshAfterUninstall();
                     Show(InfoBarSeverity.Warning, "登録だけ削除しました",
                         "ファイルは残っています。不要なら手動で削除してください: " + fullDir);
                     UninstallButton.Visibility = Visibility.Collapsed;
@@ -888,6 +1134,7 @@ public sealed partial class MainWindow : Window
                 Environment.ProcessPath.StartsWith(fullDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
             var remaining = Directory.Exists(fullDir)
                 ? Directory.EnumerateFileSystemEntries(fullDir).ToList() : new List<string>();
+            ResetToFreshAfterUninstall();
             UninstallButton.Visibility = Visibility.Collapsed;
             DefaultBrowserButton.Visibility = Visibility.Collapsed;
             if (!selfInDir && remaining.Count == 0)
