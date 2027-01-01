@@ -17,9 +17,14 @@ category app-startup nsBrowserGlue @mozilla.org/browser/browserglue;1 applicatio
 category first-startup-new-profile resource:///modules/AboutNewTabResourceMapping.sys.mjs AboutNewTabResourceMapping.firstStartupNewProfile
 
 # Browser global components initializing before UI startup
-# TieFoxInit first: pre-consent communication shutdown, Tor proxy
+# TieFoxInit: pre-consent communication shutdown, Tor proxy
 # proxy-filter and site restriction must be registered before SessionStore
 # or any other consumer can restore/load anything (BUGCHECK15).
+# NOTE: category entries are enumerated sorted by entry key (module
+# URL), not manifest order, so listing TieFoxInit first here does
+# NOT make it run first. BrowserGlue._beforeUIStartup calls
+# TieFoxInit.init() explicitly before dispatching this category;
+# this entry is the idempotent fallback/retry.
 category browser-before-ui-startup resource:///modules/TieFoxInit.sys.mjs TieFoxInit.init
 category browser-before-ui-startup resource:///modules/sessionstore/SessionStore.sys.mjs SessionStore.init
 category browser-before-ui-startup resource:///modules/BuiltInThemes.sys.mjs BuiltInThemes.maybeInstallActiveBuiltInTheme
