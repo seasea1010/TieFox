@@ -2719,3 +2719,10 @@ tieshields-farbling =
 tiefox-language-download-enabled =
     .label = Allow fetching and downloading language packs
     .description = When on, the list of available languages is fetched from Mozilla servers. While off, no language-related network requests are made.
+
+tiefox-settings-group =
+    .label = TieFox settings
+    .description = Site access restriction, userChrome.css, Tor window and media component consent.
+
+tiefox-settings-link =
+    .label = Open TieFox settings
