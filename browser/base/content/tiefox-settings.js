@@ -442,8 +442,13 @@ $("widevine-consent").addEventListener("change", () => {
   // media.eme.enabled の切り替えで GMPProvider が取得開始/削除を行う。
   Services.prefs.setBoolPref("media.eme.enabled", consent);
   refreshWidevine();
+});
+refreshWidevine();
 
 // --- Easter egg toggles (previously about:config only) ---
+// NOTE: this block used to sit *inside* the widevine change
+// handler (missing "});" above), so the toggles were only wired
+// after the first Widevine toggle and re-wired on every toggle.
 {
   const enabledBox = $("eastereggs-enabled");
   const soundBox = $("eastereggs-sound");
@@ -470,10 +475,10 @@ $("widevine-consent").addEventListener("change", () => {
     Services.prefs.setBoolPref("tiefox.eastereggs.sound", soundBox.checked);
   });
 }
-});
-refreshWidevine();
 
-refreshTor();
+refreshTor().catch(e => {
+  $("tor-error").textContent = "Tor状態を取得できませんでした: " + (e?.message || e);
+});
 if (location.hash === "#tor") {
   document.getElementById("tor")?.scrollIntoView();
 }
@@ -598,7 +603,10 @@ if (location.hash === "#tor") {
     $("p4-hibernate-save").addEventListener("click", () => {
       Services.prefs.setIntPref(
         "tiefox.tabs.hibernateMinutes",
-        Math.max(0, Number($("p4-hibernate").value) || 0)
+        Math.min(
+          100000,
+          Math.max(0, Math.floor(Number($("p4-hibernate").value) || 0))
+        )
       );
     });
     boolPref("p4-cookie-autodelete", "tiefox.cookies.autoDelete", false);
@@ -619,7 +627,15 @@ if (location.hash === "#tor") {
     );
     $("p4-bangs-save").addEventListener("click", () => {
       try {
-        JSON.parse($("p4-bangs-custom").value || "{}");
+        let parsed = JSON.parse($("p4-bangs-custom").value || "{}");
+        if (!parsed || typeof parsed != "object" || Array.isArray(parsed)) {
+          throw new Error("名前→URLのオブジェクトで書いてください");
+        }
+        for (let v of Object.values(parsed)) {
+          if (typeof v != "string" || !/^(https?:|tiefox:|about:)/i.test(v)) {
+            throw new Error("URLはhttps://等で始めてください: " + v);
+          }
+        }
         Services.prefs.setStringPref(
           "tiefox.bangs.custom",
           $("p4-bangs-custom").value || "{}"
@@ -641,15 +657,29 @@ if (location.hash === "#tor") {
     $("p4-doh-save").addEventListener("click", () => {
       let mode = Number($("p4-doh").value);
       let uri = $("p4-doh-url").value.trim();
-      if (mode != 5 && uri && !uri.startsWith("https://")) {
-        $("p4-doh-status").textContent = "DoH URLはhttps://で始めてください";
+      if (![0, 2, 3, 5].includes(mode)) {
+        $("p4-doh-status").textContent = "DoHモードが不正です";
         return;
       }
-      Services.prefs.setIntPref("network.trr.mode", mode);
       if (uri) {
-        Services.prefs.setStringPref("network.trr.uri", uri);
-        Services.prefs.setStringPref("network.trr.custom_uri", uri);
+        let parsed;
+        try {
+          parsed = new URL(uri);
+        } catch {
+          $("p4-doh-status").textContent = "DoH URLを読めません";
+          return;
+        }
+        if (parsed.protocol != "https:" || parsed.username || parsed.password) {
+          $("p4-doh-status").textContent =
+            "DoH URLは認証情報なしのhttps://で始めてください";
+          return;
+        }
       }
+      Services.prefs.setIntPref("network.trr.mode", mode);
+      // Clearing the field must clear the prefs too, not leave a
+      // stale resolver silently in effect.
+      Services.prefs.setStringPref("network.trr.uri", uri);
+      Services.prefs.setStringPref("network.trr.custom_uri", uri);
       $("p4-doh-status").textContent = "保存しました";
     });
     $("p4-proxy-type").value = String(
@@ -669,9 +699,24 @@ if (location.hash === "#tor") {
     );
     $("p4-proxy-save").addEventListener("click", () => {
       let type = Number($("p4-proxy-type").value);
-      Services.prefs.setIntPref("network.proxy.type", type);
+      if (![0, 1, 2, 4, 5].includes(type)) {
+        $("p4-proxy-status").textContent = "プロキシ種別が不正です";
+        return;
+      }
       let host = $("p4-proxy-host").value.trim();
-      let port = Number($("p4-proxy-port").value) || 8080;
+      let port = Math.floor(Number($("p4-proxy-port").value) || 8080);
+      if (host && (/[\s/:@]/.test(host) || !(port >= 1 && port <= 65535))) {
+        $("p4-proxy-status").textContent =
+          "ホストは名前/IPだけ、ポートは1〜65535で入れてください";
+        return;
+      }
+      let pac = $("p4-proxy-pac").value.trim();
+      if (pac && !/^https?:\/\//i.test(pac)) {
+        $("p4-proxy-status").textContent =
+          "PAC URLはhttp://かhttps://で始めてください";
+        return;
+      }
+      Services.prefs.setIntPref("network.proxy.type", type);
       if (host) {
         for (let kind of ["http", "ssl", "socks"]) {
           Services.prefs.setStringPref("network.proxy." + kind, host);
@@ -679,12 +724,7 @@ if (location.hash === "#tor") {
         }
         Services.prefs.setBoolPref("network.proxy.share_proxy_settings", true);
       }
-      if ($("p4-proxy-pac").value.trim()) {
-        Services.prefs.setStringPref(
-          "network.proxy.autoconfig_url",
-          $("p4-proxy-pac").value.trim()
-        );
-      }
+      Services.prefs.setStringPref("network.proxy.autoconfig_url", pac);
       $("p4-proxy-status").textContent = "保存しました";
     });
     boolPref("p4-tidespeed", "tiefox.tidespeed.enabled", false);
@@ -720,7 +760,10 @@ if (location.hash === "#tor") {
       );
       Services.prefs.setIntPref(
         "tiefox.tidespeed.minBytes",
-        Math.max(0, Number($("p4-tidespeed-min").value) || 0)
+        Math.min(
+          2147483647,
+          Math.max(0, Math.floor(Number($("p4-tidespeed-min").value) || 0))
+        )
       );
       $("p4-tidespeed-status").textContent = "保存しました";
     });

@@ -114,6 +114,9 @@ function validateManifest(manifest) {
   for (let artifact of manifest.artifacts) {
     if (
       !artifact?.name ||
+      // Bare filename only: no path traversal if a caller ever
+      // uses it as a download filename.
+      !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(artifact.name) ||
       !String(artifact.url || "").startsWith("https://") ||
       !String(artifact.url).endsWith("/" + artifact.name) ||
       !/^[0-9a-f]{64}$/.test(artifact.sha256 || "") ||
@@ -121,6 +124,12 @@ function validateManifest(manifest) {
     ) {
       throw new Error("update manifest artifact entry invalid");
     }
+  }
+  if (
+    manifest.notesUrl &&
+    !String(manifest.notesUrl).startsWith("https://")
+  ) {
+    throw new Error("update manifest notesUrl invalid");
   }
   return manifest;
 }
@@ -158,11 +167,14 @@ function pickArtifact(manifest) {
   return null;
 }
 
-async function fetchBytes(url) {
+async function fetchBytes(url, maxBytes = 1024 * 1024) {
+  // Timeout + size cap: a hung/oversized response must not wedge
+  // checkInFlight (and the About dialog) forever.
   let response = await fetch(url, {
     cache: "no-store",
     credentials: "omit",
     redirect: "error",
+    signal: AbortSignal.timeout(30000),
   });
   if (response.status === 404) {
     return null;
@@ -170,7 +182,28 @@ async function fetchBytes(url) {
   if (!response.ok) {
     throw new Error(`update check HTTP ${response.status} for ${url}`);
   }
-  return new Uint8Array(await response.arrayBuffer());
+  let reader = response.body.getReader();
+  let chunks = [];
+  let total = 0;
+  for (;;) {
+    let { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    total += value.length;
+    if (total > maxBytes) {
+      await reader.cancel();
+      throw new Error(`update check response too large for ${url}`);
+    }
+    chunks.push(value);
+  }
+  let bytes = new Uint8Array(total);
+  let off = 0;
+  for (let chunk of chunks) {
+    bytes.set(chunk, off);
+    off += chunk.length;
+  }
+  return bytes;
 }
 
 export const TieFoxUpdateCheck = {
@@ -193,7 +226,7 @@ export const TieFoxUpdateCheck = {
           console.error("TieFox update check failed", e)
         );
       },
-      Math.max(0, delaySeconds) * 1000,
+      Math.min(86400, Math.max(0, delaySeconds)) * 1000,
       Ci.nsITimer.TYPE_ONE_SHOT
     );
   },
@@ -210,9 +243,9 @@ export const TieFoxUpdateCheck = {
     if (!this.backgroundAllowed()) {
       return { status: "not-consented" };
     }
-    let interval = Services.prefs.getIntPref(
-      "tiefox.update.checkIntervalSeconds",
-      86400
+    let interval = Math.max(
+      3600,
+      Services.prefs.getIntPref("tiefox.update.checkIntervalSeconds", 86400)
     );
     let last = Services.prefs.getIntPref(PREF_LAST_CHECK, 0);
     if (Date.now() / 1000 - last < interval) {
@@ -251,7 +284,7 @@ export const TieFoxUpdateCheck = {
           Services.prefs.clearUserPref(PREF_LAST_ERROR);
           return { status: "no-manifest" };
         }
-        let signatureBytesRaw = await fetchBytes(SIGNATURE_URL);
+        let signatureBytesRaw = await fetchBytes(SIGNATURE_URL, 65536);
         if (!signatureBytesRaw) {
           throw new Error("update manifest signature is missing");
         }

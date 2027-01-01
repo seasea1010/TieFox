@@ -99,10 +99,12 @@ function aboutModuleExists(name) {
 function errorResult(reason, input, page) {
   // The input lands in the error page URL (history, session
   // restore): never carry credentials typed into it.
-  let safeInput = String(input || "").replace(
-    /^([a-z][a-z0-9+.-]*:\/\/)[^/?#@]*@/i,
-    "$1"
-  );
+  let safeInput = String(input || "")
+    .replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#@]*@/i, "$1")
+    // Query strings can carry tokens; the error page only needs
+    // the scheme + page name to explain itself.
+    .split(/[?#]/)[0]
+    .slice(0, 200);
   let params = new URLSearchParams({ reason, input: safeInput });
   if (page) {
     params.set("page", page);

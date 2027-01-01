@@ -802,12 +802,15 @@ const INIT_STEPS = [
           }
           if (lazy.SearchService.defaultEngine?.name === engine.name) {
             const fallback = pickFallback(engine);
-            if (fallback) {
-              await lazy.SearchService.setDefault(
-                fallback,
-                lazy.SearchService.CHANGE_REASON.USER
-              );
+            if (!fallback) {
+              // Never remove the only default engine and leave
+              // address-bar search with nothing.
+              continue;
             }
+            await lazy.SearchService.setDefault(
+              fallback,
+              lazy.SearchService.CHANGE_REASON.USER
+            );
           }
           if (
             Services.prefs.getBoolPref(
@@ -944,9 +947,13 @@ export const TieFoxInit = {
     }
     try {
       lazy.TieFoxTor.initWindow(win);
-      lazy.TieFoxPhase4.initWindow(win);
     } catch (e) {
       recordFailure("tor-window", "Torウィンドウ配線", e);
+    }
+    try {
+      lazy.TieFoxPhase4.initWindow(win);
+    } catch (e) {
+      recordFailure("phase4-window", "カスタマイズウィンドウ配線", e);
     }
     // Init failures become visible once the window has loaded (the
     // gate above has already been answered by then).

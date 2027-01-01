@@ -131,9 +131,17 @@ export function isHostRestricted(host, domains) {
   if (normalizedHost.includes(":") || /^[0-9a-fx.]+$/i.test(normalizedHost)) {
     normalizedHost = canonicalIpLiteral(normalizedHost) || normalizedHost;
   }
-  return domains.some(
-    domain => normalizedHost === domain || normalizedHost.endsWith("." + domain)
-  );
+  return domains.some(domain => {
+    if (normalizedHost === domain) {
+      return true;
+    }
+    // IP literals match exactly; suffix matching would also block
+    // unrelated hosts that merely end in the address text.
+    if (/^[0-9.]+$/.test(domain) || domain.includes(":")) {
+      return false;
+    }
+    return normalizedHost.endsWith("." + domain);
+  });
 }
 
 let cachedDomains = null;
@@ -224,6 +232,11 @@ export const TieFoxSiteRestriction = {
               {
                 triggeringPrincipal:
                   globalThis.Services.scriptSecurityManager.getSystemPrincipal(),
+                // Replace, not push: Back must not bounce straight
+                // back into the restricted page and re-block.
+                loadFlags:
+                  globalThis.Ci.nsIWebNavigation
+                    .LOAD_FLAGS_REPLACE_HISTORY,
               }
             );
           } catch {}
@@ -306,6 +319,8 @@ export const TieFoxSiteRestriction = {
           browser.loadURI(globalThis.Services.io.newURI(blockedURL), {
             triggeringPrincipal:
               globalThis.Services.scriptSecurityManager.getSystemPrincipal(),
+            loadFlags:
+              globalThis.Ci.nsIWebNavigation.LOAD_FLAGS_REPLACE_HISTORY,
           });
         } catch {
           try {

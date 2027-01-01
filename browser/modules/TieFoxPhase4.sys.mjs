@@ -211,8 +211,10 @@ export function shouldDelegateDownload(
   if (exts.length && !exts.some(e => name.endsWith("." + e))) {
     return false;
   }
-  if (minBytes > 0 && Number.isFinite(totalBytes) && totalBytes >= 0) {
-    if (totalBytes < minBytes) {
+  if (minBytes > 0) {
+    // Unknown size (-1/NaN at add time) must not delegate: the
+    // browser download would be cancelled for a possibly tiny file.
+    if (!Number.isFinite(totalBytes) || totalBytes < minBytes) {
       return false;
     }
   }
@@ -261,9 +263,24 @@ export function normalizeWorkspaces(raw) {
       id: w.id,
       name: typeof w.name == "string" && w.name ? w.name : w.id,
       icon: typeof w.icon == "string" ? w.icon : "",
-      containerId: Number.isInteger(w.containerId) ? w.containerId : 0,
+      containerId:
+        Number.isInteger(w.containerId) &&
+        w.containerId >= 0 &&
+        w.containerId <= 100000
+          ? w.containerId
+          : 0,
+      // Workspace data lives in a pref (importable/syncable in
+      // principle): only web + safe internal URLs may be reopened
+      // as trusted tabs, never about:config/chrome:/file:/data:.
       tabUrls: Array.isArray(w.tabUrls)
-        ? w.tabUrls.filter(u => typeof u == "string").slice(0, 200)
+        ? w.tabUrls
+            .filter(
+              u =>
+                typeof u == "string" &&
+                u.length <= 8192 &&
+                /^(https?:|about:(home|newtab|blank)([?#]|$))/i.test(u)
+            )
+            .slice(0, 200)
         : [],
     });
   }
@@ -426,7 +443,10 @@ function scheduleCookieDelete(site, win) {
     return;
   }
   let delay =
-    Math.max(0, prefInt(PHASE4_PREFS.cookieAutoDeleteDelaySec, 10)) * 1000;
+    Math.min(
+      86400,
+      Math.max(0, prefInt(PHASE4_PREFS.cookieAutoDeleteDelaySec, 10))
+    ) * 1000;
   if (pendingDeletes.has(site)) {
     return;
   }
@@ -435,7 +455,11 @@ function scheduleCookieDelete(site, win) {
   timer.initWithCallback(
     () => {
       pendingDeletes.delete(site);
-      // Re-check: the site may have been reopened during the delay.
+      // Re-check: the feature may have been turned off, or the
+      // site reopened, during the delay.
+      if (!prefBool(PHASE4_PREFS.cookieAutoDelete, false)) {
+        return;
+      }
       if (
         !shouldAutoDeleteSite(
           site,
@@ -497,7 +521,11 @@ async function hookDownloads() {
             )
           ) {
             TieFoxPhase4.delegateToTidespeed(download.source.url)
-              .then(() => download.cancel())
+              .then(() => {
+                if (!download.succeeded && !download.canceled) {
+                  download.cancel();
+                }
+              })
               .catch(e =>
                 console.error(
                   "TieFox Tidespeed delegation failed; keeping browser download",
@@ -637,7 +665,9 @@ export const TieFoxPhase4 = {
       return false;
     }
     this.saveWorkspaces(this.getWorkspaces().filter(w => w.id != id));
-    if (this.activeWorkspaceId() == id) {
+    // activeWorkspaceId() already falls back to "default" once the
+    // id is gone, so compare the raw pref or it stays stale forever.
+    if (prefString(PHASE4_PREFS.activeWorkspace, "default") == id) {
       Services.prefs.setStringPref(PHASE4_PREFS.activeWorkspace, "default");
     }
     return true;
@@ -656,7 +686,12 @@ export const TieFoxPhase4 = {
     }
     let currentId = this.activeWorkspaceId();
     let current = list.find(w => w.id == currentId);
-    if (current && currentId != id) {
+    if (
+      current &&
+      currentId != id &&
+      !(win.gBrowser?.selectedBrowser?.browsingContext?.originAttributes?.privateBrowsingId > 0)
+    ) {
+      // Never persist private-window tab URLs into the pref.
       current.tabUrls = gBrowser.tabs
         .filter(t => !t.pinned && !t.hidden)
         .map(t => t.linkedBrowser?.currentURI?.spec)
@@ -674,7 +709,7 @@ export const TieFoxPhase4 = {
       }
     }
     let shown = [];
-    for (let url of target.tabUrls) {
+    for (let url of [...new Set(target.tabUrls)]) {
       let existing = gBrowser.tabs.find(
         t => t.hidden && t.linkedBrowser?.currentURI?.spec == url
       );
@@ -794,8 +829,28 @@ export const TieFoxPhase4 = {
       PHASE4_PREFS.tidespeedUrl,
       "http://127.0.0.1:9999"
     ).replace(/\/$/, "");
-    // Local-only by default; a non-loopback API URL must be an
-    // explicit user setting, which the settings page warns about.
+    // The API token rides on this request: only loopback http or
+    // any https, never credentials-in-URL or other schemes. A
+    // synced/imported pref must not exfiltrate the token.
+    let baseUrl;
+    try {
+      baseUrl = new URL(base);
+    } catch {
+      throw new Error("Tidespeed API URLが不正です");
+    }
+    let loopback = ["127.0.0.1", "localhost", "[::1]", "::1"].includes(
+      baseUrl.hostname
+    );
+    if (
+      baseUrl.username ||
+      baseUrl.password ||
+      (baseUrl.protocol != "https:" &&
+        !(baseUrl.protocol == "http:" && loopback))
+    ) {
+      throw new Error(
+        "Tidespeed API URLはhttps、またはループバックのhttpだけ使えます"
+      );
+    }
     let headers = { "Content-Type": "application/json" };
     let token = prefString(PHASE4_PREFS.tidespeedToken);
     if (token) {
@@ -805,6 +860,7 @@ export const TieFoxPhase4 = {
       method: "POST",
       headers,
       body: JSON.stringify({ reqs: [{ req: { url } }] }),
+      signal: AbortSignal.timeout(15000),
     });
     if (!res.ok) {
       throw new Error("Tidespeed APIエラー: HTTP " + res.status);
@@ -868,10 +924,14 @@ export const TieFoxPhase4 = {
         unlock("reader-glasses", win);
       }],
       ["ページ翻訳", () => open("about:translations")],
-      ["スクリーンショット", () =>
-        win.document
-          .getElementById("screenshot-button")
-          ?.click() || open("about:preferences#general")],
+      ["スクリーンショット", () => {
+        let button = win.document.getElementById("screenshot-button");
+        if (button) {
+          button.click();
+        } else {
+          open("about:preferences#general");
+        }
+      }],
       ["PDFとして保存（印刷）", () => win.PrintUtils?.startPrintWindow?.(gBrowser.selectedBrowser.browsingContext)],
       ["PWAとしてインストール", () => open("about:preferences#general")],
       ["ダウンロード", () => open("about:downloads")],
@@ -1108,6 +1168,8 @@ export const TieFoxPhase4 = {
           }
           if (
             event.key == "Enter" &&
+            !event.isComposing &&
+            event.keyCode !== 229 &&
             !event.ctrlKey &&
             !event.metaKey &&
             !event.altKey &&
@@ -1153,7 +1215,7 @@ export const TieFoxPhase4 = {
     win.addEventListener(
       "mousemove",
       event => {
-        if (gesture) {
+        if (gesture && gesture.length < 512) {
           gesture.push({ x: event.screenX, y: event.screenY });
         }
       },
@@ -1172,6 +1234,12 @@ export const TieFoxPhase4 = {
       },
       true
     );
+    // A right-button release outside the window never reaches the
+    // mouseup handler; without this the stale trail fires on the
+    // next right-click.
+    win.addEventListener("blur", () => {
+      gesture = null;
+    });
     win.addEventListener(
       "contextmenu",
       event => {
@@ -1246,7 +1314,11 @@ export const TieFoxPhase4 = {
     input.addEventListener("keydown", event => {
       if (event.key == "Escape") {
         box.remove();
-      } else if (event.key == "Enter") {
+      } else if (
+        event.key == "Enter" &&
+        !event.isComposing &&
+        event.keyCode !== 229
+      ) {
         list.querySelector("button")?.click();
       }
     });

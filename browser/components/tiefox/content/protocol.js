@@ -51,8 +51,11 @@
     $("out").textContent = text;
   }
   function append(text) {
-    $("out").textContent += text;
-    $("out").scrollTop = $("out").scrollHeight;
+    let out = $("out");
+    // Cap retained terminal output; unbounded += is O(n^2) and
+    // grows the DOM forever on a chatty telnet server.
+    out.textContent = (out.textContent + text).slice(-262144);
+    out.scrollTop = out.scrollHeight;
   }
   function fail(e) {
     log("失敗しました: " + (e?.message || e));
@@ -206,7 +209,14 @@
     }
     let status = Number(m[1]);
     if (status >= 30 && status < 40 && m[2]) {
-      location.href = new URL(m[2], spec).href;
+      // Server-controlled redirect: never into internal pages or
+      // other privileged schemes from this system-principal page.
+      let dest = new URL(m[2], spec);
+      if (!["gemini:", "https:", "http:"].includes(dest.protocol)) {
+        log("許可されていないリダイレクト先です: " + dest.href);
+        return;
+      }
+      location.href = dest.href;
       return;
     }
     if (status == 10 || status == 11) {
@@ -230,7 +240,12 @@
       let link = /^=>\s*(\S+)(?:\s+(.*))?$/.exec(line.trim());
       if (link) {
         let a = document.createElement("a");
-        a.href = new URL(link[1], spec).href;
+        let dest = new URL(link[1], spec);
+        a.href = ["gemini:", "gopher:", "https:", "http:", "mailto:"].includes(
+          dest.protocol
+        )
+          ? dest.href
+          : "#";
         a.textContent = link[2] || link[1];
         out.append(a, document.createTextNode("\n"));
       } else {
@@ -265,7 +280,9 @@
         } else {
           let a = document.createElement("a");
           a.href =
-            "gopher://" + host + ":" + p + "/" + type + encodeURI(sel);
+            /^[a-z0-9.-]+$/i.test(host) && /^\d{1,5}$/.test(p)
+              ? "gopher://" + host + ":" + p + "/" + type + encodeURI(sel)
+              : "#";
           a.textContent = "[" + type + "] " + label;
           out.append(a, document.createTextNode("\n"));
         }
@@ -310,7 +327,7 @@
     };
     $("send").onclick = send;
     $("line").addEventListener("keydown", e => {
-      if (e.key == "Enter") {
+      if (e.key == "Enter" && !e.isComposing && e.keyCode !== 229) {
         send();
       }
     });
@@ -365,6 +382,16 @@
     let width = view.getUint16(0);
     let height = view.getUint16(2);
     let nameLen = view.getUint32(20);
+    if (
+      !width ||
+      !height ||
+      width > 16384 ||
+      height > 16384 ||
+      width * height > 67108864 ||
+      nameLen > 4096
+    ) {
+      throw new Error("VNCサーバーの画面サイズが不正です");
+    }
     let name = new TextDecoder().decode(await readExact(nameLen));
     log("接続しました: " + name + " (" + width + "x" + height + ")");
     let canvas = $("screen");
@@ -448,6 +475,9 @@
           if (encoding !== 0) {
             throw new Error("未対応のVNCエンコーディング: " + encoding);
           }
+          if (x + w > width || y + h > height || w * h > 16777216) {
+            throw new Error("VNC矩形が画面外です");
+          }
           let pixels = await readExact(w * h * 4);
           let image = ctx.createImageData(w, h);
           for (let p = 0; p < w * h; p++) {
@@ -476,11 +506,38 @@
   }
 
   async function fetchText(target, options) {
-    let res = await fetch(target, options);
+    let res = await fetch(target, {
+      ...options,
+      credentials: "omit",
+      signal: AbortSignal.timeout(30000),
+    });
     if (!res.ok) {
       throw new Error("HTTP " + res.status + " " + res.statusText);
     }
-    return res.text();
+    // Bounded read: a feed/WebDAV endpoint must not be able to
+    // exhaust memory with an unbounded body.
+    let reader = res.body.getReader();
+    let chunks = [];
+    let total = 0;
+    for (;;) {
+      let { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      total += value.length;
+      if (total > 8 * 1024 * 1024) {
+        await reader.cancel();
+        throw new Error("応答が大きすぎます（8MB超）");
+      }
+      chunks.push(value);
+    }
+    let bytes = new Uint8Array(total);
+    let off = 0;
+    for (let chunk of chunks) {
+      bytes.set(chunk, off);
+      off += chunk.length;
+    }
+    return new TextDecoder().decode(bytes);
   }
 
   async function feed() {
@@ -556,7 +613,11 @@
           ?.textContent || "";
       let a = document.createElement("a");
       a.href = scheme + "://" + url.host + href;
-      a.textContent = (isDir ? "[DIR] " : "") + decodeURIComponent(href);
+      let label = href;
+      try {
+        label = decodeURIComponent(href);
+      } catch {}
+      a.textContent = (isDir ? "[DIR] " : "") + label;
       out.append(a, document.createTextNode("  " + size + "\n"));
     }
   }
@@ -569,6 +630,21 @@
         gateway;
     } catch {}
     let path = spec.replace(/^(ipfs|ipns):\/\//, "/$1/");
+    let gatewayUrl;
+    try {
+      gatewayUrl = new URL(gateway);
+    } catch {
+      gatewayUrl = null;
+    }
+    if (
+      !gatewayUrl ||
+      !["https:", "http:"].includes(gatewayUrl.protocol) ||
+      gatewayUrl.username ||
+      gatewayUrl.password
+    ) {
+      log("IPFSゲートウェイ設定が不正です: " + gateway);
+      return;
+    }
     log("ゲートウェイで開きます: " + gateway + path);
     location.href = gateway.replace(/\/$/, "") + path;
   }

@@ -177,9 +177,13 @@ jobs:
           sccache --show-stats || true
           # Startup smoke (headless screenshot, throwaway profile).
           APP=$(ls -d obj-tiefox-macos/dist/bin/*.app | head -1)
-          BIN=$(ls "$APP/Contents/MacOS/" | head -1)
+          # Explicit binary name (ls|head could pick a helper) and a
+          # hard timeout so a hung smoke cannot burn the whole job.
+          BIN="$APP/Contents/MacOS/tiefox"
+          test -x "$BIN" || { echo "::error::tiefox binary missing in $APP/Contents/MacOS"; ls -la "$APP/Contents/MacOS"; exit 1; }
+          file "$BIN" | grep -q "arm64" || { echo "::error::tiefox binary is not arm64"; file "$BIN"; exit 1; }
           mkdir -p /tmp/tiefox-smoke-profile
-          "$APP/Contents/MacOS/$BIN" --headless --profile /tmp/tiefox-smoke-profile --screenshot /tmp/tiefox-smoke.png about:blank
+          perl -e 'alarm 120; exec @ARGV' "$BIN" --headless --profile /tmp/tiefox-smoke-profile --screenshot /tmp/tiefox-smoke.png about:blank
           test -s /tmp/tiefox-smoke.png || { echo "::error::startup smoke screenshot missing"; exit 1; }
           python3 -c "import sys; data=open(sys.argv[1],'rb').read(); assert data[:8]==bytes([137,80,78,71,13,10,26,10]), 'smoke screenshot is not a PNG'; assert len(data)>1024, f'smoke screenshot suspiciously small: {len(data)} bytes'; print(f'startup smoke PNG OK: {len(data)} bytes')" /tmp/tiefox-smoke.png
       - name: Package

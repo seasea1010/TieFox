@@ -173,9 +173,13 @@ export const TieFoxUserChrome = {
         throw e;
       }
     }
-    await globalThis.IOUtils.writeUTF8(path, backup);
+    await globalThis.IOUtils.writeUTF8(path, backup, {
+      tmpPath: path + ".tmp",
+    });
     if (current != null && current !== backup) {
-      await globalThis.IOUtils.writeUTF8(path + ".bak", current);
+      await globalThis.IOUtils.writeUTF8(path + ".bak", current, {
+        tmpPath: path + ".bak.tmp",
+      });
     }
     return path;
   },
@@ -198,9 +202,14 @@ export const TieFoxUserChrome = {
       }
     }
     if (existing && existing !== String(css || "")) {
-      await globalThis.IOUtils.writeUTF8(path + ".bak", existing);
+      await globalThis.IOUtils.writeUTF8(path + ".bak", existing, {
+        tmpPath: path + ".bak.tmp",
+      });
     }
-    await globalThis.IOUtils.writeUTF8(path, String(css || ""));
+    // Atomic replace: a crash mid-write must not truncate the CSS.
+    await globalThis.IOUtils.writeUTF8(path, String(css || ""), {
+      tmpPath: path + ".tmp",
+    });
     return path;
   },
 };

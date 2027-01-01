@@ -579,13 +579,29 @@ public sealed partial class MainWindow : Window
             {
                 if (zip.Entries.Any(en => Path.GetFileName(en.FullName) == "README-DUMMY.txt"))
                     throw new InvalidDataException("ダミーペイロードのためインストールできません。");
-                var exeEntry = zip.Entries.FirstOrDefault(en =>
+                // Shallowest exe wins, and it must be unique at that
+                // depth: a decoy/nested copy earlier in the archive
+                // must not decide which subtree gets installed.
+                var exeCandidates = zip.Entries.Where(en =>
                     Path.GetFileName(en.FullName).Equals("tiefox.exe", StringComparison.OrdinalIgnoreCase)
                     || Path.GetFileName(en.FullName).Equals("firefox.exe", StringComparison.OrdinalIgnoreCase))
-                    ?? throw new InvalidDataException("payload.zip の中に tiefox.exe / firefox.exe が見つかりません。");
+                    .OrderBy(en => en.FullName.Count(c => c == '/')).ToList();
+                if (exeCandidates.Count == 0)
+                    throw new InvalidDataException("payload.zip の中に tiefox.exe / firefox.exe が見つかりません。");
+                var shallowest = exeCandidates[0].FullName.Count(c => c == '/');
+                if (exeCandidates.Count(en => en.FullName.Count(c => c == '/') == shallowest) > 1)
+                    throw new InvalidDataException("payload.zip の中にブラウザ本体が複数あります。");
+                var exeEntry = exeCandidates[0];
                 exeName = Path.GetFileName(exeEntry.FullName);
                 var prefix = exeEntry.FullName[..^exeName.Length];
                 var entries = zip.Entries.Where(en => en.FullName.StartsWith(prefix) && en.Name.Length > 0).ToList();
+                // Duplicate / case-colliding entries would silently
+                // overwrite each other on Windows and corrupt the
+                // manifest; refuse the payload instead.
+                var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var en in entries)
+                    if (!seenNames.Add(en.FullName[prefix.Length..]))
+                        throw new InvalidDataException("payload.zip に重複したファイルがあります: " + en.FullName);
                 // Progress by uncompressed bytes, not file count: a
                 // few huge DLLs dominate, so count-based progress sat
                 // still then jumped, looking frozen.
@@ -615,14 +631,16 @@ public sealed partial class MainWindow : Window
             catch { if (hadOld && !Directory.Exists(target)) Directory.Move(backup, target); throw; }
             if (hadOld)
             {
-                try { Directory.Delete(backup, recursive: true); }
-                catch { warnings.Add($"旧版のバックアップフォルダ {backup} を削除できませんでした。不要なら手動で削除してください。"); }
+                // Never recursive-delete through a junction the user
+                // may have placed inside the old install dir.
+                if (!Directory.Exists(backup) || DeleteTreeNoReparse(backup) > 0)
+                    warnings.Add($"旧版のバックアップフォルダ {backup} を完全には削除できませんでした。不要なら手動で削除してください。");
             }
             return (Path.Combine(target, exeName), warnings);
         }
         finally
         {
-            try { if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true); } catch { }
+            try { if (Directory.Exists(staging)) DeleteTreeNoReparse(staging); } catch { }
         }
     }
 

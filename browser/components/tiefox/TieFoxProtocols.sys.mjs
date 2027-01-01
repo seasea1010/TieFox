@@ -167,7 +167,11 @@ class TieFoxProtocolHandler {
         "about:tiefox-error?reason=" +
           encodeURIComponent(parsed.reason) +
           "&input=" +
-          encodeURIComponent(uri.spec.slice(0, 200)),
+          encodeURIComponent(
+            uri.spec
+              .replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#@]*@/i, "$1")
+              .slice(0, 200)
+          ),
         uri,
         loadInfo
       );
@@ -192,7 +196,19 @@ class TieFoxProtocolHandler {
     if (
       torContainerId > 0 &&
       loadInfo?.originAttributes?.userContextId === torContainerId &&
-      ["socket-tls", "socket", "terminal", "rfb"].includes(parsed.client)
+      // Every client that touches the network directly (sockets,
+      // fetch, PROPFIND, gateway redirect, Tidespeed delegation)
+      // would bypass Tor from the Tor container.
+      [
+        "socket-tls",
+        "socket",
+        "terminal",
+        "rfb",
+        "fetch",
+        "propfind",
+        "gateway",
+        "tidespeed",
+      ].includes(parsed.client)
     ) {
       return channelForAboutSpec(
         "about:tiefox-error?reason=refused-page&input=" +
@@ -202,12 +218,17 @@ class TieFoxProtocolHandler {
       );
     }
     try {
-      if (
-        parsed.host &&
-        lazy.TieFoxSiteRestriction.isRestrictedHost(parsed.host)
-      ) {
+      let innerHost = "";
+      try {
+        innerHost = parsed.inner ? new URL(parsed.inner).hostname : "";
+      } catch {}
+      let restrictedHost = [parsed.host, innerHost].find(
+        h => h && lazy.TieFoxSiteRestriction.isRestrictedHost(h)
+      );
+      if (restrictedHost) {
         return channelForAboutSpec(
-          "about:tiefox-blocked?domain=" + encodeURIComponent(parsed.host),
+          "about:tiefox-blocked?domain=" +
+            encodeURIComponent(restrictedHost),
           uri,
           loadInfo
         );
@@ -217,7 +238,11 @@ class TieFoxProtocolHandler {
     if (parsed.username) {
       params.set("user", parsed.username);
     }
-    if (!systemTriggered && !loadInfo?.loadTriggeredFromExternal) {
+    // Only a URL the user typed (system-triggered, not handed in
+    // by an external app) may auto-connect. An OS protocol-handler
+    // invocation must not silently probe vnc/telnet/gemini targets
+    // on the local network.
+    if (!systemTriggered || loadInfo?.loadTriggeredFromExternal) {
       params.set("autoconnect", "0");
     }
     return channelForAboutSpec(

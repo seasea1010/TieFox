@@ -581,11 +581,22 @@ async function handleTieFoxAction(data, browser) {
             },
           ]) {
             let heldPref = "tiefox.builtin.consentHeld." + id;
-            if (!Services.prefs.getBoolPref(heldPref, false)) {
+            if (needsCommConsent && !updates && !securityLists) {
+              // Consent revoked (or never given): re-hold even if a
+              // previous consent released it, so filter-list
+              // fetches stop. A later manual enable in
+              // about:addons remains the user's explicit escape.
+              let addon = await AddonManager.getAddonByID(id);
+              if (addon && !addon.userDisabled) {
+                await addon.disable({ allowSystemAddons: true });
+                Services.prefs.setBoolPref(heldPref, true);
+                // On rollback the restored consent + held pref make
+                // TieFoxInit release it again at next startup.
+              }
               continue;
             }
-            if (needsCommConsent && !updates && !securityLists) {
-              continue; // stays held; hold pref remains set
+            if (!Services.prefs.getBoolPref(heldPref, false)) {
+              continue;
             }
             let addon = await AddonManager.getAddonByID(id);
             if (!addon) {

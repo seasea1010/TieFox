@@ -254,6 +254,9 @@ export const TieFoxEasterEggs = {
     el.children[1].children[1].textContent = egg.name;
     el.title = egg.desc || "";
     const stackIndex = doc.querySelectorAll("[data-tiefox-toast]").length;
+    if (stackIndex >= 5) {
+      return false; // achievement is recorded; do not stack off-screen
+    }
     const reducedMotion = target.matchMedia?.(
       "(prefers-reduced-motion: reduce)"
     ).matches;
