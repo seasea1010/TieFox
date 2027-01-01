@@ -11,12 +11,10 @@ pref("startup.homepage_welcome_url.additional", "");
 pref("app.update.interval", 86400); // 24 hours
 // Give the user x seconds to react before showing the big UI. default=24 hours
 pref("app.update.promptWaitTime", 86400);
-// URL user can browse to manually if for some reason all update installation
-// attempts fail.
-pref("app.update.url.manual", "https://nightly.mozilla.org");
-// A default value for the "More information about this update" link
-// supplied in the "An update is available" page of the update wizard.
-pref("app.update.url.details", "https://nightly.mozilla.org");
+// app.update.url.manual / .details are set to the TieFox site
+// below (search "tiefox.pages.dev/wiki/install.html"); do not
+// re-add the upstream nightly.mozilla.org values here, they were
+// dead defaults overridden later in this same file.
 
 // The number of days a binary is permitted to be old
 // without checking for an update.  This assumes that
@@ -424,3 +422,26 @@ pref("browser.preferences.experimental.hidden", true);
 pref("intl.multilingual.downloadEnabled", false);
 // Welcome modal has no kill switch (see TieFoxInit); the old
 // tiefox.welcome.modal.enabled pref is intentionally gone.
+
+// --- Phase 4: カスタマイズ / Helium残り / 全部盛り ---
+pref("tiefox.workspaces.data", "[]");
+pref("tiefox.workspaces.active", "default");
+pref("tiefox.tabs.hibernateMinutes", 0);
+pref("tiefox.tabs.hibernateExcludePinned", true);
+pref("tiefox.containers.temporaryAuto", false);
+pref("tiefox.cookies.autoDelete", false);
+pref("tiefox.cookies.autoDeleteDelaySec", 10);
+pref("tiefox.cookies.keepList", "");
+pref("tiefox.bangs.enabled", true);
+pref("tiefox.bangs.custom", "{}");
+pref("tiefox.palette.enabled", true);
+pref("tiefox.gestures.enabled", false);
+pref("tiefox.tidespeed.enabled", false);
+pref("tiefox.tidespeed.autoDelegate", false);
+pref("tiefox.tidespeed.apiUrl", "http://127.0.0.1:9999");
+pref("tiefox.tidespeed.apiToken", "");
+pref("tiefox.tidespeed.extensions", "zip,7z,rar,iso,mp4,mkv,exe,msi,dmg,pdf");
+pref("tiefox.tidespeed.minBytes", 0);
+pref("tiefox.layout.mode", "classic");
+pref("tiefox.protocols.enabled", true);
+pref("tiefox.ipfs.gateway", "https://ipfs.io");
