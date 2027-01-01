@@ -285,6 +285,21 @@ function maybeShowWelcomeGate(win) {
   // first window goes through the modal gate before onLoad triggers
   // session restore and before delayed startup loads the initial URI.
   welcomeGateShown = true;
+  // The gate opens at DOMContentLoaded, before the main window has
+  // been shown. The dialog is then the only visible window, so
+  // closing it on completion made Gecko treat it as the last window
+  // closing and quit the whole app instead of revealing the main
+  // window (reported on device: welcome finishes, no browser window
+  // appears, TieFox has to be relaunched by hand). Hold the app in
+  // the last-window-closing survival area across the modal, and
+  // only leave it once the main window is actually up.
+  let survivalAreaEntered = false;
+  try {
+    Services.startup.enterLastWindowClosingSurvivalArea();
+    survivalAreaEntered = true;
+  } catch (e) {
+    console.error("TieFox welcome survival area failed", e);
+  }
   let dialog = null;
   try {
     dialog = Services.ww.openWindow(
@@ -320,11 +335,34 @@ function maybeShowWelcomeGate(win) {
     quitWithoutConsent();
     return;
   }
+  // Completion: make sure a main browser window is actually shown
+  // before leaving the survival area. The startup window may have
+  // been suppressed while the modal was up, or closed underneath
+  // it; focus alone does not resurrect either case.
   try {
-    if (!win.closed) {
-      win.focus();
+    let top = lazy.BrowserWindowTracker.getTopWindow();
+    if (!top || top.closed) {
+      lazy.BrowserWindowTracker.openWindow();
+    } else {
+      if (top.windowState === top.STATE_MINIMIZED) {
+        top.restore();
+      }
+      top.focus();
     }
-  } catch {}
+  } catch (e) {
+    console.error("TieFox main window restore after welcome failed", e);
+    try {
+      if (!win.closed) {
+        win.focus();
+      }
+    } catch {}
+  } finally {
+    if (survivalAreaEntered) {
+      try {
+        Services.startup.exitLastWindowClosingSurvivalArea();
+      } catch {}
+    }
+  }
 }
 
 // ---------------------------------------------------------------------
