@@ -39,24 +39,32 @@ jobs:
           $url = "${{ inputs.payload_url }}"
           if ($url) {
             if (-not "${{ inputs.payload_sha256 }}") { throw "payload_sha256 is required with payload_url" }
-            Invoke-WebRequest -Uri $url -OutFile tiefox/installer/TieFoxSetup/payload.zip
-            $hash = (Get-FileHash tiefox/installer/TieFoxSetup/payload.zip -Algorithm SHA256).Hash.ToLower()
+            Invoke-WebRequest -Uri $url -OutFile payload.zip
+            $hash = (Get-FileHash payload.zip -Algorithm SHA256).Hash.ToLower()
             if ($hash -ne "${{ inputs.payload_sha256 }}".ToLower()) { throw "payload SHA-256 mismatch: $hash" }
             "DUMMY=0" | Out-File -Append $env:GITHUB_ENV
           } else {
             "DUMMY=1" | Out-File -Append $env:GITHUB_ENV
-            Write-Host "No payload_url: embedding a clearly-marked dummy payload for build verification only."
+            Write-Host "No payload_url: appending a clearly-marked dummy payload for build verification only."
             New-Item -ItemType Directory -Force dummy | Out-Null
             "This is a dummy payload for installer build verification. It is not TieFox." | Out-File dummy/README-DUMMY.txt
             # Minimal placeholder exe name so extraction logic can be exercised; not a browser.
             Copy-Item "$env:SystemRoot/System32/where.exe" dummy/firefox.exe
-            Compress-Archive -Path dummy/* -DestinationPath tiefox/installer/TieFoxSetup/payload.zip -Force
+            Compress-Archive -Path dummy/* -DestinationPath payload.zip -Force
           }
-          Get-Item tiefox/installer/TieFoxSetup/payload.zip | Select-Object Name, Length
+          Get-Item payload.zip | Select-Object Name, Length
       - name: Publish WinUI 3 setup (single file, self-contained)
         shell: pwsh
         run: |
+          # The payload must not sit in the project directory at
+          # publish time: embedded in the assembly it would land in
+          # the single-file bundle and be extracted to %TEMP% on
+          # every first launch. It is appended as an overlay after
+          # publish instead (tiefox/installer/append-payload.ps1).
+          if (Test-Path tiefox/installer/TieFoxSetup/payload.zip) { throw "payload.zip must not be in the project directory at publish time" }
           dotnet publish tiefox/installer/TieFoxSetup/TieFoxSetup.csproj -c Release -r win-x64 --self-contained true -p:Version=$env:VERSION -p:PublishSingleFile=true -o publish 2>&1 | Where-Object { $_ -notmatch 'IncludeAllContentForSelfExtract.*legacy compatibility' } | ForEach-Object { Write-Host $_ }
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish of Fluent installer failed: $LASTEXITCODE" }
+          ./tiefox/installer/append-payload.ps1 -SetupExe publish/TieFoxSetup.exe -PayloadZip payload.zip
           Get-ChildItem publish | Select-Object Name, Length
       - name: Rename and self-test
         shell: pwsh
