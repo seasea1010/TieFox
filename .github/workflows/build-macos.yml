@@ -28,7 +28,7 @@ jobs:
       - name: Install LLVM (lld) and zstd
         run: brew install llvm zstd
       - name: Bootstrap
-        run: time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop' || echo "::warning::mach bootstrap failed; continuing with preinstalled tools, missing pieces will fail configure"
+        run: time ./mach --no-interactive bootstrap --application-choice='Firefox for Desktop' || echo "NOTE mach bootstrap failed; continuing with preinstalled tools, missing pieces will fail configure"
       - name: Fetch Japanese l10n
         run: |
           git clone --filter=blob:none --sparse https://github.com/mozilla-l10n/firefox-l10n.git l10n
@@ -181,6 +181,7 @@ jobs:
           mkdir -p /tmp/tiefox-smoke-profile
           "$APP/Contents/MacOS/$BIN" --headless --profile /tmp/tiefox-smoke-profile --screenshot /tmp/tiefox-smoke.png about:blank
           test -s /tmp/tiefox-smoke.png || { echo "::error::startup smoke screenshot missing"; exit 1; }
+          python3 -c "import sys; data=open(sys.argv[1],'rb').read(); assert data[:8]==bytes([137,80,78,71,13,10,26,10]), 'smoke screenshot is not a PNG'; assert len(data)>1024, f'smoke screenshot suspiciously small: {len(data)} bytes'; print(f'startup smoke PNG OK: {len(data)} bytes')" /tmp/tiefox-smoke.png
       - name: Package
         run: |
           export PATH="$(brew --prefix llvm)/bin:$PATH" MOZCONFIG=$PWD/tiefox/mozconfig.macos MOZBUILD_STATE_PATH=$PWD/mozbuild
@@ -199,6 +200,10 @@ jobs:
           time ./mach package
           VER=$(cat browser/config/version.txt); count=$(ls obj-tiefox-macos/dist/*.dmg | wc -l); test "$count" = 1 || { echo "::error::expected exactly one dmg, found $count"; ls -lh obj-tiefox-macos/dist/*.dmg; exit 1; }; mv obj-tiefox-macos/dist/*.dmg "obj-tiefox-macos/dist/TieFox-$VER.dmg"; ls -lh obj-tiefox-macos/dist/TieFox-*.dmg
           (cd obj-tiefox-macos/dist && shasum -a 256 TieFox-$VER.dmg > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - name: Verify final artifacts
+        run: |
+          python3 tiefox/release/verify_artifacts.py obj-tiefox-macos/dist \
+            --version "$(cat browser/config/version.txt)" --require dmg
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
