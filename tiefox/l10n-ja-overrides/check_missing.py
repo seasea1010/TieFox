@@ -10,7 +10,14 @@ warnings so pre-existing upstream gaps there stay visible without
 blocking the build.
 
 Usage: python3 tiefox/l10n-ja-overrides/check_missing.py <l10n-base> [repo-root]
+       [--strict-all] [--fail-untranslated]
 Run AFTER apply.py so "add" overrides are present in the ja checkout.
+
+--strict-all makes every mapped tree blocking (release gate; the
+default only blocks the browser tree so pre-existing upstream gaps
+elsewhere stay visible as warnings). Possibly-untranslated messages
+(ja value identical to en-US and containing letters) are always
+counted and sampled; --fail-untranslated makes them blocking too.
 """
 import os
 import re
@@ -37,7 +44,10 @@ ENTITY_RE = re.compile(r"<!ENTITY\s+([A-Za-z][A-Za-z0-9_.-]*)\s", re.M)
 
 
 def parse_fluent(path):
-    """Return ({message_id: {attribute, ...}}, [duplicate_ids]).
+    """Return ({message_id: {attribute, ...}}, [duplicate_ids], values).
+
+    values maps message_id (and message_id.attribute) to the first
+    line of its value, for possibly-untranslated detection.
 
     Attributes matter: a ja message that exists but lacks the
     .label/.title attribute the UI asks for renders just as empty
@@ -47,6 +57,7 @@ def parse_fluent(path):
     """
     messages = {}
     duplicates = []
+    values = {}
     current = None
     with open(path, encoding="utf-8") as fh:
         for line in fh:
@@ -56,11 +67,15 @@ def parse_fluent(path):
                 if current in messages:
                     duplicates.append(current)
                 messages.setdefault(current, set())
+                values.setdefault(current, line.split("=", 1)[1].strip())
                 continue
             a = ATTRIBUTE_RE.match(line)
             if a and current is not None:
                 messages[current].add(a.group(1))
-    return messages, duplicates
+                values.setdefault(
+                    current + "." + a.group(1),
+                    line.split("=", 1)[1].strip())
+    return messages, duplicates, values
 
 
 def plain_keys(path, pattern):
@@ -75,11 +90,21 @@ def main():
     if len(sys.argv) < 2:
         print(__doc__)
         return 2
-    l10n_base = sys.argv[1]
-    repo = sys.argv[2] if len(sys.argv) > 2 else "."
+    flags = [a for a in sys.argv[1:] if a.startswith("--")]
+    positional = [a for a in sys.argv[1:] if not a.startswith("--")]
+    unknown = [f for f in flags
+               if f not in ("--strict-all", "--fail-untranslated")]
+    if unknown or not positional:
+        print(__doc__)
+        return 2
+    strict_all = "--strict-all" in flags
+    fail_untranslated = "--fail-untranslated" in flags
+    l10n_base = positional[0]
+    repo = positional[1] if len(positional) > 1 else "."
     ja_base = os.path.join(l10n_base, "ja")
     errors = []
     warnings = []
+    untranslated = []
     checked = 0
     # A wrong l10n-base / repo-root must fail, not pass vacuously
     # with zero files checked.
@@ -98,7 +123,7 @@ def main():
                 ref_path = os.path.join(root, name)
                 rel = os.path.relpath(ref_path, ref_dir)
                 ja_path = os.path.join(ja_base, ja_rel, rel)
-                sink = errors if strict else warnings
+                sink = errors if (strict or strict_all) else warnings
                 if name.endswith((".properties", ".dtd")):
                     # Not Fluent, but the same no-fallback packaging
                     # applies; report as warnings so pre-existing
@@ -117,8 +142,8 @@ def main():
                     sink.append(f"missing ja file: {ja_rel}/{rel}")
                     continue
                 try:
-                    ref_msgs, _ = parse_fluent(ref_path)
-                    ja_msgs, ja_dups = parse_fluent(ja_path)
+                    ref_msgs, _, ref_values = parse_fluent(ref_path)
+                    ja_msgs, ja_dups, ja_values = parse_fluent(ja_path)
                 except (OSError, UnicodeDecodeError) as e:
                     sink.append(f"unreadable ftl: {ja_rel}/{rel} :: {e}")
                     continue
@@ -131,6 +156,16 @@ def main():
                         )
                 for key in sorted(set(ja_dups)):
                     sink.append(f"duplicate ja message: {ja_rel}/{rel} :: {key}")
+                for key in sorted(set(ref_values) & set(ja_values)):
+                    en_value = ref_values[key]
+                    # Identical value with real letters is almost
+                    # certainly untranslated; pure placeholders,
+                    # numbers and brand names are not flagged.
+                    if (en_value and en_value == ja_values[key]
+                            and re.search(r"[A-Za-z]{3,}", en_value)
+                            and "{" not in en_value):
+                        untranslated.append(
+                            f"possibly untranslated: {ja_rel}/{rel} :: {key}")
     # Branding locale lives in this repo, not the l10n checkout.
     brand_en = os.path.join(
         repo, "browser/branding/tiefox/locales/en-US/brand.ftl"
@@ -144,8 +179,8 @@ def main():
             errors.append("missing ja file: branding/tiefox/brand.ftl")
         else:
             try:
-                ref_msgs, _ = parse_fluent(brand_en)
-                ja_msgs, ja_dups = parse_fluent(brand_ja)
+                ref_msgs, _, _ = parse_fluent(brand_en)
+                ja_msgs, ja_dups, _ = parse_fluent(brand_ja)
             except (OSError, UnicodeDecodeError) as e:
                 errors.append(f"unreadable ftl: branding brand.ftl :: {e}")
             else:
@@ -158,7 +193,9 @@ def main():
                         )
                 for key in sorted(set(ja_dups)):
                     errors.append(f"duplicate ja message: branding brand.ftl :: {key}")
-    print(f"ja l10n missing check: {checked} en-US .ftl files checked")
+    print(f"ja l10n missing check: {checked} en-US .ftl files checked, "
+          f"{len(errors)} errors, {len(warnings)} warnings, "
+          f"{len(untranslated)} possibly untranslated")
     if checked == 0:
         print("ERROR: no en-US .ftl files were checked; refusing to pass")
         return 1
@@ -166,6 +203,12 @@ def main():
         print("WARNING", warning)
     if len(warnings) > 50:
         print(f"WARNING ... and {len(warnings) - 50} more (non-browser trees)")
+    for item in untranslated[:20]:
+        print("UNTRANSLATED?", item)
+    if len(untranslated) > 20:
+        print(f"UNTRANSLATED? ... and {len(untranslated) - 20} more")
+    if fail_untranslated and untranslated:
+        errors.extend(untranslated)
     if errors:
         print("ERRORS (these would render as empty labels):")
         for error in errors:
