@@ -82,6 +82,10 @@ const state = {
   // page lifetime even though the actor arrived moments later.
   actorMissing: false,
   previouslyCompleted: false,
+  // Whether getState ever succeeded. Without it the checkboxes
+  // show HTML defaults, and saving would overwrite a previously
+  // saved consent the page never managed to read back.
+  getStateOk: false,
   busy: false,
 };
 
@@ -250,6 +254,30 @@ function renderSummary() {
 async function applyStep(step) {
   // Returns false when saving failed; the caller must not advance
   // or mark the welcome complete on a failed save.
+  if (step === 1 && !state.getStateOk) {
+    // The initial getState failed (actor not up yet) but saving
+    // might work now. Re-read before writing: if a consent was
+    // already saved, restore it into the checkboxes and let the
+    // user review instead of silently overwriting it with the
+    // HTML defaults.
+    const result = await send("getState", {});
+    if (!result?.ok) {
+      return false;
+    }
+    state.getStateOk = true;
+    state.previouslyCompleted = !!result.completed;
+    if ((result.completed || result.consentVersion >= 1) && result.consent) {
+      el("consentSecurity").checked = !!result.consent.securityLists;
+      el("consentUpdates").checked = !!result.consent.updates;
+      el("consentSuggest").checked = !!result.consent.searchSuggest;
+      el("consentWidevine").checked = !!result.consent.widevine;
+      el("consentCrash").checked = !!result.consent.crashReports;
+      showNotice(
+        "保存済みの同意内容を読み直しました。確認してから次へ進んでください。"
+      );
+      return false;
+    }
+  }
   if (step === 1) {
     // Capture before the await: checkboxes stay toggleable while the
     // save is in flight, and the summary must show what was saved.
@@ -315,6 +343,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     // only then shows the "cannot save from this screen" notice.
     const result = await send("getState", {});
     if (result?.ok) {
+      state.getStateOk = true;
       state.previouslyCompleted = !!result.completed;
       // Restore a saved consent even when the welcome was never
       // finished (consent saved, then closed): falling back to the
@@ -330,8 +359,16 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (result.defaultEngine) {
         state.currentEngine = result.defaultEngine;
         const known = ENGINES.some(e => e.name === result.defaultEngine);
-        if (known) {
+        if (known && (result.completed || result.defaultEngine !== "Google")) {
           state.engine = result.defaultEngine;
+        } else if (known) {
+          // Pre-consent, a Google default is the migrated/app
+          // default TieFoxInit's search cleanup is replacing with
+          // DuckDuckGo; it is not a choice the user made here.
+          // Keep the DuckDuckGo preselection instead of presenting
+          // Google as already chosen (and saving it as such when
+          // the user just presses through).
+          state.engine = "DuckDuckGo";
         } else if (result.completed) {
           // Revisit with a non-candidate default: preselect nothing
           // so pressing next does not replace it unasked.
