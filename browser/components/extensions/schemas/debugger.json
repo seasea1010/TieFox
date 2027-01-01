@@ -1,0 +1,225 @@
+[
+  {
+    "namespace": "manifest",
+    "types": [
+      {
+        "$extend": "Permission",
+        "choices": [
+          {
+            "enum": [
+              "debugger"
+            ],
+            "type": "string"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "description": "Use the chrome.debugger API to attach to tabs and speak a subset of the Chrome DevTools Protocol. TieFox implements Runtime.evaluate, DOM inspection/mutation, Page navigation/reload/layout, Network events, and synthetic Input events; other CDP domains report an explicit unsupported error. See tiefox/docs/chrome-extensions.md.",
+    "events": [
+      {
+        "description": "Fired whenever browser receives an instrumentation event for the target tab.",
+        "name": "onEvent",
+        "parameters": [
+          {
+            "$ref": "Debuggee",
+            "name": "source"
+          },
+          {
+            "name": "method",
+            "type": "string"
+          },
+          {
+            "additionalProperties": {
+              "type": "any"
+            },
+            "name": "params",
+            "optional": true,
+            "type": "object"
+          }
+        ],
+        "type": "function"
+      },
+      {
+        "description": "Fired when browser terminates debugging session for the target tab.",
+        "name": "onDetach",
+        "parameters": [
+          {
+            "$ref": "Debuggee",
+            "name": "source"
+          },
+          {
+            "name": "reason",
+            "type": "string"
+          }
+        ],
+        "type": "function"
+      }
+    ],
+    "functions": [
+      {
+        "async": "callback",
+        "description": "Attaches debugger to the given target.",
+        "name": "attach",
+        "parameters": [
+          {
+            "$ref": "Debuggee",
+            "name": "target"
+          },
+          {
+            "name": "requiredVersion",
+            "type": "string"
+          },
+          {
+            "name": "callback",
+            "optional": true,
+            "parameters": [],
+            "type": "function"
+          }
+        ],
+        "type": "function"
+      },
+      {
+        "async": "callback",
+        "description": "Detaches debugger from the given target.",
+        "name": "detach",
+        "parameters": [
+          {
+            "$ref": "Debuggee",
+            "name": "target"
+          },
+          {
+            "name": "callback",
+            "optional": true,
+            "parameters": [],
+            "type": "function"
+          }
+        ],
+        "type": "function"
+      },
+      {
+        "async": "callback",
+        "description": "Sends a given command to the debugging target.",
+        "name": "sendCommand",
+        "parameters": [
+          {
+            "$ref": "Debuggee",
+            "name": "target"
+          },
+          {
+            "name": "method",
+            "type": "string"
+          },
+          {
+            "additionalProperties": {
+              "type": "any"
+            },
+            "name": "commandParams",
+            "optional": true,
+            "type": "object"
+          },
+          {
+            "name": "callback",
+            "optional": true,
+            "parameters": [
+              {
+                "additionalProperties": {
+                  "type": "any"
+                },
+                "name": "result",
+                "optional": true,
+                "type": "object"
+              }
+            ],
+            "type": "function"
+          }
+        ],
+        "type": "function"
+      },
+      {
+        "async": "callback",
+        "description": "Returns the list of available debug targets.",
+        "name": "getTargets",
+        "parameters": [
+          {
+            "name": "callback",
+            "parameters": [
+              {
+                "items": {
+                  "$ref": "TargetInfo"
+                },
+                "name": "result",
+                "type": "array"
+              }
+            ],
+            "type": "function"
+          }
+        ],
+        "type": "function"
+      }
+    ],
+    "namespace": "debugger",
+    "permissions": [
+      "debugger"
+    ],
+    "types": [
+      {
+        "description": "Debuggee identifier. Either tabId, extensionId, or targetId must be specified.",
+        "id": "Debuggee",
+        "properties": {
+          "extensionId": {
+            "description": "The extension id which you intend to debug. Attaching to another extension is not supported in TieFox.",
+            "optional": true,
+            "type": "string"
+          },
+          "tabId": {
+            "description": "The id of the tab which you intend to debug.",
+            "optional": true,
+            "type": "integer"
+          },
+          "targetId": {
+            "description": "The opaque id of the debug target.",
+            "optional": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      {
+        "description": "Information about a debug target.",
+        "id": "TargetInfo",
+        "properties": {
+          "attached": {
+            "type": "boolean"
+          },
+          "extensionId": {
+            "optional": true,
+            "type": "string"
+          },
+          "faviconUrl": {
+            "optional": true,
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "tabId": {
+            "optional": true,
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    ]
+  }
+]

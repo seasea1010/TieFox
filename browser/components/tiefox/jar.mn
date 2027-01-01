@@ -4,6 +4,7 @@
 
 browser.jar:
     content/browser/tiefox/tiefox.css   (content/tiefox.css)
+    content/browser/tiefox/tiefox-chrome-shim.js (content/tiefox-chrome-shim.js)
     content/browser/tiefox/si.html      (content/si.html)
     content/browser/tiefox/si.js        (content/si.js)
     content/browser/tiefox/about.html   (content/about.html)

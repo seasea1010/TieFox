@@ -76,6 +76,12 @@
     "scopes": ["devtools_parent"],
     "paths": [["devtools", "panels"]]
   },
+  "debugger": {
+    "url": "chrome://browser/content/parent/ext-debugger.js",
+    "schema": "chrome://browser/content/schemas/debugger.json",
+    "scopes": ["addon_parent"],
+    "paths": [["debugger"]]
+  },
   "find": {
     "url": "chrome://browser/content/parent/ext-find.js",
     "schema": "chrome://browser/content/schemas/find.json",

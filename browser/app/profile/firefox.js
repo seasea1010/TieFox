@@ -107,6 +107,18 @@ pref("extensions.langpacks.signatures.required", true);
 // branding pref says the same. Keep the two in agreement.
 pref("xpinstall.signatures.required", false);
 
+// TieFox Chrome-extension support: match Chrome's declarativeNetRequest
+// dynamic/session rule limits (Gecko defaults to 5,000; Chrome allows
+// 30,000) so MV3 blockers converted from the Chrome Web Store do not
+// hit the cap, and enable DNR match feedback (getMatchedRules /
+// onRuleMatchedDebug) which Chrome exposes to extensions with the
+// declarativeNetRequestFeedback permission.
+pref("extensions.dnr.max_number_of_dynamic_rules", 30000);
+pref("extensions.dnr.max_number_of_session_rules", 30000);
+pref("extensions.dnr.feedback", true);
+// Converted Chrome extensions check the Chrome Web Store for updates.
+pref("tiefox.chromeExtensions.updateCheck.enabled", true);
+
 // Enable data collection permissions.
 pref("extensions.dataCollectionPermissions.enabled", true);
 
@@ -3667,25 +3679,6 @@ pref("tiefox.tieshields.enabled", true);
 pref("tiefox.tieshields.siteSettings", "");
 // Whether the TieShields panel's "Advanced options" section is expanded.
 pref("tiefox.tieshields.advancedView", false);
-// TieShields Phase 2 global toggles (Brave Shields parity, all on by
-// default except social blocking and developer-mode scriptlets).
-// Farbling: per-site/per-session fingerprint randomization on top of
-// fingerprintingProtection; resistFingerprinting stays the opt-in
-// strict layer and is not the farbling switch.
-pref("tiefox.tieshields.farbling.enabled", true);
-pref("tiefox.tieshields.cosmetic.enabled", true);
-pref("tiefox.tieshields.scriptlets.enabled", true);
-pref("tiefox.tieshields.cname.enabled", true);
-pref("tiefox.tieshields.debounce.enabled", true);
-pref("tiefox.tieshields.deamp.enabled", true);
-pref("tiefox.tieshields.social.enabled", false);
-pref("tiefox.tieshields.adblockOnly", false);
-pref("tiefox.tieshields.developerMode", false);
-// User custom filters (cosmetic/scriptlet syntax) and filter list
-// subscriptions (https URLs, fetched only after update consent).
-pref("tiefox.tieshields.customFilters", "");
-pref("tiefox.tieshields.filterSubscriptions", "");
-pref("tiefox.tieshields.customScriptlets", "{}");
 // Global Privacy Control on by default (functionality and private
 // browsing halves are already enabled above).
 pref("privacy.globalprivacycontrol.enabled", true);

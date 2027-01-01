@@ -6,6 +6,7 @@ browser.jar:
     content/browser/schemas/bookmarks.json
     content/browser/schemas/chrome_settings_overrides.json
     content/browser/schemas/commands.json
+    content/browser/schemas/debugger.json
     content/browser/schemas/devtools.json
     content/browser/schemas/devtools_inspected_window.json
     content/browser/schemas/devtools_network.json

@@ -878,11 +878,51 @@ let JSWINDOWACTORS = {
 
     allFrames: true,
   },
+
+  // TieFox: "Add to TieFox" button on Chrome Web Store detail pages.
+  TieFoxChromeWebStore: {
+    parent: {
+      esModuleURI: "resource:///actors/TieFoxChromeWebStoreParent.sys.mjs",
+    },
+    child: {
+      esModuleURI: "resource:///actors/TieFoxChromeWebStoreChild.sys.mjs",
+      events: {
+        DOMContentLoaded: {},
+        pageshow: {},
+      },
+    },
+    matches: [
+      "https://chromewebstore.google.com/detail/*",
+      "https://chrome.google.com/webstore/detail/*",
+    ],
+  },
+
+  // TieFox: content side of chrome.debugger. No events are declared,
+  // so the actor is only created when ext-debugger.js queries it for
+  // a tab the user-approved extension attached to.
+  TieFoxDebugger: {
+    parent: {
+      esModuleURI: "resource:///actors/TieFoxDebuggerParent.sys.mjs",
+    },
+    child: {
+      esModuleURI: "resource:///actors/TieFoxDebuggerChild.sys.mjs",
+    },
+    matches: ["http://*/*", "https://*/*"],
+  },
 };
 
 export let DesktopActorRegistry = {
   init() {
     ActorManagerParent.addJSProcessActors(JSPROCESSACTORS);
     ActorManagerParent.addJSWindowActors(JSWINDOWACTORS);
+    // TieFox: start the Chrome-extension update checker (schedules
+    // itself; first check runs minutes after startup).
+    try {
+      ChromeUtils.importESModule(
+        "moz-src:///browser/components/tiefox/TieFoxChromeExt.sys.mjs"
+      ).TieFoxChromeExt.init();
+    } catch (e) {
+      Cu.reportError(e);
+    }
   },
 };

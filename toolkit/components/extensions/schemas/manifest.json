@@ -344,6 +344,44 @@
             "type": "boolean",
             "optional": true,
             "default": false
+          },
+
+          "oauth2": {
+            "type": "object",
+            "optional": true,
+            "description": "Chrome identity API OAuth2 client declaration. TieFox uses it to implement chrome.identity.getAuthToken via launchWebAuthFlow.",
+            "properties": {
+              "client_id": { "type": "string", "optional": true },
+              "scopes": {
+                "type": "array",
+                "optional": true,
+                "items": { "type": "string" }
+              }
+            },
+            "additionalProperties": { "$ref": "UnrecognizedProperty" }
+          },
+
+          "externally_connectable": {
+            "type": "object",
+            "optional": true,
+            "description": "Chrome externally_connectable declaration. Extension-to-extension messaging works through runtime.onMessageExternal; web-page (matches) messaging is not bridged in TieFox.",
+            "properties": {
+              "ids": {
+                "type": "array",
+                "optional": true,
+                "items": { "type": "string" }
+              },
+              "matches": {
+                "type": "array",
+                "optional": true,
+                "items": { "$ref": "MatchPattern", "onError": "warn" }
+              },
+              "accepts_tls_channel_id": {
+                "type": "boolean",
+                "optional": true
+              }
+            },
+            "additionalProperties": { "$ref": "UnrecognizedProperty" }
           }
         },
 
@@ -715,6 +753,21 @@
             "type": "string",
             "optional": true,
             "description": "Why this extension needs special-frame privilege. Shown to the user at consent time and bound to the grant."
+          },
+          "chrome_extension": {
+            "type": "object",
+            "optional": true,
+            "description": "Provenance recorded by TieFox's Chrome-extension converter: original Chrome ID, source, and virtual permissions handled by the compatibility shim.",
+            "properties": {
+              "chrome_id": { "type": "string", "optional": true },
+              "source": { "type": "string", "optional": true },
+              "virtual_permissions": {
+                "type": "array",
+                "optional": true,
+                "items": { "type": "string" }
+              }
+            },
+            "additionalProperties": { "type": "any" }
           }
         },
         "additionalProperties": { "$ref": "UnrecognizedProperty" }

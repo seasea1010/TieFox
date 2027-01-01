@@ -10,3 +10,5 @@ firefox-appdir = "browser"
 ["test_tiefox_ftp.js"]
 
 ["test_tiefox_phase4.js"]
+
+["test_tiefox_chrome_ext.js"]

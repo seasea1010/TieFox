@@ -6,6 +6,7 @@ with Files("**"):
     BUG_COMPONENT = ("Firefox", "General")
 
 MOZ_SRC_FILES += [
+    "TieFoxChromeExt.sys.mjs",
     "TieFoxFtp.sys.mjs",
     "TieFoxProtocols.sys.mjs",
     "TieFoxSchemes.sys.mjs",

@@ -8,6 +8,13 @@
  */
 
 const XPI_CONTENT_TYPE = "application/x-xpinstall";
+// TieFox: Chrome extension packages. Navigating to a .crx (or a
+// response served as application/x-chrome-extension) converts and
+// installs it through the same permission prompt as an XPI.
+const CRX_CONTENT_TYPES = new Set([
+  "application/x-chrome-extension",
+  "application/x-crx",
+]);
 
 import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 
@@ -33,6 +40,9 @@ amContentHandler.prototype = {
    *         The nsIRequest dealing with the content
    */
   handleContent(aMimetype, aContext, aRequest) {
+    if (CRX_CONTENT_TYPES.has(aMimetype)) {
+      return this.handleCrxContent(aMimetype, aContext, aRequest);
+    }
     if (aMimetype != XPI_CONTENT_TYPE) {
       throw Components.Exception("", Cr.NS_ERROR_WONT_HANDLE_CONTENT);
     }
@@ -120,6 +130,38 @@ amContentHandler.prototype = {
         triggeringPrincipal,
         install,
         { hasCrossOriginAncestor }
+      );
+    });
+  },
+
+  handleCrxContent(aMimetype, aContext, aRequest) {
+    if (!(aRequest instanceof Ci.nsIChannel)) {
+      throw Components.Exception("", Cr.NS_ERROR_WONT_HANDLE_CONTENT);
+    }
+    const { loadInfo, URI: uri } = aRequest;
+    const browser = loadInfo.targetBrowsingContext.top.embedderElement;
+    if (
+      !loadInfo.triggeringPrincipal.isSystemPrincipal &&
+      !loadInfo.hasValidUserGestureActivation &&
+      Services.prefs.getBoolPref("xpinstall.userActivation.required", true)
+    ) {
+      const error = Components.Exception(
+        `${uri.spec} install cancelled because of missing user gesture activation`,
+        Cr.NS_ERROR_WONT_HANDLE_CONTENT
+      );
+      Cu.reportError(error);
+      throw error;
+    }
+    aRequest.cancel(Cr.NS_BINDING_ABORTED);
+    const { TieFoxChromeExt } = ChromeUtils.importESModule(
+      "moz-src:///browser/components/tiefox/TieFoxChromeExt.sys.mjs"
+    );
+    TieFoxChromeExt.installFromCrxUrl(uri.spec, { browser }).catch(e => {
+      Cu.reportError(e);
+      Services.prompt.alert(
+        browser?.documentGlobal || null,
+        "TieFox",
+        `Chrome拡張のインストールに失敗しました: ${e.message || e}`
       );
     });
   },

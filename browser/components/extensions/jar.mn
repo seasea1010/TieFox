@@ -11,6 +11,7 @@ browser.jar:
     content/browser/parent/ext-browserAction.js (parent/ext-browserAction.js)
     content/browser/parent/ext-chrome-settings-overrides.js (parent/ext-chrome-settings-overrides.js)
     content/browser/parent/ext-commands.js (parent/ext-commands.js)
+    content/browser/parent/ext-debugger.js (parent/ext-debugger.js)
     content/browser/parent/ext-devtools.js (parent/ext-devtools.js)
     content/browser/parent/ext-devtools-inspectedWindow.js (parent/ext-devtools-inspectedWindow.js)
     content/browser/parent/ext-devtools-network.js (parent/ext-devtools-network.js)
