@@ -62,6 +62,34 @@
  * extensions granted through this registry.
  */
 
+// TieFox bundled (built-in) add-ons. These IDs are reserved: a
+// package with one of these IDs may only ever be the copy packed
+// into the application (app-builtin location). Installing a
+// same-ID XPI into the profile (or any other location) would
+// shadow the bundled add-on -- with unsigned permanent installs
+// allowed, that is an impersonation path for the standard
+// blocker -- so XPIInstall.loadManifest refuses it and
+// XPIProvider.installTieFoxBuiltinAddons removes any pre-existing
+// shadow copy instead of keeping it. They also can never enter
+// the special frame: they are already built-in/privileged, and a
+// grant record for one of these IDs could only ever bind to an
+// impersonating copy. Keep in sync with the registration table
+// in XPIProvider.installTieFoxBuiltinAddons.
+export const TIEFOX_BUILTIN_ADDON_IDS = Object.freeze([
+  "tieblock-origin@seasea1010.github.io",
+  "uBlock0@raymondhill.net",
+  "cookie-switcher@seasea1010.github.io",
+]);
+
+export function isTieFoxBuiltinAddonId(id) {
+  return (
+    typeof id == "string" &&
+    TIEFOX_BUILTIN_ADDON_IDS.some(
+      builtinId => builtinId.toLowerCase() === id.toLowerCase()
+    )
+  );
+}
+
 const PREF_ENABLED = "tiefox.specialExtensions.enabled";
 const PREF_REGISTRY = "tiefox.specialExtensions.registry";
 
@@ -150,7 +178,11 @@ export const TieFoxSpecialExtensions = {
       lower !== "constructor" &&
       lower !== "prototype" &&
       !lower.endsWith("@mozilla.org") &&
-      !lower.endsWith("@mozilla.com")
+      !lower.endsWith("@mozilla.com") &&
+      // Bundled add-ons are already privileged as built-ins; a
+      // special-frame grant for one of these IDs could only bind
+      // to an impersonating same-ID copy.
+      !isTieFoxBuiltinAddonId(id)
     );
   },
 
@@ -195,9 +227,11 @@ export const TieFoxSpecialExtensions = {
         ([, entry]) =>
           entry && typeof entry === "object" && !Array.isArray(entry)
       )
+      // id last: a hand-edited registry entry must not be able to
+      // override which add-on a revoke button acts on.
       .map(([id, entry]) => ({
-        id,
         ...entry,
+        id,
       }));
   },
 
@@ -293,6 +327,15 @@ export const TieFoxSpecialExtensions = {
       throw new Error("OS認証が完了しなかったため、特別枠には入れませんでした。");
     }
     let details = String(result.auth_details || "");
+    if (!details.startsWith("success")) {
+      // OSKeyStore reports "success" / "success_no_password" /
+      // "success_unsupported_platform" on the reauth path. Anything
+      // else (including a missing detail) is not proof that the OS
+      // prompt actually ran.
+      throw new Error(
+        "OS認証の結果を確認できないため、特別枠には入れませんでした。"
+      );
+    }
     if (details.includes("no_password")) {
       throw new Error(
         "このPCのアカウントにパスワード／PINが設定されていないため、" +
@@ -346,6 +389,7 @@ export const TieFoxSpecialExtensions = {
       !osAuth ||
       osAuth.authenticated !== true ||
       osAuth.method !== "os-reauth" ||
+      !String(osAuth.authDetails || "").startsWith("success") ||
       String(osAuth.authDetails || "").includes("no_password") ||
       String(osAuth.authDetails || "").includes("unsupported")
     ) {
