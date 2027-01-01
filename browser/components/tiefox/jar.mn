@@ -24,3 +24,5 @@ browser.jar:
     content/browser/tiefox/tieblock.js  (content/tieblock.js)
     content/browser/tiefox/easter-video.html (content/easter-video.html)
     content/browser/tiefox/easter-video.js (content/easter-video.js)
+    content/browser/tiefox/protocol.html (content/protocol.html)
+    content/browser/tiefox/protocol.js   (content/protocol.js)
