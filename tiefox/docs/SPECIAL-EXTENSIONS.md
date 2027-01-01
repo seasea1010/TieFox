@@ -16,9 +16,11 @@ TieFox は Firefox ESR ベースだが、拡張機能まわりの方針は本家
     無効（ビルドレベルで署名必須にしない）。
   - ブランディング既定値（`browser/branding/tiefox/pref/firefox-branding.js`）:
     `xpinstall.signatures.required=false`、
-    `extensions.langpacks.signatures.required=false`、
-    `extensions.install.requireBuiltInCerts=false`、
-    `extensions.update.requireBuiltInCerts=false`。
+    `extensions.install.requireBuiltInCerts=false`。
+    言語パックはユーザー導入の署名なし拡張とは扱わず
+    `extensions.langpacks.signatures.required=true` のまま、
+    バックグラウンド更新も `extensions.update.requireBuiltInCerts=true`
+    のまま（プロファイルに追加されたCAに更新サーバーを騙らせない）。
   - 署名状態は各拡張の詳細画面（特別枠の行）に表示される。
 - 危険性: 署名がないため作者・改変の有無を認証できない。悪意あるXPIは
   通常の拡張権限（閲覧履歴・ページ内容・Cookie等、manifestで宣言した
@@ -110,7 +112,10 @@ manifest宣言が前提。chrome特権が要る処理は `experiment_apis` の
   どれかが同意時と変わると、特権は自動で外れる（fail closed）。
   更新後に詳細画面で再同意しOS認証を通すまで特権APIは使えない。
 - `@mozilla.org` / `@mozilla.com` のIDは特別枠に入れられない
-  （Mozilla組み込み拡張へのなりすまし防止）。
+  （Mozilla組み込み拡張へのなりすまし防止）。標準搭載拡張
+  （Tieblock Origin / uBlock Origin / Cookie Switcher）のIDも
+  特別枠には入れられない（組み込みとして既に特権で動作し、
+  同意記録が付く相手は同IDのなりすましコピーしかあり得ないため）。
 - **キルスイッチ**: `tiefox.specialExtensions.enabled=false` で全特別枠の
   特権が次回起動から外れる（同意記録は残る）。個別の取り消しは詳細画面から。
 - 付与・取り消しは再起動後に反映される（UIが再起動を提案する）。
@@ -163,3 +168,40 @@ app-system-profile 等の system ロケーションは緩和対象外で、本�
 確認できていない（New Tab真っ暗の真因は未確定）。上記緩和は
 「独自IDでも組み込み拡張が有効になる」ことを保証側に倒すためのもので、
 真因の確定には実機コンソールのエラー実読が要る。
+
+### 標準搭載拡張の同ID上書き禁止
+
+Tieblock Origin / uBlock Origin / Cookie Switcher は
+`app-builtin` ロケーションの組み込み拡張として登録される
+（`XPIProvider.installTieFoxBuiltinAddons`）。他の全ロケーションは
+`app-builtin` より優先されるため、同IDのコピーをプロファイル等へ
+導入できると標準搭載版が影に隠れてしまう。署名なし恒常導入が
+使える以上、これは標準ブロッカーへのなりすまし経路になるため、
+次を全部禁止する。
+
+- 同ID XPI の導入（Web・ファイル・ドラッグ&ドロップ・更新・
+  一時導入・distribution・staged・システムアドオンセット・
+  起動時スキャン）。判定はマニフェスト読み込みの入口
+  （`XPIInstall.loadManifest`）で一元的に行い、導入失敗時は
+  「標準搭載拡張と同じIDのため導入できません」という警告を出す。
+  署名の有無・バージョン（新しい版・AMO署名版含む）によらない。
+  標準搭載版の更新はブラウザ本体の更新でのみ行う。
+- 組み込みロケーションへのファイル/ダウンロードパッケージの
+  導入（組み込みは `resource:` の同梱コピーだけ）。
+- 標準搭載拡張のアンインストール（無効化はできる）。
+  `about:addons` の削除ボタン非表示だけでなく、
+  `AddonWrapper.uninstall()` / management API でも拒否する。
+- 既に影コピーがプロファイル等にある場合は、起動時の登録で
+  そのコピーを除去して標準搭載版に戻す。除去は無言では行わず、
+  ログと pref（`tiefox.builtin.shadowRemoved.<id>`）に記録し、
+  `about:addons` 上部に確認するまで警告バーを出す。拡張データは
+  ID単位で保持されるため設定は残り、有効/無効の選択も維持される。
+- Mozilla 組み込み拡張（`built_in_addons.json` 掲載分）も同様に
+  プロファイル等への同ID導入を禁止する（システムロケーション
+  経由の本家更新だけは従来どおり許可）。
+
+TieShields ボタン（アドレスバー右端の盾）と Tieblock / uBlock の
+盾ボタンが並んで紛らわしくならないよう、標準搭載マニフェストの
+`browser_action.default_area` はビルド時に外され、既存プロファイルの
+ツールバー配置は一度だけ外される（拡張機能パネルから再ピン留めは
+可能で、その選択は維持される）。
