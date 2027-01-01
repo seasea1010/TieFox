@@ -119,6 +119,58 @@ function init() {
     document.getElementById("release").hidden = false;
   }
 
+  // TieFox signed-manifest update check (no MAR updater in this
+  // build). Manual check only here; background checks additionally
+  // require the welcome updates consent (TieFoxUpdateCheck).
+  let tiefoxUpdateButton = document.getElementById("tiefoxCheckForUpdates");
+  if (tiefoxUpdateButton) {
+    let status = document.getElementById("tiefoxUpdateStatus");
+    let download = document.getElementById("tiefoxUpdateDownload");
+    let knownVersion = Services.prefs.getStringPref(
+      "tiefox.update.availableVersion",
+      ""
+    );
+    if (
+      knownVersion &&
+      Services.vc.compare(knownVersion, Services.appinfo.version) > 0
+    ) {
+      status.value = `新しいバージョン ${knownVersion} があります`;
+      download.value = "インストーラーをダウンロード";
+      download.href = Services.prefs.getStringPref(
+        "tiefox.update.availableUrl",
+        "https://tiefox.pages.dev/download/"
+      );
+      download.hidden = false;
+    }
+    tiefoxUpdateButton.addEventListener("command", async () => {
+      tiefoxUpdateButton.disabled = true;
+      status.value = "更新を確認しています…";
+      download.hidden = true;
+      try {
+        let { TieFoxUpdateCheck } = ChromeUtils.importESModule(
+          "resource:///modules/TieFoxUpdateCheck.sys.mjs"
+        );
+        let result = await TieFoxUpdateCheck.checkNow();
+        if (result.status === "update-available") {
+          status.value = `新しいバージョン ${result.version} があります`;
+          download.value = "インストーラーをダウンロード";
+          download.href = result.artifact?.url || result.notesUrl;
+          download.hidden = false;
+        } else if (result.status === "no-manifest") {
+          status.value = "公開されている更新はまだありません";
+        } else {
+          status.value = "最新バージョンです";
+        }
+      } catch (e) {
+        // Never claim "up to date" when the check itself failed.
+        status.value = `更新確認に失敗しました: ${e.message || e}`;
+        console.error("TieFox update check failed", e);
+      } finally {
+        tiefoxUpdateButton.disabled = false;
+      }
+    });
+  }
+
   // TieFox: clicking the logo seven times straightens Tai's tie.
   let tiefoxLogoClicks = 0;
   let tiefoxLogoClickAt = 0;
