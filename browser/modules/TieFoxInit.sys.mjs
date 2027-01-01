@@ -242,7 +242,8 @@ function enforcePreConsentShutdown() {
 // filter fetches the consent text said would not happen. Cookie
 // Switcher does no background communication and is released once the
 // welcome completes. Re-checked at every startup (not one-shot), so
-// enabling updates later in settings + restart also releases it, and
+// granting updates/security-lists consent later (re-running the
+// welcome, or about:config) + restart also releases it, and
 // a pre-consent profile re-holds Tieblock even if a previous run's
 // hold was lost. Manually enabling a held add-on in about:addons
 // clears its hold (see the addon listener below).
