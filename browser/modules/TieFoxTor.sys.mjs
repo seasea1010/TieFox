@@ -280,7 +280,16 @@ const RESTRICTIONS = [
   ["browser.safebrowsing.downloads.remote.enabled", "bool", false],
   ["dom.battery.enabled", "bool", false],
   ["media.gmp-provider.enabled", "bool", false],
+  ["media.gmp-manager.updateEnabled", "bool", false],
   ["extensions.update.enabled", "bool", false],
+  ["extensions.systemAddon.update.enabled", "bool", false],
+  ["browser.safebrowsing.malware.enabled", "bool", false],
+  ["browser.safebrowsing.phishing.enabled", "bool", false],
+  ["browser.search.update", "bool", false],
+  ["browser.region.update.enabled", "bool", false],
+  ["app.update.enabled", "bool", false],
+  ["app.update.auto", "bool", false],
+  ["dom.push.connection.enabled", "bool", false],
 ];
 
 let restrictionsApplied = false;
@@ -576,10 +585,14 @@ function ensureContainer() {
       return privateFound.userContextId;
     }
     const identities = service.getPublicIdentities?.() || [];
-    const found = identities.find(
-      identity =>
-        identity.userContextId === existing || identity.name === CONTAINER_NAME
-    );
+    // Only adopt by recorded id. A public container the user made
+    // themselves under the same name carries their history/cookies;
+    // silently privatizing and reusing it would correlate that
+    // identity with Tor browsing.
+    const found =
+      existing > 0
+        ? identities.find(identity => identity.userContextId === existing)
+        : null;
     if (found) {
       service.makePrivate?.(found.userContextId);
       Services.prefs.setIntPref(PREF_CONTAINER_ID, found.userContextId);
@@ -661,10 +674,24 @@ function registerProxyFilter() {
           try {
             host = channel.URI?.host || "";
           } catch {}
+          // SOCKS auth fields are length-prefixed bytes (max
+          // 255); a long host name must not overflow them. A
+          // stable hash keeps per-site circuit isolation.
+          let socksUser = "";
+          if (host) {
+            let h1 = 0x811c9dc5;
+            let h2 = 0x01000193;
+            for (let i = 0; i < host.length; i++) {
+              h1 = Math.imul(h1 ^ host.charCodeAt(i), 0x01000193) >>> 0;
+              h2 = Math.imul(h2 + host.charCodeAt(i), 0x85ebca6b) >>> 0;
+            }
+            socksUser =
+              "tiefox-" + h1.toString(16) + "-" + h2.toString(16);
+          }
           const proxyInfo = makeSocksProxy(
             socksHost(),
             socksPort(),
-            host ? "tiefox-" + host : "",
+            socksUser,
             host ? "tiefox" : ""
           );
           callback.onProxyFilterResult(proxyInfo);
@@ -709,6 +736,24 @@ function validateBridgeLines(text) {
       continue;
     }
     const transport = line.split(/\s+/)[0];
+    // Endpoint must be a real IP:port (port 1-65535, octets
+    // 0-255), not just digit-shaped.
+    let endpoint = line.split(/\s+/)[transport in BRIDGE_TRANSPORTS ? 1 : 0] || "";
+    let endpointOk = false;
+    let v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3}):(\d{1,5})$/.exec(endpoint);
+    let v6 = /^\[[0-9A-Fa-f:]+\]:(\d{1,5})$/.exec(endpoint);
+    if (v4) {
+      endpointOk =
+        v4.slice(1, 5).every(o => Number(o) <= 255) &&
+        Number(v4[5]) >= 1 &&
+        Number(v4[5]) <= 65535;
+    } else if (v6) {
+      endpointOk = Number(v6[1]) >= 1 && Number(v6[1]) <= 65535;
+    }
+    if (!endpointOk) {
+      invalid.push(line);
+      continue;
+    }
     if (transport in BRIDGE_TRANSPORTS) {
       // e.g. obfs4 1.2.3.4:443 FINGERPRINT cert=... iat-mode=0
       //      snowflake 192.0.2.3:80 FINGERPRINT url=... fronts=...
@@ -762,15 +807,27 @@ function parseTarEntries(bytes) {
       break;
     }
     const name = readString(offset, 100);
-    const sizeText = readString(offset + 124, 12).trim();
-    const size = parseInt(sizeText, 8) || 0;
+    let size;
+    if (header[124] & 0x80) {
+      // Base-256 (binary) size field.
+      size = 0;
+      for (let i = 125; i < 136; i++) {
+        size = size * 256 + header[i];
+      }
+    } else {
+      const sizeText = readString(offset + 124, 12).trim();
+      size = parseInt(sizeText, 8) || 0;
+    }
+    if (!Number.isSafeInteger(size) || size < 0 || offset + 512 + size > bytes.length) {
+      throw new Error("Tor archive is truncated or corrupt");
+    }
     const type = String.fromCharCode(header[156] || 48);
     const prefix = readString(offset + 345, 155);
     const dataStart = offset + 512;
     const data = bytes.subarray(dataStart, dataStart + size);
     if (type === "L") {
       longName = decoder.decode(data).replace(/\0.*$/s, "");
-    } else if (type === "x" || type === "g") {
+    } else if (type === "x") {
       const pax = decoder.decode(data);
       const match = pax.match(/\d+ path=([^\n]+)\n/);
       if (match) {
@@ -835,15 +892,18 @@ async function extractTarGz(bytes, destDir) {
     if (
       !clean ||
       clean.startsWith("/") ||
+      clean.startsWith("\\") ||
       /^[A-Za-z]:/.test(clean) ||
-      clean.split("/").includes("..")
+      // Backslash is a separator on Windows: "..\\evil" must
+      // not escape the destination there.
+      clean.split(/[\\/]/).includes("..")
     ) {
       throw new Error(`Refusing unsafe path in Tor archive: ${entry.path}`);
     }
     if (entry.type !== "0" && entry.type !== "\0" && entry.type !== "5") {
       continue; // skip links/devices/etc.
     }
-    const parts = clean.split("/").filter(p => p && p !== ".");
+    const parts = clean.split(/[\\/]/).filter(p => p && p !== ".");
     if (!parts.length) {
       continue;
     }
@@ -1032,6 +1092,11 @@ class ControlConnection {
           const available = stream.available();
           if (available > 0) {
             self.buffer += self.scriptable.read(available);
+            if (self.buffer.length > 1024 * 1024) {
+              self.fail(new Error("Tor control reply too large"));
+              self.close();
+              return;
+            }
             self.pump();
           }
         } catch (e) {
@@ -1126,13 +1191,23 @@ class ControlConnection {
           if (this.pending?.timer === timer) {
             this.pending = null;
           }
+          // A late reply must never be consumed as the next
+          // command's answer: the connection is desynced, drop it.
+          this.close();
           reject(new Error(`Tor control command timed out: ${text}`));
         }, timeoutMs);
         this.pending = { resolve, reject, lines: [], timer, multiline: false };
-        const data = text + "\r\n";
-        let written = 0;
-        while (written < data.length) {
-          written += this.output.write(data.slice(written), data.length - written);
+        try {
+          const data = text + "\r\n";
+          let written = 0;
+          while (written < data.length) {
+            written += this.output.write(data.slice(written), data.length - written);
+          }
+        } catch (e) {
+          clearTimeout(timer);
+          this.pending = null;
+          this.close();
+          reject(e);
         }
       });
     const result = this.chain.then(run, run);
@@ -1726,6 +1801,15 @@ function registerOnionLocationObserver() {
           return;
         }
         const channel = subject.QueryInterface(Ci.nsIHttpChannel);
+        // Top-level documents only: a subresource/iframe response
+        // header must not prompt or navigate the tab.
+        if (
+          channel.loadInfo?.externalContentPolicyType !==
+            Ci.nsIContentPolicy.TYPE_DOCUMENT ||
+          !channel.loadInfo?.browsingContext?.isTop
+        ) {
+          return;
+        }
         const containerId = getIntPref(PREF_CONTAINER_ID, 0);
         const oa = channel.loadInfo?.originAttributes;
         if (
@@ -1745,10 +1829,14 @@ function registerOnionLocationObserver() {
         if (
           !/^https?$/.test(uri.scheme) ||
           !uri.host.endsWith(".onion") ||
+          uri.userPass ||
           channel.URI.host.endsWith(".onion") ||
           onionLocationPrompted.has(uri.host)
         ) {
           return;
+        }
+        if (onionLocationPrompted.size >= 256) {
+          onionLocationPrompted.clear();
         }
         onionLocationPrompted.add(uri.host);
         const browser = channel.loadInfo?.browsingContext?.embedderElement;
@@ -1756,12 +1844,13 @@ function registerOnionLocationObserver() {
         if (!browser || !win) {
           return;
         }
+        const sourceSpec = channel.URI.spec;
         const go = Services.prompt.confirm(
           win,
           "Onion版のサイトがあります",
           `このサイトにはTor用のアドレスがあります:\n${uri.spec}\n\nOnion版を開きますか？`
         );
-        if (go) {
+        if (go && browser.currentURI?.spec === sourceSpec) {
           browser.loadURI(uri, {
             triggeringPrincipal:
               Services.scriptSecurityManager.getSystemPrincipal(),
@@ -2169,6 +2258,9 @@ export const TieFoxTor = {
   },
 
   async newCircuit() {
+    if (!isConsentedAndEnabled()) {
+      return { ok: false, reason: "consent-required" };
+    }
     try {
       const conn = await getControl();
       const reply = await conn.command("SIGNAL NEWNYM");
@@ -2186,6 +2278,9 @@ export const TieFoxTor = {
   },
 
   async getCircuits() {
+    if (!isConsentedAndEnabled()) {
+      throw new Error("Tor consent required");
+    }
     const conn = await getControl();
     const reply = await conn.command("GETINFO circuit-status");
     if (!reply.ok) {
@@ -2200,6 +2295,9 @@ export const TieFoxTor = {
     const { valid, invalid } = validateBridgeLines(text);
     if (invalid.length) {
       return { ok: false, reason: "invalid-bridge-lines", invalid };
+    }
+    if (enabled && !valid.length) {
+      return { ok: false, reason: "no-bridge-lines", invalid: [] };
     }
     Services.prefs.setBoolPref(PREF_BRIDGE_ENABLED, !!enabled);
     Services.prefs.setStringPref(PREF_BRIDGE_LINES, valid.join("\n"));

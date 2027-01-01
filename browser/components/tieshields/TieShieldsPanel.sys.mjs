@@ -871,6 +871,7 @@ function buildPanel(doc, win) {
 }
 
 let registered = false;
+let ensureWindowWiring = null;
 
 export const TieShieldsPanel = {
   /**
@@ -884,6 +885,7 @@ export const TieShieldsPanel = {
       return;
     }
     let panels = new WeakMap();
+    ensureWindowWiring = win => panelForWindow(win);
 
     function panelForWindow(win) {
       let panel = panels.get(win);
@@ -917,7 +919,26 @@ export const TieShieldsPanel = {
         win.addEventListener("TabClose", event => {
           let browser = event.target.linkedBrowser;
           let entry = TieShieldsStore.getForURI(browser?.currentURI);
-          if (entry.site && entry.forget) {
+          // Forget when the site closes: only when no other tab
+          // (any window) still shows the site, and only while
+          // shields are actually on for it.
+          let stillOpen = false;
+          try {
+            for (let otherWin of Services.wm.getEnumerator(
+              "navigator:browser"
+            )) {
+              for (let other of otherWin.gBrowser?.browsers || []) {
+                if (
+                  other !== browser &&
+                  TieShieldsStore.siteKeyForURI(other.currentURI) ===
+                    entry.site
+                ) {
+                  stillOpen = true;
+                }
+              }
+            }
+          } catch {}
+          if (entry.site && entry.forget && entry.effectiveEnabled && !stillOpen) {
             try {
               let clearData = Cc["@mozilla.org/clear-data-service;1"].getService(
                 Ci.nsIClearDataService
@@ -1111,6 +1132,16 @@ export const TieShieldsPanel = {
     syncEnabled();
     // Claim registration only after wiring succeeded: retryable.
     registered = true;
+  },
+
+  // Per-window wiring from startup (called by TieFoxInit for
+  // every browser window): apply-on-navigation and
+  // forget-on-close must not wait for the first panel open.
+  initWindow(win) {
+    if (!registered) {
+      this.init();
+    }
+    ensureWindowWiring?.(win);
   },
 };
 

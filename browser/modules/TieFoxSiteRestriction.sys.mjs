@@ -19,6 +19,29 @@ const PREF_LAST_BLOCKED = "tiefox.siteRestriction.lastBlockedHost";
 // Normalize one user-entered entry to a bare ASCII host, or null when it
 // is not a plausible domain. Accepts pasted URLs ("https://x.example/p")
 // and wildcard spellings ("*.example.com") for convenience.
+// Canonical form for IP literals, so equivalent spellings compare
+// equal: IPv6 compression variants ([0:0::1] vs ::1) and IPv4
+// alternate forms (0x7f000001, 2130706433, 0177.0.0.1) that the
+// URL parser -- and therefore the browser's own host parsing --
+// canonicalizes to dotted decimal. Returns null when not an IP.
+function canonicalIpLiteral(value) {
+  try {
+    let host = new URL("http://[" + value + "]/").hostname;
+    if (host) {
+      return host.replace(/^\[(.*)\]$/, "$1");
+    }
+  } catch {}
+  if (/^[0-9a-fx.]+$/i.test(value)) {
+    try {
+      let host = new URL("http://" + value + "/").hostname;
+      if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+        return host;
+      }
+    } catch {}
+  }
+  return null;
+}
+
 export function normalizeDomain(input) {
   if (typeof input !== "string") {
     return null;
@@ -33,10 +56,10 @@ export function normalizeDomain(input) {
   // Bracketed IPv6 literal, optionally with a port: [::1]:8080
   const v6 = /^\[([0-9a-f:]+)\](?::\d+)?$/.exec(value);
   if (v6) {
-    return v6[1];
+    return canonicalIpLiteral(v6[1]);
   }
   if (/^[0-9a-f]*:[0-9a-f:]+$/.test(value) && value.includes("::")) {
-    return value; // bare IPv6 literal
+    return canonicalIpLiteral(value); // bare IPv6 literal
   }
   value = value.replace(/:\d+$/, "");
   value = value.replace(/^\*\./, "").replace(/^\.+/, "").replace(/\.+$/, "");
@@ -54,7 +77,12 @@ export function normalizeDomain(input) {
     return null;
   }
   const labels = value.split(".");
-  // IPv4 literals are allowed as exact hosts.
+  // IPv4 literals (including alternate spellings) are allowed as
+  // exact hosts, in canonical dotted-decimal form.
+  let ip = canonicalIpLiteral(value);
+  if (ip && ip.includes(".")) {
+    return ip;
+  }
   if (
     labels.length === 4 &&
     labels.every(l => /^\d{1,3}$/.test(l) && Number(l) <= 255)
@@ -96,10 +124,13 @@ export function isHostRestricted(host, domains) {
   if (!host || !domains?.length) {
     return false;
   }
-  const normalizedHost = String(host)
+  let normalizedHost = String(host)
     .toLowerCase()
     .replace(/^\[(.*)\]$/, "$1")
     .replace(/\.+$/, "");
+  if (normalizedHost.includes(":") || /^[0-9a-fx.]+$/i.test(normalizedHost)) {
+    normalizedHost = canonicalIpLiteral(normalizedHost) || normalizedHost;
+  }
   return domains.some(
     domain => normalizedHost === domain || normalizedHost.endsWith("." + domain)
   );
@@ -255,7 +286,22 @@ export const TieFoxSiteRestriction = {
       // Navigate after the current stack unwinds; loading synchronously
       // inside the channel observer can re-enter the load machinery.
       const win = browser.ownerGlobal;
+      const blockedSpec = uri.spec;
       win?.setTimeout(() => {
+        // The user may already have navigated elsewhere in the
+        // meantime; do not drag that page to the blocked page.
+        // Only redirect when the tab still shows the cancelled
+        // load (or another restricted host).
+        try {
+          const current = browser.currentURI;
+          if (
+            current &&
+            current.spec !== blockedSpec &&
+            !isHostRestricted(current.asciiHost || current.host, domains)
+          ) {
+            return;
+          }
+        } catch {}
         try {
           browser.loadURI(globalThis.Services.io.newURI(blockedURL), {
             triggeringPrincipal:

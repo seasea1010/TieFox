@@ -86,11 +86,23 @@ function prefString(name, fallback) {
 // page; the page takes (and thereby destroys) it. Tokens expire.
 const credentialStash = new Map();
 export function stashFtpCredential(username, password) {
+  // Prune expired entries and cap the stash: tokens are created
+  // per navigation, so an unbounded map is a slow leak of
+  // credentials in memory.
+  let now = Date.now();
+  for (let [key, entry] of credentialStash) {
+    if (entry.expires < now) {
+      credentialStash.delete(key);
+    }
+  }
+  while (credentialStash.size >= 32) {
+    credentialStash.delete(credentialStash.keys().next().value);
+  }
   const token =
-    Date.now().toString(36) +
-    "-" +
-    Math.random().toString(36).slice(2) +
-    Math.random().toString(36).slice(2);
+    globalThis.crypto?.randomUUID?.() ||
+    [...crypto.getRandomValues(new Uint8Array(16))]
+      .map(b => b.toString(16).padStart(2, "0"))
+      .join("");
   credentialStash.set(token, {
     username: username || "",
     password: password || "",
@@ -217,9 +229,13 @@ export function parsePasvResponse(text) {
   if (nums.some(n => n > 255)) {
     return null;
   }
+  let port = nums[4] * 256 + nums[5];
+  if (port < 1) {
+    return null;
+  }
   return {
     host: nums.slice(0, 4).join("."),
-    port: nums[4] * 256 + nums[5],
+    port,
   };
 }
 
@@ -468,11 +484,25 @@ export function formatFtpSize(bytes) {
  * answers. Returns {action: "page"|"blocked"|"error", ...}.
  */
 export function isPrivateFtpHost(host) {
-  const h = String(host || "").toLowerCase();
-  if (h === "localhost" || h.endsWith(".local") || h === "::1") {
+  const h = String(host || "")
+    .toLowerCase()
+    .replace(/^\[(.*)\]$/, "$1")
+    .replace(/\.+$/, "");
+  if (
+    h === "localhost" ||
+    h.endsWith(".localhost") ||
+    h.endsWith(".local") ||
+    h.endsWith(".internal") ||
+    h === "::1" ||
+    h === "::"
+  ) {
     return true;
   }
-  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  // IPv4-mapped IPv6: judge the embedded IPv4 address.
+  let mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(h);
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(
+    mapped ? mapped[1] : h
+  );
   if (m) {
     const [a, b] = [Number(m[1]), Number(m[2])];
     return (
@@ -481,10 +511,14 @@ export function isPrivateFtpHost(host) {
       (a === 172 && b >= 16 && b <= 31) ||
       (a === 192 && b === 168) ||
       (a === 169 && b === 254) ||
+      (a === 100 && b >= 64 && b <= 127) || // CGNAT shared space
+      (a === 198 && (b === 18 || b === 19)) || // benchmarking
+      (a === 192 && b === 0) ||
+      a >= 224 || // multicast + reserved
       a === 0
     );
   }
-  return /^(fc|fd|fe8|fe9|fea|feb)/.test(h) && h.includes(":");
+  return /^(fc|fd|fe8|fe9|fea|feb|ff)/.test(h) && h.includes(":");
 }
 
 export function decideFtpLoad(parsed, context = {}) {
@@ -509,7 +543,7 @@ export function decideFtpLoad(parsed, context = {}) {
   }
   // A web page linking to a non-standard FTP port is a port-scan /
   // service-probe shape. Typed/external loads may use any port.
-  const defaultPort = parsed.secure ? 990 : 21;
+  const defaultPort = parsed.implicitTls ? 990 : 21;
   if (parsed.port !== defaultPort && context.contentTriggered) {
     return { action: "error", reason: "ftp-port" };
   }
@@ -636,6 +670,9 @@ class FtpSocket {
   async readLine() {
     let decoder = new TextDecoder("utf-8", { fatal: false });
     for (;;) {
+      if (this.buffer.length > 64 * 1024) {
+        throw new FtpError("サーバーの応答が長すぎます (reply too long)");
+      }
       let idx = this.buffer.indexOf(0x0a);
       if (idx >= 0) {
         let lineBytes = this.buffer.slice(0, idx + 1);
@@ -747,6 +784,11 @@ export class TieFoxFtpClient {
     }
     if (this.parsed.explicitTls) {
       await this._command("AUTH TLS", [234]);
+      // Plaintext bytes pipelined after the 234 reply must not be
+      // consumed as if they arrived over TLS.
+      if (this.control.buffer.length) {
+        throw new FtpError("AUTH TLS の応答に余分なデータがありました");
+      }
       let control = transport.securityInfo.QueryInterface(
         Ci.nsITLSSocketControl
       );
@@ -781,6 +823,9 @@ export class TieFoxFtpClient {
     let lines = [first];
     if (m[2] === "-") {
       for (;;) {
+        if (lines.length > 200) {
+          throw new FtpError("サーバーの応答が長すぎます (reply too long)");
+        }
         let line = await this.control.readLine();
         lines.push(line);
         if (line.startsWith(m[1] + " ")) {
@@ -1132,11 +1177,17 @@ export class TieFoxFtpClient {
   }
 
   async quit() {
-    try {
-      await this._command("QUIT", [221]);
-    } catch {}
-    this.control?.close();
-    this.control = null;
+    // Through the queue: QUIT must not interleave with an
+    // in-flight transfer's replies.
+    return this._serialize(async () => {
+      try {
+        if (this.control) {
+          await this._command("QUIT", [221]);
+        }
+      } catch {}
+      this.control?.close();
+      this.control = null;
+    });
   }
 }
 
@@ -1209,15 +1260,23 @@ class FtpProtocolHandler {
       restricted = lazy.TieFoxSiteRestriction.isRestrictedHost(
         parsed?.host || ""
       );
-    } catch {}
-    try {
       let entry = lazy.TieShieldsStore.getForSite(
         lazy.TieShieldsStore.siteKeyForHost(parsed?.host || "")
       );
       if (entry.effectiveEnabled) {
         shieldsHttps = entry.https;
       }
-    } catch {}
+    } catch (e) {
+      // Restriction/shields lookup failure must fail closed, not
+      // wave the load through as unrestricted plaintext.
+      console.error("TieFox FTP: restriction check failed", e);
+      return channelForAboutSpec(
+        "about:tiefox-error?reason=refused-page&input=" +
+          encodeURIComponent(displaySafeSpec(uri.spec)),
+        uri,
+        loadInfo
+      );
+    }
     let decision = decideFtpLoad(parsed, {
       enabled: prefBool(FTP_PREFS.enabled, true),
       restricted,
@@ -1299,7 +1358,15 @@ class FtpProtocolHandler {
 
 function displaySafeSpec(spec) {
   let parsed = parseFtpUrl(spec);
-  return parsed ? displayFtpUrl(parsed) : spec;
+  if (parsed) {
+    return displayFtpUrl(parsed);
+  }
+  // Unparseable specs can still carry a password; strip any
+  // userinfo before the spec lands in an error-page URL.
+  return String(spec || "").replace(
+    /^([a-z][a-z0-9+.-]*:\/\/)[^/?#@]*@/i,
+    "$1"
+  );
 }
 
 export class TieFoxFtpProtocolHandler extends FtpProtocolHandler {
@@ -1322,9 +1389,13 @@ export class AboutTieFoxFtpModule {
   }
 
   getChromeURI(uri) {
+    // Query/fragment only; a path suffix must not glue onto the
+    // chrome file name.
     let suffix = uri.pathQueryRef.slice("tiefox-ftp".length);
+    let queryIndex = suffix.search(/[?#]/);
     return Services.io.newURI(
-      "chrome://browser/content/tiefox/ftp.html" + suffix
+      "chrome://browser/content/tiefox/ftp.html" +
+        (queryIndex >= 0 ? suffix.slice(queryIndex) : "")
     );
   }
 

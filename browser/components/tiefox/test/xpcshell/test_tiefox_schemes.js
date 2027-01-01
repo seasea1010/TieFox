@@ -47,6 +47,8 @@ const KNOWN = new Set([
   "inference",
   "webauthn",
   "crashes",
+  "welcome",
+  "tiefox-blocked",
 ]);
 const OPTS = { moduleExists: name => KNOWN.has(name) };
 
@@ -201,4 +203,39 @@ add_task(function test_external_gate_beats_safe_flag() {
       page + " must be refused for external loads, got " + refused
     );
   }
+});
+
+add_task(function test_external_allowlist() {
+  // External loads are allowlisted: only harmless landing pages
+  // pass; everything else (including pages nobody remembered to
+  // denylist, like firefoxview/welcome) is refused.
+  for (const page of ["home", "newtab", "blank"]) {
+    const resolved = resolveInternalSpec("tiefox://" + page, OPTS);
+    Assert.equal(
+      checkInternalLoad(resolved, {
+        loadTriggeredFromExternal: true,
+        triggeringPrincipal: { isSystemPrincipal: true },
+        externalContentPolicyType: Ci.nsIContentPolicy.TYPE_DOCUMENT,
+      }),
+      null,
+      page + " may open externally"
+    );
+  }
+  for (const page of ["firefoxview", "welcome", "history", "tiefox-blocked", "reader"]) {
+    const resolved = resolveInternalSpec("tiefox://" + page, OPTS);
+    Assert.ok(resolved.ok, page);
+    const refused = checkInternalLoad(resolved, {
+      loadTriggeredFromExternal: true,
+      triggeringPrincipal: { isSystemPrincipal: true },
+      externalContentPolicyType: Ci.nsIContentPolicy.TYPE_DOCUMENT,
+    });
+    Assert.ok(
+      refused && refused.startsWith("about:tiefox-error?"),
+      page + " must be refused for external loads"
+    );
+  }
+  // Credentials typed into an internal URL never reach the error
+  // page URL (history/session restore).
+  const bad = resolveInternalSpec("tiefox://user:secret@config", OPTS);
+  Assert.ok(!bad.aboutSpec.includes("secret"), bad.aboutSpec);
 });

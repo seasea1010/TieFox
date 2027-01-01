@@ -97,7 +97,13 @@ function aboutModuleExists(name) {
 }
 
 function errorResult(reason, input, page) {
-  let params = new URLSearchParams({ reason, input: input || "" });
+  // The input lands in the error page URL (history, session
+  // restore): never carry credentials typed into it.
+  let safeInput = String(input || "").replace(
+    /^([a-z][a-z0-9+.-]*:\/\/)[^/?#@]*@/i,
+    "$1"
+  );
+  let params = new URLSearchParams({ reason, input: safeInput });
   if (page) {
     params.set("page", page);
   }
@@ -195,58 +201,12 @@ export function resolveInternalSpec(spec, options = {}) {
   };
 }
 
-// Pages that must never be opened by an external application handing
-// TieFox a tiefox:// URL (OS protocol handler / command line). The
-// user typing the same URL in the address bar is unaffected.
-const EXTERNAL_REFUSED_PAGES = new Set([
-  "config",
-  "addons",
-  "si",
-  "logins",
-  "profiles",
-  "debugging",
-  "support",
-  "preferences",
-  "settings",
-  "policies",
-  "telemetry",
-  "networking",
-  "certificate",
-  "protections",
-  "shields",
-  "tieblock",
-  "tiefox-diagnostics",
-  "versions",
-  "tiefox-about",
-  // Easter-egg / Tai pages: hidden pages must not be openable by
-  // an external application handing TieFox a tiefox:// URL.
-  "tiefox",
-  "tidefox",
-  "tiefox-debug",
-  "tiefox-settings",
-  "tie-game",
-  "easter-video",
-  // Developer/diagnostic pages (BUGCHECK15-15): debugging was
-  // refused but its sibling devtools-toolbox and the other
-  // DevTools/profiler/diagnostic surfaces were not, so an external
-  // application could open them via tiefox://. The full
-  // allowlist conversion remains a separate follow-up.
-  "devtools-toolbox",
-  "logging",
-  "profiling",
-  "memory",
-  "processes",
-  "performance",
-  "serviceworkers",
-  "webrtc",
-  "url-classifier",
-  "third-party",
-  "windows-messages",
-  "glean",
-  "inference",
-  "webauthn",
-  "crashes",
-]);
+// Pages an external application handing TieFox a tiefox:// URL
+// (OS protocol handler / command line) may open. Allowlist, not
+// denylist: a newly registered about: module must not become
+// externally openable by default. The user typing the same URL in
+// the address bar is unaffected.
+const EXTERNAL_ALLOWED_PAGES = new Set(["home", "newtab", "blank"]);
 
 function aboutModuleFlags(name) {
   try {
@@ -278,7 +238,7 @@ export function checkInternalLoad(resolved, loadInfo) {
   // let OS protocol-handler loads straight through.
   if (
     loadInfo?.loadTriggeredFromExternal &&
-    EXTERNAL_REFUSED_PAGES.has(target)
+    !EXTERNAL_ALLOWED_PAGES.has(target)
   ) {
     return errorResult(
       "refused-page",
@@ -403,8 +363,27 @@ class TieFoxAboutModule {
   }
 
   getChromeURI(uri) {
+    // Only a query/fragment suffix may ride along; a path suffix
+    // (about:si/foo) would glue onto the chrome file name, and a
+    // fragment must replace the pinned one (about:shields#x), not
+    // stack behind it (preferences.xhtml#privacy#x).
     let suffix = uri.pathQueryRef.slice(this.page.length);
-    return Services.io.newURI(OWN_PAGES[this.page] + suffix);
+    let base = OWN_PAGES[this.page];
+    let query = "";
+    let fragment = "";
+    let hashIndex = suffix.indexOf("#");
+    if (hashIndex >= 0) {
+      fragment = suffix.slice(hashIndex);
+      suffix = suffix.slice(0, hashIndex);
+    }
+    let queryIndex = suffix.indexOf("?");
+    if (queryIndex >= 0) {
+      query = suffix.slice(queryIndex);
+    }
+    if (fragment) {
+      base = base.split("#")[0];
+    }
+    return Services.io.newURI(base + query + fragment);
   }
 
   newChannel(uri, loadInfo) {

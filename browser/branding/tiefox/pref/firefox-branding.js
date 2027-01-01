@@ -445,3 +445,27 @@ pref("tiefox.tidespeed.minBytes", 0);
 pref("tiefox.layout.mode", "classic");
 pref("tiefox.protocols.enabled", true);
 pref("tiefox.ipfs.gateway", "https://ipfs.io");
+
+// --- Sync must not weaken consent/privacy choices (担当B) ---
+// firefox.js marks these syncable; another device (or a migrated
+// Firefox profile on the same account) flipping them would silently
+// undo TieFox defaults the user never agreed to change here.
+pref("services.sync.prefs.sync.browser.crashReports.unsubmittedCheck.autoSubmit2", false);
+pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons", false);
+pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features", false);
+pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.feeds.section.topstories", false);
+pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.showSponsoredTopSites", false);
+pref("services.sync.prefs.sync.signon.rememberSignons", false);
+pref("services.sync.prefs.sync.signon.autofillForms", false);
+pref("services.sync.prefs.sync.browser.contentblocking.category", false);
+pref("services.sync.prefs.sync.browser.contentblocking.features.strict", false);
+pref("services.sync.prefs.sync.network.cookie.cookieBehavior", false);
+pref("services.sync.prefs.sync.privacy.trackingprotection.enabled", false);
+pref("services.sync.prefs.sync.privacy.trackingprotection.pbmode.enabled", false);
+pref("services.sync.prefs.sync.privacy.trackingprotection.cryptomining.enabled", false);
+pref("services.sync.prefs.sync.privacy.trackingprotection.fingerprinting.enabled", false);
+pref("services.sync.prefs.sync.privacy.trackingprotection.harmfuladdon.enabled", false);
+pref("services.sync.prefs.sync.privacy.globalprivacycontrol.enabled", false);
+pref("services.sync.prefs.sync.dom.security.https_only_mode", false);
+pref("services.sync.prefs.sync.dom.security.https_only_mode_pbm", false);
+pref("services.sync.prefs.sync.browser.startup.homepage", false);

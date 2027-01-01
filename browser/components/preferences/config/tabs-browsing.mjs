@@ -73,7 +73,8 @@ Preferences.addAll([
   },
 
   // DRM content
-  { id: "media.eme.enabled", type: "bool" },
+  // TieFox: the DRM toggle is the Widevine consent itself.
+  { id: "tiefox.consent.widevine", type: "bool" },
 
   // Performance
   {
@@ -485,7 +486,9 @@ Preferences.addSetting({
 });
 Preferences.addSetting({
   id: "playDRMContent",
-  pref: "media.eme.enabled",
+  // TieFoxInit mirrors consent onto media.eme.enabled + GMP prefs;
+  // writing media.eme.enabled here would be reverted as non-consent.
+  pref: "tiefox.consent.widevine",
   visible: () => {
     if (!Services.prefs.getBoolPref("browser.eme.ui.enabled", false)) {
       return false;

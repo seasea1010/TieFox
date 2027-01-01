@@ -21,6 +21,7 @@ const {
   sanitizeFtpLocalName,
   ftpDangerousExtension,
   isDangerousFtpDownloadName,
+  isPrivateFtpHost,
 } = ChromeUtils.importESModule(
   "moz-src:///browser/components/tiefox/TieFoxFtp.sys.mjs"
 );
@@ -216,4 +217,24 @@ add_task(function test_dangerous_extension() {
   Assert.equal(ftpDangerousExtension("app.apk"), "apk");
   Assert.equal(ftpDangerousExtension("help.chm"), "chm");
   Assert.ok(!isDangerousFtpDownloadName("notes.txt"));
+});
+
+add_task(function test_private_host_and_explicit_tls_port() {
+  for (const host of [
+    "127.0.0.1", "10.0.0.5", "100.64.1.2", "198.18.0.9",
+    "224.0.0.1", "::ffff:127.0.0.1", "foo.localhost", "[::1]",
+  ]) {
+    Assert.ok(isPrivateFtpHost(host), host);
+  }
+  Assert.ok(!isPrivateFtpHost("ftp.example.com"));
+  Assert.ok(!isPrivateFtpHost("8.8.8.8"));
+  // Explicit AUTH TLS lives on port 21: a content-triggered load
+  // must not be refused as a non-standard port.
+  let explicit = parseFtpUrl("ftps://ftp.example.com/?tls=explicit");
+  Assert.equal(explicit.port, 21);
+  Assert.equal(
+    decideFtpLoad(explicit, { contentTriggered: true }).action,
+    "page"
+  );
+  Assert.equal(parsePasvResponse("227 (1,2,3,4,0,0)"), null);
 });

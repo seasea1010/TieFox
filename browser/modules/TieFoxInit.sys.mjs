@@ -184,7 +184,17 @@ function welcomeCompleted() {
 // migrated values for these prefs on purpose: the consent step
 // re-asks and writes the user's choices back.
 const PRE_CONSENT_BOOL_OFF = [
+  "toolkit.telemetry.enabled",
   "toolkit.telemetry.unified",
+  "toolkit.telemetry.archive.enabled",
+  "toolkit.telemetry.dap_enabled",
+  "datareporting.usage.uploadEnabled",
+  "browser.topsites.contile.enabled",
+  "browser.newtabpage.activity-stream.unifiedAds.tiles.enabled",
+  "browser.newtabpage.activity-stream.unifiedAds.spocs.enabled",
+  "browser.newtabpage.activity-stream.showSponsored",
+  "browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons",
+  "browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features",
   "datareporting.policy.dataSubmissionEnabled",
   "datareporting.healthreport.uploadEnabled",
   "app.normandy.enabled",
@@ -598,6 +608,12 @@ const INIT_STEPS = [
           // explicit choice; clear the hold so startup does not
           // silently re-disable it.
           onEnabled: addon => {
+            // Only the held built-ins: clearing hold prefs for
+            // every add-on that gets enabled would also erase a
+            // hold recorded under a same-named pref by anything else.
+            if (!BUILTIN_HOLDS.some(hold => hold.id === addon.id)) {
+              return;
+            }
             try {
               Services.prefs.clearUserPref(
                 "tiefox.builtin.consentHeld." + addon.id
@@ -863,6 +879,14 @@ export const TieFoxInit = {
     // blocks onLoad (session restore) and delayed startup (initial
     // URI) until the choice is made or the app quits.
     maybeShowWelcomeGate(win);
+    try {
+      // TieShields per-window wiring (apply-on-navigation,
+      // forget-on-close) must exist from startup, not only after
+      // the panel is first opened in this window.
+      lazy.TieShieldsPanel.initWindow?.(win);
+    } catch (e) {
+      recordFailure("tieshields-window", "TieShieldsウィンドウ配線", e);
+    }
     try {
       unpinBuiltinShieldWidgets();
       if (

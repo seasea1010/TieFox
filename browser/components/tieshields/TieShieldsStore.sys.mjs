@@ -117,9 +117,18 @@ function sanitizeSiteEntry(raw) {
     scriptlets: raw.scriptlets !== false,
     blockedElements: sanitizeBlockedElements(raw.blockedElements),
     forget: raw.forget === true,
+    // Cap on load too: a synced/hand-edited far-future pause
+    // must not become an indefinite shields-off. The 24h window
+    // runs from the entry's last write when known.
     pausedUntil:
       Number.isFinite(raw.pausedUntil) && raw.pausedUntil > 0
-        ? Math.floor(raw.pausedUntil)
+        ? Math.min(
+            Math.floor(raw.pausedUntil),
+            (Number.isFinite(raw.updatedAt) && raw.updatedAt > 0
+              ? Math.floor(raw.updatedAt)
+              : Date.now()) +
+              24 * 60 * 60 * 1000
+          )
         : 0,
     updatedAt:
       Number.isFinite(raw.updatedAt) && raw.updatedAt > 0
@@ -185,7 +194,7 @@ export const TieShieldsStore = {
     } catch (e) {
       parsed = null;
     }
-    let sites = {};
+    let sites = Object.create(null);
     if (parsed && parsed.version == 1 && parsed.sites) {
       for (let [host, raw] of Object.entries(parsed.sites)) {
         let entry = sanitizeSiteEntry(raw);
@@ -246,6 +255,22 @@ export const TieShieldsStore = {
         JSON.stringify(this.exportForTieblock())
       );
     } catch {}
+    // The site-settings pref can change under us (Sync, another
+    // profile tool, about:config): drop the cache so the next
+    // read sees it instead of overwriting it on the next save.
+    // Our own _save writes the same JSON we already hold.
+    Services.prefs.addObserver(PREF_SITE_SETTINGS, {
+      observe: () => {
+        try {
+          let raw = Services.prefs.getStringPref(PREF_SITE_SETTINGS, "");
+          if (raw !== JSON.stringify(this._cache)) {
+            this._cache = null;
+            this._schedulePauseExpiry();
+            this._notify(null);
+          }
+        } catch {}
+      },
+    });
     let applyingTieblockUpdate = false;
     Services.prefs.addObserver("tiefox.tieshields.tieblockUpdate", {
       observe: () => {
@@ -651,33 +676,38 @@ export const TieShieldsStore = {
     }
     let principal = browser.contentPrincipal;
     if (principal?.isContentPrincipal) {
+      // Shields down restores defaults for permission-backed
+      // modes too; transitions to block-third/strict must not
+      // leave a previous mode's permission behind.
+      let cookieMode = entry.effectiveEnabled ? entry.cookies : "default";
+      let httpsMode = entry.effectiveEnabled ? entry.https : "default";
       try {
-        if (entry.cookies == "block-all") {
+        if (cookieMode == "block-all") {
           Services.perms.addFromPrincipal(
             principal,
             "cookie",
             Services.perms.DENY_ACTION
           );
-        } else if (entry.cookies == "allow-all") {
+        } else if (cookieMode == "allow-all") {
           Services.perms.addFromPrincipal(
             principal,
             "cookie",
             Services.perms.ALLOW_ACTION
           );
-        } else if (entry.cookies == "default") {
+        } else if (cookieMode == "default" || cookieMode == "block-third") {
           Services.perms.removeFromPrincipal(principal, "cookie");
         }
-        // "block-third" is the global default behaviour
-        // (cookieBehavior=5, partition foreign); there is no
-        // per-site permission that tightens only third parties,
-        // so it intentionally leaves the permission untouched.
-        if (entry.https == "dont-upgrade") {
+        if (httpsMode == "dont-upgrade") {
           Services.perms.addFromPrincipal(
             principal,
             "https-only-load-insecure",
             Services.perms.ALLOW_ACTION
           );
-        } else if (entry.https == "default" || entry.https == "upgrade") {
+        } else if (
+          httpsMode == "default" ||
+          httpsMode == "upgrade" ||
+          httpsMode == "strict"
+        ) {
           Services.perms.removeFromPrincipal(
             principal,
             "https-only-load-insecure"

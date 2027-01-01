@@ -86,8 +86,10 @@ function readRegistry() {
     if (
       !parsed ||
       typeof parsed !== "object" ||
+      Array.isArray(parsed) ||
       !parsed.entries ||
-      typeof parsed.entries !== "object"
+      typeof parsed.entries !== "object" ||
+      Array.isArray(parsed.entries)
     ) {
       return { version: 2, entries: {} };
     }
@@ -133,11 +135,22 @@ export const TieFoxSpecialExtensions = {
 
   /** IDs that can never enter the special frame. */
   isGrantableId(id) {
+    if (typeof id != "string") {
+      return false;
+    }
+    let lower = id.toLowerCase();
     return (
-      typeof id == "string" &&
       id.length > 0 &&
-      !id.endsWith("@mozilla.org") &&
-      !id.endsWith("@mozilla.com")
+      id.length <= 256 &&
+      id === id.trim() &&
+      !/[\s\x00-\x1f\x7f]/.test(id) &&
+      // Registry is a plain JSON object: these ids would vanish
+      // into the prototype chain instead of being stored.
+      lower !== "__proto__" &&
+      lower !== "constructor" &&
+      lower !== "prototype" &&
+      !lower.endsWith("@mozilla.org") &&
+      !lower.endsWith("@mozilla.com")
     );
   },
 
@@ -166,14 +179,26 @@ export const TieFoxSpecialExtensions = {
     if (!id) {
       return null;
     }
-    return readRegistry().entries[id] || null;
+    let entries = readRegistry().entries;
+    if (!Object.prototype.hasOwnProperty.call(entries, id)) {
+      return null;
+    }
+    let entry = entries[id];
+    return entry && typeof entry === "object" && !Array.isArray(entry)
+      ? entry
+      : null;
   },
 
   listEntries() {
-    return Object.entries(readRegistry().entries).map(([id, entry]) => ({
-      id,
-      ...entry,
-    }));
+    return Object.entries(readRegistry().entries)
+      .filter(
+        ([, entry]) =>
+          entry && typeof entry === "object" && !Array.isArray(entry)
+      )
+      .map(([id, entry]) => ({
+        id,
+        ...entry,
+      }));
   },
 
   hasAnyGrant() {
@@ -199,6 +224,13 @@ export const TieFoxSpecialExtensions = {
     }
     let current = normalizeIdentity(identity);
     if (current.declared !== true) {
+      return false;
+    }
+    if (
+      [current.purpose, current.name, current.creator, current.version].some(
+        value => typeof value === "string" && value.length > 2000
+      )
+    ) {
       return false;
     }
     for (let field of IDENTITY_FIELDS) {
@@ -230,6 +262,19 @@ export const TieFoxSpecialExtensions = {
     const { OSKeyStore } = ChromeUtils.importESModule(
       "resource://gre/modules/OSKeyStore.sys.mjs"
     );
+    // TieFox is a non-official build, so OSKeyStore's test-only
+    // reauth pref would simulate a successful OS prompt. It must
+    // never count as authentication for a grant.
+    if (
+      Services.prefs.getBoolPref(
+        "toolkit.osKeyStore.unofficialBuildOnlyLogin",
+        false
+      )
+    ) {
+      throw new Error(
+        "OS認証のテスト用設定が有効なため、特別枠には入れられません。"
+      );
+    }
     if (!OSKeyStore.canReauth()) {
       throw new Error(
         "このOSではOS認証（PCのパスワード確認）が使えないため、" +
@@ -289,6 +334,12 @@ export const TieFoxSpecialExtensions = {
     for (let field of IDENTITY_FIELDS) {
       if (normalized[field] === null) {
         throw new Error(`Special-frame identity is missing ${field}`);
+      }
+      if (
+        typeof normalized[field] === "string" &&
+        normalized[field].length > 2000
+      ) {
+        throw new Error(`Special-frame identity field ${field} is too long`);
       }
     }
     if (

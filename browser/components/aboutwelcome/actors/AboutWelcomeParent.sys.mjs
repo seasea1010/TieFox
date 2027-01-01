@@ -202,14 +202,51 @@ const TIEFOX_ENGINE_HOSTS = {
   Mojeek: ["mojeek.com", "www.mojeek.com"],
 };
 
+const TIEFOX_ENGINE_PATHS = {
+  Google: ["/search"],
+  DuckDuckGo: ["/"],
+  "Brave Search": ["/search"],
+  "Onion Search Engine": ["/search.php"],
+  Mojeek: ["/search"],
+};
+const TIEFOX_SUGGEST_HOSTS = {
+  Google: ["www.google.com", "google.com"],
+  DuckDuckGo: ["ac.duckduckgo.com", "duckduckgo.com"],
+  "Brave Search": ["search.brave.com"],
+  Mojeek: ["www.mojeek.com", "mojeek.com"],
+};
+
 function tiefoxEngineHostMatches(engine, name) {
   let hosts = TIEFOX_ENGINE_HOSTS[name];
   if (!engine || !hosts) {
     return false;
   }
   try {
-    let host = engine.getSubmission("test").uri.host.toLowerCase();
-    return hosts.includes(host);
+    // Host alone is not identity: an http:// downgrade, a
+    // different path on the right host, or a suggestions endpoint
+    // pointing elsewhere must not inherit the welcome choice.
+    let uri = engine.getSubmission("test").uri;
+    if (
+      uri.scheme !== "https" ||
+      !hosts.includes(uri.host.toLowerCase()) ||
+      !(TIEFOX_ENGINE_PATHS[name] || []).includes(uri.filePath)
+    ) {
+      return false;
+    }
+    let suggestHosts = TIEFOX_SUGGEST_HOSTS[name];
+    if (suggestHosts && engine.supportsResponseType?.("application/x-suggestions+json")) {
+      let suggestUri = engine.getSubmission(
+        "test",
+        "application/x-suggestions+json"
+      ).uri;
+      if (
+        suggestUri.scheme !== "https" ||
+        !suggestHosts.includes(suggestUri.host.toLowerCase())
+      ) {
+        return false;
+      }
+    }
+    return true;
   } catch {
     return false;
   }
@@ -800,6 +837,14 @@ async function handleTieFoxAction(data, browser) {
             }
           }
           Services.prefs.clearUserPref("services.sync.username");
+          // Residual services.sync.* user prefs (device name,
+          // engine choices, last-sync state) must not resurrect
+          // the account if Sync is re-enabled later.
+          for (let pref of Services.prefs.getChildList("services.sync.")) {
+            try {
+              Services.prefs.clearUserPref(pref);
+            } catch {}
+          }
           tiefoxSetBool("identity.fxaccounts.enabled", false);
           Services.prefs.setStringPref("tiefox.sync.choice", choice);
           tiefoxPendingActions.sync = false;

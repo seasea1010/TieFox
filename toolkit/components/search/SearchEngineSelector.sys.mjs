@@ -130,6 +130,59 @@ function tiefoxAdjustSearchOverrides(overrides) {
 }
 
 const TIEFOX_INJECTED_ENGINES = [
+  // Google / DuckDuckGo are pinned too, with minimal records:
+  // previously only partner attribution was stripped from the
+  // Remote Settings record, so a retargeted search/suggestions
+  // URL could still arrive under the name the user picked.
+  // No trending/visualSearch endpoints.
+  {
+    id: "7ace4aa1-e762-4f4b-87b9-b23b3c3a930b",
+    identifier: "google",
+    recordType: "engine",
+    schema: 1702901837584,
+    last_modified: 1702906502241,
+    base: {
+      name: "Google",
+      aliases: ["google"],
+      classification: "general",
+      urls: {
+        search: {
+          base: "https://www.google.com/search",
+          searchTermParamName: "q",
+        },
+        suggestions: {
+          base: "https://www.google.com/complete/search",
+          params: [{ name: "client", value: "firefox" }],
+          searchTermParamName: "q",
+        },
+      },
+    },
+    variants: [{ environment: { allRegionsAndLocales: true } }],
+  },
+  {
+    id: "04e99a38-13ee-47d8-8aa4-64482b3dea99",
+    identifier: "ddg",
+    recordType: "engine",
+    schema: 1702901837584,
+    last_modified: 1702906502241,
+    base: {
+      name: "DuckDuckGo",
+      aliases: ["duckduckgo", "ddg"],
+      classification: "general",
+      urls: {
+        search: {
+          base: "https://duckduckgo.com/",
+          searchTermParamName: "q",
+        },
+        suggestions: {
+          base: "https://ac.duckduckgo.com/ac/",
+          params: [{ name: "type", value: "list" }],
+          searchTermParamName: "q",
+        },
+      },
+    },
+    variants: [{ environment: { allRegionsAndLocales: true } }],
+  },
   {
     id: "80d5ff33-edc4-5da2-b351-d986233564f1",
     identifier: "brave-search",
@@ -225,11 +278,10 @@ function tiefoxAdjustSearchConfiguration(configuration) {
       if (tiefoxIsExcludedEngineId(record.globalDefault)) {
         record.globalDefault = "google";
       }
-      if (Array.isArray(record.specificDefaults)) {
-        record.specificDefaults = record.specificDefaults.filter(
-          entry => !tiefoxIsExcludedEngineId(entry.default)
-        );
-      }
+      // No region/distribution defaults: the default engine is
+      // the welcome choice (DuckDuckGo until then), never a
+      // locale default like Baidu the user did not pick.
+      record.specificDefaults = [];
     }
     if (record.recordType === "engineOrders" && Array.isArray(record.orders)) {
       record = structuredClone(record);
@@ -258,7 +310,8 @@ function tiefoxAdjustSearchConfiguration(configuration) {
       record =>
         !(
           record.recordType === "engine" &&
-          record.identifier === injected.identifier
+          String(record.identifier || "").toLowerCase() ===
+            injected.identifier
         )
     );
     adjusted.push(structuredClone(injected));

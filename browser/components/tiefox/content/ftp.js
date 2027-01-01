@@ -69,6 +69,11 @@
   function log(line) {
     let el = $("log");
     el.textContent += line + "\n";
+    // Bound the log: a chatty/hostile server must not grow the
+    // page (and memory) without limit.
+    if (el.textContent.length > 200000) {
+      el.textContent = el.textContent.slice(-100000);
+    }
   }
 
   function showProgress(done, total, label) {
@@ -115,18 +120,39 @@
     location.href = url;
   }
 
+  let clientPromise = null;
   async function ensureClient() {
     if (client) {
       return client;
     }
-    client = new TieFoxFtpClient(parsed, { onLog: log });
-    await client.connect();
-    await client.login(username, password);
-    $("whoami").textContent =
-      client.loggedInAs === "anonymous"
-        ? "匿名ログイン中"
-        : client.loggedInAs + " としてログイン中";
-    return client;
+    if (clientPromise) {
+      return clientPromise;
+    }
+    clientPromise = (async () => {
+      let fresh = new TieFoxFtpClient(parsed, { onLog: log });
+      try {
+        await fresh.connect();
+        await fresh.login(username, password);
+      } catch (e) {
+        // A failed connect/login must not leave a broken client
+        // cached for every later operation.
+        try {
+          fresh.abort();
+        } catch {}
+        throw e;
+      }
+      client = fresh;
+      $("whoami").textContent =
+        client.loggedInAs === "anonymous"
+          ? "匿名ログイン中"
+          : client.loggedInAs + " としてログイン中";
+      return client;
+    })();
+    try {
+      return await clientPromise;
+    } finally {
+      clientPromise = null;
+    }
   }
 
   async function refreshListing() {
@@ -542,8 +568,8 @@
     if (!next || next === entry.name) {
       return;
     }
-    if (/[\/\\]/.test(next)) {
-      throw new Error("名前に / や \\ は使えません");
+    if (/[\/\\\x00-\x1f\x7f]/.test(next) || next === "." || next === "..") {
+      throw new Error("その名前は使えません");
     }
     let ftp = await ensureClient();
     await ftp.rename(
@@ -778,8 +804,20 @@
     showLoginForm();
   });
   $("tls-reconnect").addEventListener("click", () => {
-    let target = { ...parsed, scheme: "ftps", explicitTls: true, secure: true };
-    location.href = displayFtpUrl(target);
+    let target = {
+      ...parsed,
+      scheme: "ftps",
+      explicitTls: true,
+      implicitTls: false,
+      secure: true,
+    };
+    let url = displayFtpUrl(target);
+    if (username && username !== "anonymous" && password) {
+      url +=
+        "#tiefox-cred=" +
+        encodeURIComponent(stashFtpCredential(username, password));
+    }
+    location.href = url;
   });
   $("upload-button").addEventListener("click", () => {
     $("upload-input").click();
@@ -799,8 +837,12 @@
       if (!name) {
         return;
       }
-      if (/[\/\\]/.test(name)) {
-        throw new Error("名前に / や \\ は使えません");
+      if (
+        /[\/\\\x00-\x1f\x7f]/.test(name) ||
+        name === "." ||
+        name === ".."
+      ) {
+        throw new Error("その名前は使えません");
       }
       let ftp = await ensureClient();
       await ftp.mkdir(joinFtpPath(currentDir, name));

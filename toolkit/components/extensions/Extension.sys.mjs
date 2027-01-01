@@ -1893,15 +1893,32 @@ export class ExtensionData {
         let declaration =
           lazy.TieFoxSpecialExtensions.declarationFromManifest(manifest);
         let stored = this.addonData.tiefoxSpecial || {};
+        // Identity from the live manifest, exactly as
+        // constructAsync captures it -- comparing the stored
+        // identity against the grant would let a package swapped
+        // on disk (same declaration/purpose, different
+        // name/creator/version) keep privilege.
+        let liveName =
+          typeof manifest?.name == "string" ? manifest.name : "";
+        let liveCreator =
+          typeof manifest?.developer?.name == "string"
+            ? manifest.developer.name
+            : typeof manifest?.author == "string"
+              ? manifest.author
+              : "";
         let stillSpecial =
           declaration.declared &&
           declaration.purpose === (stored.purpose || "") &&
+          liveName === (stored.name ?? "") &&
+          liveCreator === (stored.creator ?? "") &&
+          String(manifest?.version ?? "") ===
+            String(this.addonData.version ?? "") &&
           lazy.TieFoxSpecialExtensions.isSpecialExtension(this.id, {
             declared: declaration.declared,
             purpose: declaration.purpose,
-            name: stored.name,
-            creator: stored.creator,
-            version: this.addonData.version,
+            name: liveName,
+            creator: liveCreator,
+            version: manifest?.version ?? null,
             signedState,
           });
         if (!stillSpecial) {
